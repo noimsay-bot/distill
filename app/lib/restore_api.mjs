@@ -45,12 +45,14 @@ import { previewVideoFrame, suggestColorKey, suggestNeutral } from '../../engine
 import { validateDenoiseParams } from '../../engine/denoise.mjs';
 import { validateWbParams } from '../../engine/whitebalance.mjs';
 import { STAB_ANALYSIS_VERSION, analyzeShake, planStabilization, suggestStab, validateStabParams } from '../../engine/stabilize.mjs';
-import { frameInterlace } from '../../engine/video_render.mjs';
+import { decodeFrame, frameInterlace } from '../../engine/video_render.mjs';
+import { autoFaceMask } from '../../engine/face.mjs';
+import { magicWand } from '../../engine/wand.mjs';
 import { browserProxy } from './browser_proxy.mjs';
 
 const IMPLEMENTED = new Set(['audio_restore', 'masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
 const VIDEO_FILTERS = new Set(['masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
-const AUDIO_KEYS = ['strength', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'attack_ms', 'release_ms', 'speech_protect', 'eq', 'noise_profile', 'bypass_ranges', 'channels'];
+const AUDIO_KEYS = ['algorithm', 'strength', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'attack_ms', 'release_ms', 'speech_protect', 'eq', 'noise_profile', 'bypass_ranges', 'channels'];
 const EXPOSURE_KEYS = ['ev', 'shadows', 'midtones', 'contrast', 'saturation', 'feather', 'expand', 'mix', 'assume_transfer'];
 const MASK_IDS = new Set(['face1', 'wb1', 'wb2']);
 // 효과별로 화면에서 바꿀 수 있는 값과 검사
@@ -107,7 +109,7 @@ const FULL_VIEW = new Set(['/api/restore/state', '/api/restore/preview', '/api/r
 
 // getShot(name): 빈의 샷(라이브러리 내부 구조) 또는 null
 export function createRestoreService({ workDir, getShot = () => null, onExit = () => {} }) {
-  const st = { info: null, project: null, file: null, dirty: false, validation: null, preview: null, frame: null, job: null, abort: null, stabJob: null, stabAbort: null };
+  const st = { info: null, project: null, file: null, dirty: false, validation: null, preview: null, frame: null, job: null, abort: null, stabJob: null, stabAbort: null, faceJob: null, faceAbort: null };
   // 작업 목록: 항목마다 {project, info, file, dirty, validation}. ws.active 항목이 지금 화면에 열린 파일이다.
   const ws = { items: [], active: -1, dirty: false, saved_at: null };
   const sessionFile = path.join(workDir, 'restore-session.json');
@@ -121,7 +123,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     return st.project;
   };
   const workspaceView = () => ({ active: ws.active, dirty: ws.dirty, saved_at: ws.saved_at, items: ws.items.map((it) => ({ path: it.project.sources[0].path, name: it.project.project_name, effects: it.project.clips[0].filters.filter((x) => x.enabled).map((x) => x.id) })) });
-  const view = () => ({ workspace: workspaceView(), info: st.info, project: st.project, file: st.file, dirty: st.dirty, validation: st.validation, job: st.job, stabJob: st.stabJob, preview: st.preview && { ...st.preview, files: undefined }, frame: st.frame && { ...st.frame, files: undefined }, overview: st.overview && { ...st.overview, thumbs: st.overview.thumbs.map((t) => ({ index: t.index, time: t.time })) } });
+  const view = () => ({ workspace: workspaceView(), info: st.info, project: st.project, file: st.file, dirty: st.dirty, validation: st.validation, job: st.job, stabJob: st.stabJob, faceJob: st.faceJob, preview: st.preview && { ...st.preview, files: undefined }, frame: st.frame && { ...st.frame, files: undefined }, overview: st.overview && { ...st.overview, thumbs: st.overview.thumbs.map((t) => ({ index: t.index, time: t.time })) } });
   const overviewDir = path.join(workDir, 'restore-overview');
   // 파일을 빠르게 바꾸면 이전 파일의 미리보기가 아직 쓰는 중일 수 있다(Windows EPERM) — 지우기는 최선만, 결과는 다음 생성이 덮어쓴다
   const rmQuiet = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 2 }); } catch {} };
@@ -185,7 +187,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     if (want >= 0) restoring = Promise.resolve().then(() => activate(want)).catch(() => {});
   } catch {}
   const exposureFilter = (proj) => proj.clips[0].filters.find((x) => x.id === 'masked_exposure');
-  const resetStabJob = () => { st.stabAbort?.abort(); st.stabAbort = null; st.stabJob = null; };
+  const resetStabJob = () => { st.stabAbort?.abort(); st.stabAbort = null; st.stabJob = null; st.faceAbort?.abort(); st.faceAbort = null; st.faceJob = null; };
   function startStabAnalysis() {
     const proj = requireProject(), src = proj.sources[0], v = st.info?.video[0];
     if (!v) throw new EngineError('NO_VIDEO', '원본에 영상이 없습니다.', 3);
@@ -209,6 +211,27 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         job.finished = true; job.ok = true; job.progress = 1;
       } catch (e) {
         job.finished = true; job.ok = false; job.error = { code: ac.signal.aborted ? 'CANCELLED' : (e.code || 'STAB_ANALYSIS_FAILED'), message: ac.signal.aborted ? '분석을 취소했습니다.' : e.message };
+      }
+    })();
+    return job;
+  }
+
+  // 얼굴 자동 마스크: 원본 전체에서 얼굴을 찾아 추적한 타원 키프레임을 제안한다(적용은 화면에서)
+  function startFaceTrack(frame, point) {
+    const proj = requireProject(), src = proj.sources[0], v = st.info?.video[0];
+    if (!v) throw new EngineError('NO_VIDEO', '원본에 영상이 없습니다.', 3);
+    if (st.faceJob && !st.faceJob.finished) return st.faceJob;
+    const ac = new AbortController();
+    const job = { progress: 0, finished: false, started_at: Date.now(), frame };
+    st.faceAbort = ac;
+    st.faceJob = job;
+    (async () => {
+      try {
+        const r = await autoFaceMask(src.path, v, { ref: frame, point, totalFrames: proj.clips[0].out_frame_exclusive, signal: ac.signal, onProgress: (x) => (job.progress = x) });
+        if (ac.signal.aborted || st.project !== proj) return;
+        Object.assign(job, { finished: true, ok: true, progress: 1, result: r });
+      } catch (e) {
+        Object.assign(job, { finished: true, ok: false, error: { code: ac.signal.aborted ? 'CANCELLED' : (e.code || 'FACE_FAILED'), message: ac.signal.aborted ? '얼굴 찾기를 취소했습니다.' : e.message } });
       }
     })();
     return job;
@@ -401,6 +424,22 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         }
         else throw new EngineError('BAD_PARAM', '알 수 없는 도구입니다.', 2);
         return { suggestion: r };
+      }
+      case '/api/restore/face/start': {
+        const n = Math.max(0, Math.round(Number(body.frame) || 0));
+        const pt = Number.isFinite(body.x) && Number.isFinite(body.y) ? [Math.min(1, Math.max(0, body.x)), Math.min(1, Math.max(0, body.y))] : null;
+        return { job: startFaceTrack(n, pt) };
+      }
+      case '/api/restore/face/cancel':
+        st.faceAbort?.abort();
+        if (st.faceJob && !st.faceJob.finished) Object.assign(st.faceJob, { finished: true, ok: false, error: { code: 'CANCELLED', message: '얼굴 찾기를 취소했습니다.' } });
+        return view();
+      case '/api/restore/wand': {
+        // 마법봉: 클릭 지점과 비슷한 색의 이어진 영역 → 다각형 제안(적용은 화면에서)
+        const proj = requireProject(), v = st.info?.video[0];
+        if (!v) throw new EngineError('NO_VIDEO', '원본에 영상이 없습니다.', 3);
+        const { buf, f } = await decodeFrame(proj.sources[0].path, v, Math.max(0, Math.round(Number(body.frame) || 0)));
+        return { suggestion: magicWand(buf, f, Number(body.x), Number(body.y), { tolerance: Number(body.tolerance ?? 30), points: Number.isInteger(body.points) ? body.points : 48 }) };
       }
       case '/api/restore/stab/analyze':
         return { job: startStabAnalysis() };

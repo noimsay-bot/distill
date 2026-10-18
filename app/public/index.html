@@ -226,7 +226,8 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
       <div class="fc-tabs"><span class="tab on"><span class="plabel">원본</span>플레이어<span class="listen">듣는 중</span></span>
         <div class="tools">
           <div class="seg" id="mTarget" title="편집할 마스크"><button data-id="face1" class="on">인물</button><button data-id="wb1">WB1</button><button data-id="wb2">WB2</button></div>
-          <div class="seg" id="mType"><button data-m="ellipse" class="on" title="타원">◯</button><button data-m="polygon" title="다각형">⬠</button></div>
+          <div class="seg" id="mType"><button data-m="ellipse" class="on" title="타원">◯</button><button data-m="polygon" title="다각형">⬠</button><button data-m="wand" title="마법봉: 클릭한 곳과 색·밝기가 비슷하고 이어진 영역을 선택">🪄</button></div>
+          <span class="row small" id="wandBox" style="display:none;gap:4px" title="허용 범위: 클릭한 색과 얼마나 다른 색까지 포함할지"><span class="hint">허용</span><input type="range" id="wandTol" min="0" max="100" step="1" value="30" style="width:70px"><span class="mono" id="wandTolV">30</span></span>
           <button class="btn icon" id="mClear" title="편집 중인 마스크 지우기">✕</button>
         </div>
       </div>
@@ -347,7 +348,7 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
             <button class="autobtn" data-auto="audio"><span class="ico">✦</span>자동 복구 (음성)</button>
             <div class="autonote" id="autoNote_audio"></div>
             <div class="step2">자동 복구 뒤 필요하면 아래에서 세세하게 조정하세요.</div>
-            <div class="fx-head"><input type="checkbox" id="aEnabled" disabled><b>음성 복구 사용</b><span class="tools hint">nrs-spectral-attenuation-1</span></div>
+            <div class="fx-head"><input type="checkbox" id="aEnabled" disabled><b>음성 복구 사용</b><select id="aAlgo" class="tools" title="감쇠 알고리즘"><option value="nrs-spectral-attenuation-2">v2 (MCRA + log-MMSE)</option><option value="nrs-spectral-attenuation-1">v1 (파워 차감, 예전 프로젝트)</option></select></div>
             <div class="sect">처리할 채널</div>
             <div class="chans" id="aChans"></div>
             <div class="pdesc" style="margin-top:3px">체크한 채널만 잡음을 줄이고, 나머지 채널은 원본 그대로 둡니다. 보통 인터뷰 마이크 채널만 고릅니다.</div>
@@ -375,7 +376,10 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
               <button class="autobtn" data-auto="expo"><span class="ico">✦</span>자동 복구 (인물 노출)</button>
               <div class="autonote" id="autoNote_expo"></div>
               <div class="step2">자동 복구 뒤 마스크를 얼굴에 맞게 옮기고 값을 조정하세요.</div>
-              <div class="fx-head"><input type="checkbox" id="eEnabled"><b>인물 노출 사용</b><span class="tools hint">nrs-masked-exposure-1</span></div>
+              <div class="row" style="margin-top:6px;gap:6px"><button class="btn small" id="faceAuto" title="클립 전체에서 가장 큰 얼굴을 찾아 따라가는 타원 마스크를 만듭니다">얼굴 자동 마스크</button><button class="btn small" id="facePick" title="플레이어에서 따라갈 얼굴을 클릭합니다">얼굴 골라서</button><button class="btn small" id="faceCancel" style="display:none">취소</button></div>
+              <div class="pdesc">Windows 내장 얼굴 검출기로 얼굴 위치만 찾습니다(누구인지 판별하지 않음). 놓친 구간은 마지막 위치를 유지하고 알려 줍니다. 경계 부드럽게(Feather)는 얼굴 폭의 25%로 맞추며 아래에서 조절합니다.</div>
+              <div class="autonote" id="faceNote"></div>
+              <div class="fx-head"><input type="checkbox" id="eEnabled"><b>인물 노출 사용</b><span class="tools hint">nrs-masked-exposure-2</span></div>
               <label class="enable" id="assumeBox" style="margin-top:8px;display:none"><input type="checkbox" id="eAssume"><span><b>BT.709 감마로 간주</b><br><span class="hint">원본에 전송 특성 정보가 없습니다. 직접 선택해야 계산·렌더합니다.</span></span></label>
               <div class="pdesc" style="margin-top:6px">마스크: 플레이어(원본)에서 "인물"을 고르고 얼굴·상반신을 드래그해 그립니다. 마스크 밖은 바뀌지 않습니다.</div>
               <div id="eParams"></div>

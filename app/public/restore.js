@@ -245,10 +245,11 @@ const PARAMS = [
 let audioBuilt = false;
 function renderAudioPanel() {
   const f = audioFilter();
-  for (const id of ['aEnabled', 'setNp', 'addBp', 'addEq', 'resetAudio']) $(id).disabled = !f;
+  for (const id of ['aEnabled', 'aAlgo', 'setNp', 'addBp', 'addEq', 'resetAudio']) $(id).disabled = !f;
   if (!f) { for (const id of ['npBox', 'bpBox', 'eqBox']) setHtml($(id), '<div class="hint">—</div>'); return; }
   const p = f.params;
   $('aEnabled').checked = f.enabled;
+  $('aAlgo').value = p.algorithm || 'nrs-spectral-attenuation-1'; // 값이 없으면 예전 프로젝트(v1)
   if (!audioBuilt) {
     audioBuilt = true;
     buildParams($('aParams'), 'a', PARAMS, (k, v) => queueParams({ [k]: v }));
@@ -263,7 +264,7 @@ function renderAudioPanel() {
   $('notch').value = String(p.notch_hz || 0);
   $('notchH').value = p.notch_harmonics || 0;
   const np = p.noise_profile;
-  setHtml($('npBox'), np ? `<div><span class="mono">${tcOf(np.start_sec)} ~ ${tcOf(np.end_sec)}</span> (${(np.end_sec - np.start_sec).toFixed(2)}초)<button class="x" data-np>✕</button></div>` : '<div class="hint">없음 → 자동 추정(1.5초 창 최소값 추적)</div>');
+  setHtml($('npBox'), np ? `<div><span class="mono">${tcOf(np.start_sec)} ~ ${tcOf(np.end_sec)}</span> (${(np.end_sec - np.start_sec).toFixed(2)}초)<button class="x" data-np>✕</button></div>` : `<div class="hint">없음 → 자동 추정(${p.algorithm === 'nrs-spectral-attenuation-2' ? 'MCRA: 1.5초 창 최소값으로 말소리 판단, 쉼에서 잡음 갱신' : '1.5초 창 최소값 추적'})</div>`);
   const bp = p.bypass_ranges || [];
   setHtml($('bpBox'), bp.length ? bp.map((r, i) => `<div><span class="mono">${tcOf(r.start_sec)} ~ ${tcOf(r.end_sec)}</span><button class="x" data-bp="${i}">✕</button></div>`).join('') : '<div class="hint">없음</div>');
   const eq = p.eq || [];
@@ -285,8 +286,9 @@ $('eqBox').onchange = (e) => {
   setParams({ eq });
 };
 $('addEq').onclick = () => setParams({ eq: [...(audioFilter().params.eq || []), { freq_hz: 3000, gain_db: 0, q: 1 }] });
-$('resetAudio').onclick = () => setParams({ strength: 0, wet: 100, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, bypass_ranges: [], attack_ms: 50, release_ms: 300, speech_protect: 50 });
+$('resetAudio').onclick = () => setParams({ algorithm: 'nrs-spectral-attenuation-2', strength: 0, wet: 100, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, bypass_ranges: [], attack_ms: 50, release_ms: 300, speech_protect: 50 });
 $('aEnabled').onchange = () => sendFilter({ enabled: $('aEnabled').checked });
+$('aAlgo').onchange = () => setParams({ algorithm: $('aAlgo').value });
 $('setNp').onclick = () => {
   if (!sel || sel.b - sel.a < 0.25) return status($('fxStatus'), '오디오 비교 파형에서 0.25초 이상 잡음만 있는 구간을 드래그해 선택하세요.', 'err');
   setParams({ noise_profile: { start_sec: round3(sel.a), end_sec: round3(sel.b) } });
@@ -682,7 +684,9 @@ function drawLoudCurve() {
 }
 
 // ---------------------------------------------------------------- 영상: 효과 파라미터
-let F = { frame: 0, view: 'processed', drag: null, building: null, mtype: 'ellipse', target: 'face1', pick: null, inflight: false, want: null };
+let F = { frame: 0, view: 'processed', drag: null, building: null, mtype: 'ellipse', target: 'face1', pick: null, inflight: false, want: null, wandTol: 30 };
+// 도구 → 저장되는 마스크 종류(마법봉 결과는 다각형)
+const maskFamily = (t) => (t === 'wand' ? 'polygon' : t);
 const maskObj = () => maskById(F.target);
 function shapeAt(mask, n) {
   const ks = [...mask.keyframes].sort((a, b) => a.frame - b.frame);
@@ -700,7 +704,7 @@ const EPARAMS = [
   { k: 'midtones', name: '중간톤', min: -100, max: 100, step: 1, desc: '중간 밝기(피부톤 대부분)를 밝게(+) 또는 어둡게(−). 검정과 흰색은 그대로 둡니다.' },
   { k: 'contrast', name: '대비', min: -50, max: 100, step: 1, desc: '밝은 곳과 어두운 곳의 차이. 높이면 또렷해지고, 낮추면 부드럽고 평평해집니다.' },
   { k: 'saturation', name: '채도', min: -100, max: 100, step: 1, desc: '색의 진하기. 밝게 만든 얼굴이 창백해 보이면 조금 올리세요.' },
-  { k: 'feather', name: 'Feather (px)', min: 0, max: 500, step: 1, hint: '경계 부드럽게', desc: '마스크 가장자리를 몇 픽셀에 걸쳐 부드럽게 섞을지. 0이면 경계가 칼로 자른 듯 보입니다.' },
+  { k: 'feather', name: 'Feather (px)', min: 0, max: 500, step: 1, hint: '경계 부드럽게', desc: '마스크 가장자리를 몇 픽셀에 걸쳐 부드럽게 섞을지. 0이면 경계가 칼로 자른 듯 보입니다. 플레이어의 가는 점선 두 개가 섞이기 시작하는 곳과 끝나는 곳입니다. 얼굴 자동 마스크는 얼굴 폭의 25%로 시작합니다.' },
   { k: 'expand', name: '마스크 확대/축소 (px)', min: -200, max: 200, step: 1, desc: '그린 마스크를 바깥(+)으로 넓히거나 안쪽(−)으로 줄입니다.' },
   { k: 'mix', name: '효과 강도 (%)', min: 0, max: 100, step: 1, def: 100, desc: '보정 결과와 원본을 섞는 비율. 낮추면 보정이 약해집니다.' },
 ];
@@ -825,11 +829,12 @@ function renderExpoPanel() {
   }
   for (const o of ['face1', 'wb1', 'wb2']) fillKeyBox(o);
   const m = maskObj();
-  if (m) F.mtype = m.type;
+  if (m && maskFamily(F.mtype) !== m.type) F.mtype = m.type;
   [...$('mTarget').children].forEach((b) => b.classList.toggle('on', b.dataset.id === F.target));
   [...$('mType').children].forEach((b) => b.classList.toggle('on', b.dataset.m === F.mtype));
+  $('wandBox').style.display = F.mtype === 'wand' ? '' : 'none';
   $('kfDel').disabled = !m || !m.keyframes.some((k) => k.frame === F.frame);
-  $('pickInfo').textContent = F.pick ? `${F.pick.type === 'key' ? '색 고르기' : '회색 지점'}: ${F.pick.owner === 'global' ? '전역' : MASK_LABEL[F.pick.owner]} — 소스 모니터를 클릭 (Esc 취소)` : '';
+  $('pickInfo').textContent = F.pick ? `${F.pick.type === 'key' ? '색 고르기' : F.pick.type === 'face' ? '따라갈 얼굴' : '회색 지점'}: ${F.pick.owner === 'global' ? '전역' : MASK_LABEL[F.pick.owner]} — 소스 모니터를 클릭 (Esc 취소)` : '';
   $('fNum').max = Math.max(0, totalFrames() - 1);
   $('vWarn').innerHTML = (S.frame?.warnings || []).map((w) => `<div>${esc(w.message)}</div>`).join('');
   drawHisto();
@@ -881,6 +886,62 @@ async function runAuto(tool) {
   }
 }
 document.querySelectorAll('[data-auto]').forEach((b) => (b.onclick = () => runAuto(b.dataset.auto)));
+
+// ---------------------------------------------------------------- 얼굴 자동 마스크 (클립 전체 추적 → 타원 키프레임 제안을 인물 마스크로)
+async function runFace(point) {
+  const note = $('faceNote');
+  if (!S.project) return status($('fxStatus'), '먼저 복구할 클립을 여세요.', 'err');
+  note.className = 'autonote on';
+  note.textContent = '얼굴 찾는 중…';
+  $('faceAuto').disabled = $('facePick').disabled = true;
+  $('faceCancel').style.display = '';
+  try {
+    await api('/api/restore/face/start', { frame: F.frame, ...(point ? { x: point[0], y: point[1] } : {}) });
+    let job;
+    while (true) {
+      await new Promise((r) => setTimeout(r, 500));
+      const state = await api('/api/restore/state?light=1');
+      apply(state, { meta: false });
+      job = state.faceJob;
+      if (!job) throw new Error('다른 클립을 열어 얼굴 찾기가 중단됐습니다.');
+      if (job.finished) break;
+      note.textContent = `얼굴 찾는 중… ${(job.progress * 100).toFixed(0)}%`;
+    }
+    if (!job.ok) throw new Error(job.error.message);
+    const r = job.result;
+    F.target = 'face1';
+    F.mtype = 'ellipse';
+    apply(await api('/api/restore/mask', { id: 'face1', type: 'ellipse', keyframes: r.keyframes }), { meta: false });
+    await sendFx('masked_exposure', { params: { feather: r.feather_px } });
+    note.innerHTML = `<b>얼굴 마스크 적용</b> — 키프레임 ${r.keyframes.length}개, 검출 성공률 ${r.confidence}%, Feather ${r.feather_px}px(얼굴 폭의 25%). 플레이어에서 마스크가 얼굴을 따라가는지 확인하세요.${r.warnings.length ? '<br>' + r.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}`;
+  } catch (e) {
+    note.innerHTML = `<span style="color:#f1867b">${esc(e.message)}</span>`;
+  } finally {
+    $('faceAuto').disabled = $('facePick').disabled = false;
+    $('faceCancel').style.display = 'none';
+  }
+}
+$('faceAuto').onclick = () => runFace(null);
+$('facePick').onclick = () => { F.pick = { type: 'face', owner: 'face1' }; setTarget('face1'); status($('frStatus'), '따라갈 얼굴을 플레이어에서 클릭하세요 (Esc 취소).'); };
+$('faceCancel').onclick = () => api('/api/restore/face/cancel', {}).then((v) => apply(v, { meta: false }));
+
+// ---------------------------------------------------------------- 마법봉: 클릭 지점과 비슷한 색의 이어진 영역 → 다각형 키프레임
+async function wandAt(p0) {
+  const m = maskObj();
+  const n = m?.type === 'polygon' ? m.keyframes[0].points.length : 48;
+  // 손으로 그린 점 8개 미만 다각형은 마법봉 모양(8점 이상)과 키프레임 보간을 할 수 없다
+  if (m?.type === 'polygon' && n < 8 && !confirm('지금 다각형은 점이 8개보다 적어 마법봉 모양과 이어 붙일 수 없습니다. 기존 키프레임을 지우고 바꿀까요?')) return;
+  status($('frStatus'), '마법봉: 영역 찾는 중…');
+  try {
+    const { suggestion: s } = await api('/api/restore/wand', { frame: F.frame, x: p0[0], y: p0[1], tolerance: F.wandTol, points: Math.max(8, n) });
+    if (m?.type === 'polygon' && n < 8) sendMask({ type: 'polygon', keyframes: [{ points: s.points, frame: F.frame }] });
+    else commitShape('polygon', { points: s.points });
+    status($('frStatus'), `마법봉: 화면의 ${s.area_pct}% 선택(허용 ${F.wandTol}). 넓으면 허용을 낮추고, 좁으면 높여 다시 클릭하세요.${s.warnings.length ? ' ⚠ ' + s.warnings.map((w) => w.message).join(' ') : ''}`, s.warnings.length ? 'err' : 'ok');
+  } catch (e) {
+    status($('frStatus'), e.message, 'err');
+  }
+}
+$('wandTol').oninput = () => { F.wandTol = Number($('wandTol').value); $('wandTolV').textContent = F.wandTol; };
 
 // ---------------------------------------------------------------- 음성 채널 (P2 4채널 등): 처리할 채널 · 파형/재생 채널
 const nChannels = () => S.info?.audio?.[0]?.channels || source()?.metadata.audio_channels?.[0] || 0;
@@ -1061,7 +1122,7 @@ function setTarget(id) {
   F.target = id;
   F.building = null;
   const m = maskObj();
-  if (m) F.mtype = m.type;
+  if (m && maskFamily(F.mtype) !== m.type) F.mtype = m.type;
   if (F.view === 'matte') loadFrame(F.frame);
   renderExpoPanel();
   focusPanel('pPlayer');
@@ -1084,9 +1145,10 @@ function commitShape(type, shape) {
 $('mType').onclick = (e) => {
   const t = e.target.closest('button')?.dataset.m;
   if (!t || t === F.mtype) return;
-  if (maskObj() && !confirm('마스크 종류를 바꾸면 지금 키프레임이 모두 지워집니다. 계속할까요?')) return;
+  const change = maskObj() && maskFamily(t) !== maskObj().type;
+  if (change && !confirm('마스크 종류를 바꾸면 지금 키프레임이 모두 지워집니다. 계속할까요?')) return;
   F.mtype = t; F.building = null;
-  if (maskObj()) sendMask({ remove: true }); else renderExpoPanel();
+  if (change) sendMask({ remove: true }); else renderExpoPanel();
 };
 $('mClear').onclick = () => { if (maskObj() && confirm(`${MASK_LABEL[F.target]} 마스크와 키프레임을 모두 지울까요?${F.target !== 'face1' ? ' (이 영역의 화이트밸런스 값도 지워집니다)' : ''}`)) sendMask({ remove: true }); F.building = null; drawMask(); };
 $('kfDel').onclick = () => delKeyframe(F.frame);
@@ -1117,8 +1179,28 @@ function drawMask() {
   const shape = F.drag?.shape || (m && shapeAt(m, F.frame));
   if (!shape) return;
   const type = F.drag?.type || m.type;
+  featherBand(type, shape, add);
   shapeEl(type, shape, style(F.target, true, !m?.keyframes.some((k) => k.frame === F.frame))); // 보간된 모양은 점선
   if (type === 'polygon') shape.points.forEach((p) => handle(...p));
+}
+// Feather 범위 표시: 경계가 섞이기 시작하는 안쪽 선과 끝나는 바깥 선(확대/축소 포함). 다각형은 중심 기준 근사
+function featherBand(type, shape, add) {
+  const p = F.target === 'face1' ? expoFilter()?.params : (fxOf('white_balance')?.params.regions || []).find((r) => r.mask_id === F.target);
+  const v = S.info?.video?.[0];
+  if (!p || !v || !(p.feather > 0 || p.expand)) return;
+  const st = { fill: 'none', stroke: MASK_COLOR[F.target], 'stroke-width': 1, 'stroke-opacity': 0.55, 'stroke-dasharray': '2 3', 'vector-effect': 'non-scaling-stroke' };
+  for (const d of [(p.expand || 0) - (p.feather || 0) / 2, (p.expand || 0) + (p.feather || 0) / 2]) {
+    const dx = d / v.width, dy = d / v.height;
+    if (type === 'ellipse') {
+      if (shape.rx + dx > 0 && shape.ry + dy > 0) add('ellipse', { ...st, cx: shape.cx, cy: shape.cy, rx: shape.rx + dx, ry: shape.ry + dy });
+    } else {
+      const xs = shape.points.map((q) => q[0]), ys = shape.points.map((q) => q[1]);
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+      const hw = (Math.max(...xs) - Math.min(...xs)) / 2 || 1e-6, hh = (Math.max(...ys) - Math.min(...ys)) / 2 || 1e-6;
+      const sx = (hw + dx) / hw, sy = (hh + dy) / hh;
+      if (sx > 0 && sy > 0) add('polygon', { ...st, points: shape.points.map(([x, y]) => `${cx + (x - cx) * sx},${cy + (y - cy) * sy}`).join(' ') });
+    }
+  }
 }
 function svgPoint(e) {
   const r = $('maskSvg').getBoundingClientRect();
@@ -1134,6 +1216,7 @@ function insidePoly(pts, [x, y]) {
 async function pickPoint(p0) {
   const pick = F.pick;
   F.pick = null;
+  if (pick.type === 'face') return runFace(p0);
   try {
     if (pick.type === 'neutral') {
       const { suggestion: s } = await api('/api/restore/neutral', { frame: F.frame, x: p0[0], y: p0[1] });
@@ -1155,6 +1238,7 @@ $('maskSvg').addEventListener('pointerdown', (e) => {
   e.preventDefault();
   const p0 = svgPoint(e);
   if (F.pick) return pickPoint(p0);
+  if (F.mtype === 'wand') return wandAt(p0);
   const m = maskObj();
   const cur = m && shapeAt(m, F.frame);
   let onMove, onUp;

@@ -2,16 +2,18 @@
 //
 // 원리 (비생성형, 픽셀 단위 연산만):
 //  - 원본 Y'CbCr 평면을 원래 형식(비트 심도·크로마 서브샘플링) 그대로 받아 처리한다. 마스크 밖(alpha=0)은 손대지 않아 비트 동일.
-//  - 노출(EV): 선형광에서 ×2^EV. 전송 특성이 거듭제곱 V = L^p (BT.709/601/2020 OETF 근사 p=0.45)이면
-//    R'G'B'가 모두 같은 배율 2^(p·EV)로 바뀌므로 Y', Cb, Cr도 같은 배율 → 색 행렬(709/601) 가정이 필요 없다.
-//    (BT.709 OETF의 0.018 이하 선형 구간은 거듭제곱으로 근사 — 암부에서 오차가 있음, docs/DECISIONS D-009)
+//  - 노출(EV): 선형광에서 ×2^EV. Y'에 원본 전송 특성의 정확한 곡선(BT.709/601/2020: 선형 구간 + 1.099·L^0.45 − 0.099,
+//    sRGB, SMPTE 240M, 감마 2.2/2.8)을 적용한다: Y'출력 = OETF(2^EV · OETF⁻¹(Y')). 크로마는 같은 비율(Y'출력/Y')로.
+//    (v1은 거듭제곱 근사 V = L^0.45로 암부 선형 구간에서 덜 밝아졌다 — RGB 참값 대비 오차 0.036 → 0.010~0.014, D-026)
+//  - 색역 제한: 밝힌 결과의 R'G'B' 한 채널이 1을 넘으면(밝은 피부) 그 채널이 1이 되도록 크로마를 줄인다 — 실제로 빛이 늘면
+//    채널이 먼저 포화해 흰색 쪽으로 가는 것과 같은 방향. 색 행렬을 모르면 601·709·2020 중 가장 보수적인 값.
 //  - 그림자/중간톤/대비는 Y'에 대한 곡선이고, 크로마는 같은 비율(Y'출력/Y'원본)로 바꿔 채도 비율을 유지한다.
 //  - 모든 곡선은 f(0)=0, 단조 증가 → 완전히 검게 기록된 픽셀은 검은 그대로다. 없는 디테일을 만들 수 없다(T-06).
 //  - 결과 = 원본 + w·(처리 − 원본), w = 마스크 alpha × 혼합(mix)%.
 import { validateKey } from './colorkey.mjs';
 import { EngineError } from './tools.mjs';
 
-export const EXPOSURE_ALGORITHM = 'nrs-masked-exposure-1';
+export const EXPOSURE_ALGORITHM = 'nrs-masked-exposure-2';
 const OETF_EXP = 0.45;
 // 거듭제곱 근사가 성립하는 SDR 전송 특성 (ffprobe color_transfer 이름)
 const POWER_TRANSFERS = new Set(['bt709', 'smpte170m', 'bt470bg', 'bt470m', 'bt2020-10', 'bt2020-12', 'iec61966-2-1', 'gamma22', 'gamma28', 'smpte240m']);
@@ -60,16 +62,42 @@ export function resolveTransfer(videoStream, params) {
   throw new EngineError('COLOR_ASSUMPTION_REQUIRED', '원본에 전송 특성(감마) 정보가 없습니다. 인물 노출 설정에서 "BT.709로 간주"를 직접 선택해야 렌더할 수 있습니다.', 3);
 }
 
+// ---------------------------------------------------------------- 전송 특성 곡선 (L 선형 → V 감마, 역)
+const recCurve = (a, b, s) => ({ oetf: (L) => (L < b ? s * L : a * L ** 0.45 - (a - 1)), inv: (V) => (V < s * b ? V / s : ((V + (a - 1)) / a) ** (1 / 0.45)) });
+const powCurve = (g) => ({ oetf: (L) => L ** (1 / g), inv: (V) => V ** g });
+const REC = recCurve(1.099, 0.018, 4.5);
+export const TRANSFER_CURVES = {
+  bt709: REC, smpte170m: REC, 'bt2020-10': REC, 'bt2020-12': REC,
+  smpte240m: recCurve(1.1115, 0.0228, 4),
+  'iec61966-2-1': { oetf: (L) => (L <= 0.0031308 ? 12.92 * L : 1.055 * L ** (1 / 2.4) - 0.055), inv: (V) => (V <= 0.04045 ? V / 12.92 : ((V + 0.055) / 1.055) ** 2.4) },
+  gamma22: powCurve(2.2), bt470m: powCurve(2.2), gamma28: powCurve(2.8), bt470bg: powCurve(2.8),
+};
+// 색 행렬 (Kr, Kb) — 색역 제한에만 쓴다
+const MATRICES = { bt709: [0.2126, 0.0722], smpte170m: [0.299, 0.114], bt470bg: [0.299, 0.114], bt2020nc: [0.2627, 0.0593] };
+export const gamutMatrices = (colorSpace) => (MATRICES[colorSpace] ? [MATRICES[colorSpace]] : Object.values(MATRICES).filter((m, i, a) => a.indexOf(m) === i));
+// 크로마 배율 k의 상한: y + k·(채널 오프셋)이 모든 행렬에서 [0, 1] 안
+function gamutK(y, cb, cr, k, mats) {
+  for (const [kr, kb] of mats) {
+    const r = 2 * (1 - kr) * cr, b = 2 * (1 - kb) * cb, g = (-kr * r - kb * b) / (1 - kr - kb);
+    for (const d of [r, g, b]) {
+      if (d > 0 && y + k * d > 1) k = Math.max(0, (1 - y) / d);
+      else if (d < 0 && y + k * d < 0) k = Math.max(0, -y / d);
+    }
+  }
+  return k;
+}
+
 // ---------------------------------------------------------------- 톤 (정규화 Y': 0 = 검정, 1 = 흰색)
-export function makeTone(params) {
+export function makeTone(params, transfer = 'bt709') {
   const p = full(params);
-  const m = Math.pow(2, p.ev * OETF_EXP);
+  const m = Math.pow(2, p.ev * OETF_EXP); // 기록 범위 아래(y < 0)에만 쓰는 근사 배율
+  const curve = TRANSFER_CURVES[transfer] || REC, gain = Math.pow(2, p.ev);
   const a = p.shadows / 100; // 그림자: y + a·y·(1−y)^3 (a∈[−1,1]에서 단조, f(0)=0, f(1)=1)
   const g = Math.pow(2, -p.midtones / 100); // 중간톤: y^g
   const k = 1 + p.contrast / 100; // 대비: 0.5 기준 S곡선 — y<0.5: 0.5·(2y)^k, y≥0.5: 1 − 0.5·(2(1−y))^k (f(0)=0, f(1)=1)
   return (y) => {
     if (y <= 0) return y * m;
-    let v = y * m;
+    let v = p.ev ? curve.oetf(gain * curve.inv(y)) : y;
     if (v < 1) {
       if (a) v = v + a * v * (1 - v) ** 3;
       if (g !== 1) v = Math.pow(v, g);
@@ -210,11 +238,13 @@ export function rasterizeMask(type, shape, W, H, { feather = 0, expand = 0 } = {
 
 // ---------------------------------------------------------------- 프레임 처리
 // buf: 원본 프레임(그대로 둔다), 반환: 새 Buffer + 통계. alpha=0 픽셀은 원본 값 그대로 복사된다.
-export function processFrame(buf, f, mask, params, stats) {
+// color: { transfer, colorSpace } — 원본의 전송 특성(resolveTransfer 결과)과 색 행렬(ffprobe color_space)
+export function processFrame(buf, f, mask, params, stats, color = {}) {
   const p = full(params);
   const out = Buffer.from(buf);
   const src = planesOf(buf, f), dst = planesOf(out, f);
-  const tone = makeTone(p);
+  const tone = makeTone(p, color.transfer);
+  const mats = gamutMatrices(color.colorSpace);
   const mix = p.mix / 100, sat = 1 + p.saturation / 100;
   const { x0, y0, w, h, a } = mask;
   const yN = (v) => (v - f.yBlack) / f.yScale;
@@ -260,11 +290,18 @@ export function processFrame(buf, f, mask, params, stats) {
       const al = (as / n) * mix;
       if (al <= 0) continue;
       const ym = ys / n;
-      const ratio = ym > 1e-3 ? Math.min(16, Math.max(0, Math.min(Math.max(tone(ym), Math.min(0, ym)), Math.max(1, ym)) / ym)) : Math.pow(2, p.ev * OETF_EXP);
-      const k = ratio * sat;
+      const yo = Math.min(Math.max(tone(ym), Math.min(0, ym)), Math.max(1, ym));
+      const ratio = ym > 1e-3 ? Math.min(16, Math.max(0, yo / ym)) : Math.pow(2, p.ev * OETF_EXP);
+      let k = ratio * sat;
       const idx = cj * f.cw + ci;
+      const cb = (src.u[idx] - f.cZero) / f.cScale, cr = (src.v[idx] - f.cZero) / f.cScale;
+      if (k > 1 && (cb || cr)) {
+        // 밝힌 뒤 R'G'B'가 범위를 넘지 않게. 원본부터 범위 밖이면 원본 채도 아래로는 줄이지 않는다
+        const inGamut = gamutK(ym, cb, cr, 1, mats) >= 1 - 1e-6;
+        k = Math.min(k, inGamut ? gamutK(Math.min(1, yo), cb, cr, k, mats) : Math.max(1, gamutK(Math.min(1, yo), cb, cr, k, mats)));
+      }
       for (const pl of ['u', 'v']) {
-        const c = (src[pl][idx] - f.cZero) / f.cScale;
+        const c = pl === 'u' ? cb : cr;
         let o = c * k;
         const lim = Math.max(0.5, Math.abs(c));
         o = Math.max(-lim, Math.min(lim, o));

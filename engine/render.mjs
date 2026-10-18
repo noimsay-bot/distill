@@ -235,7 +235,7 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     range_seconds: { start: range.start, end: range.end },
     filters: clip.filters.map((f) => ({ id: f.id, enabled: f.enabled, params: f.params })),
     pipeline,
-    audio_algorithm: audioActive ? AUDIO_ALGORITHM : null,
+    audio_algorithm: audioActive ? audioFilter.params.algorithm || AUDIO_ALGORITHM : null,
     audio_stats: audioStats,
     loudness,
     video_stats: videoResult?.stats ?? null,

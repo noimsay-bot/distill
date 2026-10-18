@@ -162,7 +162,7 @@ export async function videoChainSetup(project, clip, info, { strict }) {
     const m = findMask(ex.mask_id, '인물 노출');
     if (m) {
       try {
-        steps.exposure = { params: ex.params, mask: m, transfer: resolveTransfer(v, ex.params) };
+        steps.exposure = { params: ex.params, mask: m, transfer: resolveTransfer(v, ex.params), colorSpace: v.color_space || null };
       } catch (e) {
         fail(e);
       }
@@ -224,7 +224,7 @@ export function processChainFrame(chain, frames, center, n, stats) {
   if (steps.exposure) {
     const p = steps.exposure.params, mk = steps.exposure.mask;
     const m = applyKey(cachedMask(chain, mk, n, p.feather || 0, p.expand || 0), buf, f, p.key);
-    buf = processFrame(buf, f, m, p, stats.exposure);
+    buf = processFrame(buf, f, m, p, stats.exposure, { transfer: steps.exposure.transfer.transfer, colorSpace: steps.exposure.colorSpace });
   }
   if (steps.stabilize) buf = warpFrame(buf, f, steps.stabilize.plan, n, { interlaced: chain.il.interlaced, tff: chain.il.top_field_first });
   return buf;

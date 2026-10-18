@@ -4,6 +4,7 @@
 // - 저장은 임시 파일 → 원자적 이름 바꾸기. 실패하면 이전 파일이 그대로 남는다.
 import fs from 'node:fs';
 import path from 'node:path';
+import { AUDIO_ALGORITHM_V2 } from './audio.mjs';
 import { sha256File } from './hash.mjs';
 import { inspect, videoTimestamps } from './media_io.mjs';
 import { EngineError } from './tools.mjs';
@@ -16,7 +17,8 @@ export function defaultFilters() {
     {
       id: 'audio_restore',
       enabled: false,
-      params: { strength: 0, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, wet: 100, attack_ms: 50, release_ms: 300 },
+      // 새 프로젝트는 v2. algorithm이 없는 예전 프로젝트는 v1로 처리된다(재현성)
+      params: { algorithm: AUDIO_ALGORITHM_V2, strength: 0, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, wet: 100, attack_ms: 50, release_ms: 300 },
     },
     { id: 'masked_exposure', enabled: false, params: { ev: 0.0, shadows: 0, midtones: 0, contrast: 0, saturation: 0, feather: 0, expand: 0, mix: 100, assume_transfer: null }, mask_id: null },
     { id: 'video_denoise', enabled: false, params: { strength: 0, chroma: 0, spatial: 0, temporal_radius: 0, mix: 100 } },

@@ -1,8 +1,9 @@
 // 자동 복구 값 제안 — 원본을 측정해 각 복구 도구의 시작 값을 계산한다(측정 → 값만 돌려줌).
 // 결과는 제안일 뿐이다: 화면에서 사용자가 보고 적용·조정한다(명세 §4 "사용자가 승인하지 않은 자동 보정 금지").
 // 값을 만드는 데 생성형 모델을 쓰지 않는다 — 신호 통계(RMS·분위수·MAD·무채색 평균)만 쓴다.
+import { AUDIO_ALGORITHM_V2 } from './audio.mjs';
 import { neutralFromRgb, resolveColor } from './whitebalance.mjs';
-import { maskShapeAt, pixelFormat, planesOf, rasterizeMask, resolveTransfer } from './exposure.mjs';
+import { maskShapeAt, pixelFormat, planesOf, rasterizeMask, resolveTransfer, TRANSFER_CURVES } from './exposure.mjs';
 import { decodePcm } from './pcm.mjs';
 import { EngineError } from './tools.mjs';
 import { decodeFrames } from './video_render.mjs';
@@ -52,6 +53,7 @@ export async function autoAudio(src, { channels = null, maxSec = 180 } = {}) {
   const snr = speechDb - noiseDb;
   const strength = Math.round(clamp(95 - 2.5 * snr, 20, 85));
   const params = {
+    algorithm: AUDIO_ALGORITHM_V2,
     strength,
     highpass_hz: 80,
     wet: 100,
@@ -85,8 +87,9 @@ export async function autoExposure(project, info, n, { mask = null, transferPara
   const src = project.sources[0];
   const { frames, f, v, center } = await frameAt(src, info, n);
   const warnings = [];
+  let transfer = 'bt709';
   try {
-    resolveTransfer(v, transferParams);
+    transfer = resolveTransfer(v, transferParams).transfer;
   } catch (e) {
     warnings.push({ code: e.code, message: e.message });
   }
@@ -102,7 +105,9 @@ export async function autoExposure(project, info, n, { mask = null, transferPara
   const med = vals[Math.floor(vals.length / 2)];
   const target = 0.42;
   if (med < 0.03) warnings.push({ code: 'SHADOW_CRUSHED', message: '마스크 안이 거의 완전한 검정입니다. 기록되지 않은 디테일은 밝혀도 되살아나지 않습니다.' });
-  const ev = med > 0.005 ? Math.round(clamp(Math.log2(target / med) / 0.45, -1, 2) * 20) / 20 : 2;
+  // 렌더와 같은 전송 특성 곡선으로 선형광 비율을 구한다
+  const curve = TRANSFER_CURVES[transfer] || TRANSFER_CURVES.bt709;
+  const ev = med > 0.005 ? Math.round(clamp(Math.log2(curve.inv(target) / curve.inv(med)), -1, 2) * 20) / 20 : 2;
   const params = { ev, shadows: ev > 0.3 ? 15 : 0, midtones: 0, contrast: 0, saturation: 0, feather, expand: 0, mix: 100 };
   return {
     tool: 'expo',

@@ -107,7 +107,9 @@ export const CHECKS = [
       const p = createProject('d');
       await addSource(p, ctx.files.noisy);
       for (const f of p.clips[0].filters) assert.equal(f.enabled, false, `${f.id} 기본값이 켜져 있음`);
-      assert.equal(p.clips[0].filters.find((f) => f.id === 'audio_restore').params.strength, 0);
+      const ap = p.clips[0].filters.find((f) => f.id === 'audio_restore').params;
+      assert.equal(ap.strength, 0);
+      assert.equal(ap.algorithm, 'nrs-spectral-attenuation-2');
       return { filters: p.clips[0].filters.map((f) => f.id) };
     },
   },
@@ -204,6 +206,81 @@ export const CHECKS = [
       const bp = processAudio([x], SR, { strength: 80, bypass_ranges: [{ start_sec: 4, end_sec: 5 }] }).channels[0];
       for (let i = seg(4.1); i < seg(4.9); i += 997) assert.equal(bp[i], x[i], '바이패스 구간이 원음과 다름');
       return { wet50_ok: true, bypass_ok: true };
+    },
+  },
+  {
+    id: 'T-03c',
+    name: '하이패스 + 원음 혼합: 위상 상쇄 없음(영위상 필터)',
+    run: async () => {
+      // 예전(최소 위상 IIR)에는 하이패스 70Hz + wet 60%에서 80Hz가 −12dB까지 상쇄됐다
+      const out = {};
+      for (const f of [60, 80, 100, 150]) {
+        const x = Float32Array.from({ length: SR * 3 }, (_, i) => Math.sin((2 * Math.PI * f * i) / SR));
+        const peak = (v) => v.subarray(SR, 2 * SR).reduce((m, s) => Math.max(m, Math.abs(s)), 0);
+        const h = peak(processAudio([x], SR, { highpass_hz: 70, wet: 100 }).channels[0]);
+        const w = peak(processAudio([x], SR, { highpass_hz: 70, wet: 60 }).channels[0]);
+        const ideal = 0.6 * h + 0.4;
+        assert.ok(Math.abs(db(w) - db(ideal)) < 0.05, `${f}Hz: wet60 ${db(w).toFixed(2)}dB, 기대 ${db(ideal).toFixed(2)}dB`);
+        out[`${f}Hz_db`] = db(w).toFixed(2);
+      }
+      // 설정 주파수에서 −3dB
+      const x = Float32Array.from({ length: SR * 3 }, (_, i) => Math.sin((2 * Math.PI * 70 * i) / SR));
+      const at = db(processAudio([x], SR, { highpass_hz: 70 }).channels[0].subarray(SR, 2 * SR).reduce((m, s) => Math.max(m, Math.abs(s)), 0));
+      assert.ok(Math.abs(at + 3.01) < 0.2, `70Hz 하이패스 차단점 ${at.toFixed(2)}dB`);
+      return { ...out, cutoff_db: at.toFixed(2) };
+    },
+  },
+  {
+    id: 'T-03v2',
+    name: 'nrs-spectral-attenuation-2: 증폭 없음·무음 유지·잡음 감소·음성 보존·클립 끝까지 처리',
+    run: async (ctx) => {
+      const V2 = { algorithm: 'nrs-spectral-attenuation-2' };
+      const { channels } = await decodePcm(ctx.files.silent);
+      const s = processAudio(channels, SR, { ...V2, strength: 100, wet: 100 });
+      assert.equal(s.channels[0].reduce((m, v) => Math.max(m, Math.abs(v)), 0), 0, '무음에서 신호 발생');
+      const n = (await decodePcm(ctx.files.noise)).channels[0];
+      const rn = processAudio([n], SR, { ...V2, strength: 100 });
+      assert.ok(rms(rn.channels[0]) <= rms(n) * 1.0001, '잡음만 있는 입력이 커짐');
+      assert.ok(rn.stats.max_gain <= 1, `이득 ${rn.stats.max_gain}`);
+
+      const noisy = (await decodePcm(ctx.files.noisy)).channels[0];
+      const clean = (await decodePcm(ctx.files.clean)).channels[0];
+      const sylls = ctx.syllables;
+      const speechIdx = sylls.map(([a, b]) => [seg(a + 0.03), seg(b - 0.03)]);
+      const gapIdx = [];
+      for (let i = 0; i < sylls.length - 1; i++) if (sylls[i + 1][0] - sylls[i][1] > 0.12) gapIdx.push([seg(sylls[i][1] + 0.03), seg(sylls[i + 1][0] - 0.03)]);
+      const level = (x, ranges) => db(Math.sqrt(ranges.reduce((t, [a, b]) => t + rms(x, a, b) ** 2 * (b - a), 0) / ranges.reduce((t, [a, b]) => t + (b - a), 0)));
+      const sisdr = (r, e) => {
+        let d = 0, rr = 0;
+        for (let i = 0; i < r.length; i++) { d += r[i] * e[i]; rr += r[i] * r[i]; }
+        let t = 0, q = 0;
+        for (let i = 0; i < r.length; i++) { const v = (d / rr) * r[i]; t += v * v; q += (e[i] - v) ** 2; }
+        return 10 * Math.log10(t / q);
+      };
+      const inGap = level(noisy, gapIdx), cleanSpeech = level(clean, speechIdx);
+      const res = {};
+      for (const mode of ['profile', 'auto']) {
+        const np = mode === 'profile' ? { noise_profile: { start_sec: ctx.noiseOnly[0], end_sec: ctx.noiseOnly[1] } } : {};
+        const g = {};
+        for (const strength of [30, 60, 100]) {
+          const y = processAudio([noisy], SR, { ...V2, strength, ...np }).channels[0];
+          g[strength] = level(y, gapIdx);
+          res[`${mode}_${strength}`] = { gap_noise_db: g[strength].toFixed(1), speech_level_db: level(y, speechIdx).toFixed(1), si_sdr: sisdr(clean, y).toFixed(2) };
+          assert.ok(level(y, speechIdx) > cleanSpeech - 3, `${mode} ${strength}: 음성 과도 감쇠`);
+        }
+        assert.ok(g[30] < inGap - 3 && g[60] < g[30] && g[100] < g[60], `${mode}: 강도에 따른 잡음 감소가 단조롭지 않음`);
+      }
+      // 자동 추정 모드에서 v2는 v1보다 원음에 가까워야 한다(v1은 클립 앞뒤 0 채움 때문에 처음·끝을 거의 처리하지 못함)
+      const v1 = sisdr(clean, processAudio([noisy], SR, { strength: 60 }).channels[0]);
+      assert.ok(Number(res.auto_60.si_sdr) > v1 + 1, `자동 모드 v2 ${res.auto_60.si_sdr} vs v1 ${v1.toFixed(2)}`);
+      // 처음 잡음 구간(0.2~1.3초)도 줄어야 한다
+      const ya = processAudio([noisy], SR, { ...V2, strength: 60 }).channels[0];
+      const head = [[seg(0.2), seg(1.3)]];
+      assert.ok(level(ya, head) < level(noisy, head) - 6, `클립 앞 잡음 감소 ${(level(noisy, head) - level(ya, head)).toFixed(1)}dB`);
+      // 지연 0
+      const lag = measureLagSamples(noisy, ya, 960);
+      assert.equal(lag, 0, `지연 ${lag} 샘플`);
+      return { input_gap_db: inGap.toFixed(1), clean_speech_db: cleanSpeech.toFixed(1), v1_auto60_si_sdr: v1.toFixed(2), head_reduction_db: (level(noisy, head) - level(ya, head)).toFixed(1), ...res };
     },
   },
   {

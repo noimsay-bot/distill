@@ -4,7 +4,7 @@
 //    튀는 값을 걸러(반복 가중 최소제곱) 화면 전체 닮음 변환(이동·회전·확대)을 맞춘다. 블록이 모자라거나 오차가 크면 장면 전환으로 끊는다.
 // 2) 경로: 프레임 사이 변환을 누적한 카메라 경로를 L1 근사(가중 반복 최소제곱, Grundmann 2011 "L1 최적 카메라 경로" 방식)로 평활화한다.
 //    모드 tripod = 고정(1차 차분 위주), smooth = 부드러운 패닝(2·3차 차분 위주). 크롭 한도를 넘지 않게 경로를 묶는다.
-// 3) 적용: 원본 픽셀을 옮기기만 한다(이중선형 보간). 비는 테두리는 확대로 잘라 낸다 — 테두리를 그려 채우지 않는다(생성 금지).
+// 3) 적용: 원본 픽셀을 옮기기만 한다(Catmull-Rom 보간, 가까운 2×2 원본 값 범위로 제한). 비는 테두리는 확대로 잘라 낸다 — 테두리를 그려 채우지 않는다(생성 금지).
 //    인터레이스는 필드마다 같은 필드에서만 가져와 필드가 섞이지 않는다. 보정이 0이고 확대가 1이면 결과는 원본과 같다.
 import { spawn } from 'node:child_process';
 import { planesOf } from './exposure.mjs';
@@ -350,7 +350,14 @@ export function planStabilization(analysis, params) {
   return { corr, zoom: z, crop_pct: Math.round((1 - 1 / z) * 1000) / 10, units: analysis.units, mean_correction_px: Math.round(Math.sqrt(jitter) * 10) / 10, segments: segs.length };
 }
 
-// ---------------------------------------------------------------- 적용: 원본 형식 그대로 이중선형 재표본
+// ---------------------------------------------------------------- 적용: 원본 형식 그대로 재표본
+// 보간: Catmull-Rom 4×4(위상 256단계 표), 결과는 가장 가까운 2×2 원본 값 범위로 제한.
+// 이중선형은 반 픽셀 이동에서 4px 주기 디테일을 50%로 줄이고, 이동량이 프레임마다 달라 선명도가 깜빡였다(D-026).
+const PHASES = 256;
+const WEIGHTS = Array.from({ length: PHASES + 1 }, (_, i) => {
+  const t = i / PHASES, t2 = t * t, t3 = t2 * t;
+  return Float64Array.of((-t3 + 2 * t2 - t) / 2, (3 * t3 - 5 * t2 + 2) / 2, (-3 * t3 + 4 * t2 + t) / 2, (t3 - t2) / 2);
+});
 // u: 프레임 번호. 인터레이스면 필드 2u(위/첫 필드), 2u+1의 보정을 각 필드에 쓴다(tff 기준).
 export function warpFrame(buf, f, plan, u, { interlaced = false, tff = true } = {}) {
   const out = Buffer.from(buf);
@@ -370,6 +377,10 @@ export function warpFrame(buf, f, plan, u, { interlaced = false, tff = true } = 
     const W = f.width, H = f.height, Cx = W / 2, Cy = H / 2;
     const plane = (key, pw, ph, sx, sy) => {
       const S = src[key], D = dst[key];
+      const nf = fp == null ? ph - 1 : Math.floor((ph - 1 - fp) / 2); // 마지막 줄 번호(필드면 필드 줄 번호)
+      const row = fp == null ? (k) => k * pw : (k) => (2 * k + fp) * pw;
+      const cx = (i) => (i < 0 ? 0 : i > pw - 1 ? pw - 1 : i);
+      const cy = (k) => (k < 0 ? 0 : k > nf ? nf : k);
       for (let r = 0; r < ph; r++) {
         if (fp != null && r % 2 !== fp) continue;
         for (let q = 0; q < pw; q++) {
@@ -377,20 +388,32 @@ export function warpFrame(buf, f, plan, u, { interlaced = false, tff = true } = 
           const x = (q + 0.5) * sx - Cx, y = (r + 0.5) * sy - Cy;
           let X = (A * x - B * y + dx + Cx) / sx - 0.5, Y = (B * x + A * y + dy + Cy) / sy - 0.5;
           X = Math.max(0, Math.min(pw - 1, X));
-          let y0, y1, ty;
-          if (fp == null) {
-            Y = Math.max(0, Math.min(ph - 1, Y));
-            y0 = Math.floor(Y); y1 = Math.min(ph - 1, y0 + 1); ty = Y - y0;
+          // 세로 위치: 프레임이면 줄 번호, 필드면 같은 필드 줄 번호 k = (Y − fp)/2
+          const K = Math.max(0, Math.min(nf, fp == null ? Y : (Y - fp) / 2));
+          const x0 = Math.floor(X), k0 = Math.floor(K);
+          const wx = WEIGHTS[Math.round((X - x0) * PHASES)], wy = WEIGHTS[Math.round((K - k0) * PHASES)];
+          let v, lo, hi;
+          if (x0 >= 1 && x0 + 2 < pw && k0 >= 1 && k0 + 2 <= nf) {
+            // 안쪽: 경계 검사 없이
+            const st = fp == null ? pw : 2 * pw;
+            const o1 = row(k0) + x0, o0 = o1 - st, o2 = o1 + st, o3 = o2 + st;
+            const h = (o) => wx[0] * S[o - 1] + wx[1] * S[o] + wx[2] * S[o + 1] + wx[3] * S[o + 2];
+            v = wy[0] * h(o0) + wy[1] * h(o1) + wy[2] * h(o2) + wy[3] * h(o3);
+            const a = S[o1], b = S[o1 + 1], c = S[o2], d = S[o2 + 1];
+            lo = Math.min(a, b, c, d); hi = Math.max(a, b, c, d);
           } else {
-            // 같은 필드 줄만: 필드 줄 번호 k = (Y − fp)/2
-            const nf = Math.floor((ph - 1 - fp) / 2);
-            const K = Math.max(0, Math.min(nf, (Y - fp) / 2));
-            const k0 = Math.floor(K), k1 = Math.min(nf, k0 + 1);
-            ty = K - k0; y0 = 2 * k0 + fp; y1 = 2 * k1 + fp;
+            v = 0; lo = Infinity; hi = -Infinity;
+            for (let j = 0; j < 4; j++) {
+              const o = row(cy(k0 - 1 + j));
+              v += wy[j] * (wx[0] * S[o + cx(x0 - 1)] + wx[1] * S[o + cx(x0)] + wx[2] * S[o + cx(x0 + 1)] + wx[3] * S[o + cx(x0 + 2)]);
+              if (j === 1 || j === 2) {
+                const a = S[o + cx(x0)], b = S[o + cx(x0 + 1)];
+                if (a < lo) lo = a; if (b < lo) lo = b; if (a > hi) hi = a; if (b > hi) hi = b;
+              }
+            }
           }
-          const x0 = Math.floor(X), x1 = Math.min(pw - 1, x0 + 1), tx = X - x0;
-          const v = (S[y0 * pw + x0] * (1 - tx) + S[y0 * pw + x1] * tx) * (1 - ty) + (S[y1 * pw + x0] * (1 - tx) + S[y1 * pw + x1] * tx) * ty;
-          D[r * pw + q] = Math.round(v);
+          // 가장 가까운 2×2 원본 값 범위로 제한: 링잉(넘침)이 없고 원본에 없던 밝기·색이 생기지 않는다
+          D[r * pw + q] = Math.round(v < lo ? lo : v > hi ? hi : v);
         }
       }
     };
