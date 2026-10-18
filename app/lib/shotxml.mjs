@@ -64,9 +64,12 @@ export function shotXml(shot, plan) {
   );
 
   // 원본 채널 트랙 (입력이 영상 조각과 같은 수면 조각별, 아니면 샷 전체 하나)
+  // plan.mutedChannels: 음소거 채널 — 자리는 그대로 두고 무음(-100dB)으로 넣는다
+  const muted = new Set(plan.mutedChannels || []);
   const channelTrack = (ch, opts) => {
     const inputs = shot.channels[ch]?.inputs || [];
     if (!inputs.length) return;
+    if (muted.has(ch)) opts = { ...opts, gainDb: -100 };
     const perPart = inputs.length === shot.video.length;
     playlist(
       `a${ch + 1}`,
@@ -113,6 +116,27 @@ export function writeShotMlt(shot, plan, dir) {
   const file = path.join(dir, `${shot.id}${tag}.mlt`);
   fs.writeFileSync(file, shotXml(shot, plan));
   return file;
+}
+
+// 편집 타임라인의 채널 상태(A1~A4): off = 비활성(배치에서 빼고 같은 역할의 다른 채널로 대신), mute = 음소거(자리는 두고 무음)
+// state = { off: [bool…], mute: [bool…] } — 채널 번호는 0부터
+export function applyChannelState(shot, plan, state) {
+  if (!state) return;
+  const off = (c) => !!state.off?.[c];
+  const roles = shot.channels.map((c) => c.role);
+  const had = { voice: plan.voiceChannels.length > 0, ambient: plan.ambientChannels.length > 0 };
+  plan.voiceChannels = plan.voiceChannels.filter((c) => !off(c));
+  plan.ambientChannels = plan.ambientChannels.filter((c) => !off(c));
+  // 쓰던 채널이 모두 꺼졌으면 같은 역할의 켜진 채널로 대신(P2: ch1/ch3 무선·외부 = voice, ch2/ch4 ENG = ambient)
+  for (const role of ['voice', 'ambient']) {
+    const list = role === 'voice' ? plan.voiceChannels : plan.ambientChannels;
+    if (had[role] && !list.length) {
+      const alt = roles.findIndex((r, c) => r === role && !off(c));
+      if (alt >= 0) list.push(alt);
+    }
+  }
+  // 일반 카메라 파일(채널 1개 묶음)은 채널 0이 꺼지면 소리 없음
+  plan.mutedChannels = shot.channels.map((_, c) => c).filter((c) => state.mute?.[c]);
 }
 
 // 분석 결과로 기본 배치 계획을 만든다(복구 음성 없이).

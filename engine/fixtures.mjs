@@ -91,6 +91,17 @@ export async function makeFixtures(dir, seconds = 10) {
     '-map', '0:v', '-map', '1:a', '-c:v', 'mpeg2video', '-q:v', '4', '-c:a', 'pcm_s24le', '-shortest', files.video,
   ]);
   if (r.code !== 0) throw new EngineError('FIXTURE_FAILED', r.stderr, 5);
+  // 4:2:2 10비트 인터레이스(TFF) + BT.709 표기 영상 2초 — P2(AVC-Intra 4:2:2 10bit 1080i)와 같은 형식 경로 시험용
+  files.video422 = path.join(dir, 'video422.mov');
+  const r2 = await run(requireTool('ffmpeg'), [
+    '-v', 'error', '-nostdin', '-y',
+    '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30000/1001:duration=2',
+    '-i', files.noisy,
+    '-map', '0:v', '-map', '1:a', '-vf', 'setparams=field_mode=tff:color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
+    '-pix_fmt', 'yuv422p10le', '-c:v', 'prores_ks', '-profile:v', '2', '-flags', '+ilme+ildct',
+    '-c:a', 'pcm_s24le', '-shortest', files.video422,
+  ]);
+  if (r2.code !== 0) throw new EngineError('FIXTURE_FAILED', r2.stderr, 5);
   // 지원하지 않는 입력(T-14): 미디어가 아닌 바이트
   files.garbage = path.join(dir, 'not_media.mxf');
   fs.writeFileSync(files.garbage, Buffer.from(Array.from({ length: 4096 }, (_, i) => (i * 37) % 251)));

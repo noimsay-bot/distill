@@ -43,6 +43,7 @@ export function validateAudioParams(p) {
   num(p.attack_ms, 1, 2000, 'attack_ms');
   num(p.release_ms, 1, 5000, 'release_ms');
   num(p.speech_protect, 0, 100, 'speech_protect');
+  if (p.channels != null && (!Array.isArray(p.channels) || !p.channels.every((c) => Number.isInteger(c) && c >= 0 && c < 64))) bad('channels는 채널 번호(0부터) 배열이어야 합니다.');
   if (p.notch_hz && ![50, 60].includes(p.notch_hz)) bad('notch_hz는 0(끔), 50, 60 중 하나여야 합니다.');
   for (const b of p.eq || []) {
     num(b.freq_hz, 20, 20000, 'eq.freq_hz');
@@ -261,7 +262,13 @@ export function processAudio(channels, sr, params, { clipStartSec = 0 } = {}) {
   const outputs = [];
   let stats;
   let clipIn = 0, clipOut = 0;
-  for (const x of channels) {
+  // channels: 처리할 채널 번호(0부터). 없으면 전부. 빠진 채널은 원본 그대로(샘플 동일)
+  const only = Array.isArray(p.channels) ? new Set(p.channels) : null;
+  for (const [ci, x] of channels.entries()) {
+    if (only && !only.has(ci)) {
+      outputs.push(x);
+      continue;
+    }
     let y = x;
     for (const f of filters) y = applyBiquad(y, f.k);
     const r = spectralAttenuate(y, sr, { strength: p.strength, attackMs: p.attack_ms, releaseMs: p.release_ms, speechProtect: p.speech_protect / 100, noiseRange });

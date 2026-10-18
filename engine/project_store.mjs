@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sha256File } from './hash.mjs';
-import { inspect } from './media_io.mjs';
+import { inspect, videoTimestamps } from './media_io.mjs';
 import { EngineError } from './tools.mjs';
 
 export const SCHEMA_VERSION = 1;
@@ -18,9 +18,11 @@ export function defaultFilters() {
       enabled: false,
       params: { strength: 0, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, wet: 100, attack_ms: 50, release_ms: 300 },
     },
-    { id: 'masked_exposure', enabled: false, params: { ev: 0.0, shadows: 0, midtones: 0, contrast: 0, saturation: 0, feather: 0 }, mask_id: null },
-    { id: 'video_denoise', enabled: false, params: { strength: 0, chroma: 0, temporal_radius: 0, mix: 100 } },
-    { id: 'white_balance', enabled: false, params: { temperature: 0, tint: 0 }, mask_id: null },
+    { id: 'masked_exposure', enabled: false, params: { ev: 0.0, shadows: 0, midtones: 0, contrast: 0, saturation: 0, feather: 0, expand: 0, mix: 100, assume_transfer: null }, mask_id: null },
+    { id: 'video_denoise', enabled: false, params: { strength: 0, chroma: 0, spatial: 0, temporal_radius: 0, mix: 100 } },
+    // 화이트밸런스: 전역(temperature/tint) + 영역별(regions: [{mask_id, temperature, tint, feather, expand, mix}])
+    { id: 'white_balance', enabled: false, params: { temperature: 0, tint: 0, assume_color: null, regions: [] } },
+    { id: 'stabilize', enabled: false, params: { mode: 'smooth', smoothing: 1.5, max_crop: 8, analysis: null } },
   ];
 }
 
@@ -69,7 +71,9 @@ export async function addSource(project, file) {
   const clip = { id: `clip${project.clips.length + 1}`, source_id: id, filters: defaultFilters() };
   if (m.has_video && m.fps_num && m.fps_den) {
     clip.in_frame = 0;
-    clip.out_frame_exclusive = Math.round((m.duration || 0) * m.fps_num / m.fps_den);
+    // 영상 스트림의 프레임 수를 우선(컨테이너 길이는 음성이 더 길면 1프레임 이상 클 수 있다)
+    const v = info.video[0];
+    clip.out_frame_exclusive = v.vfr ? (await videoTimestamps(info.path)).length : v.nb_frames || Math.round((v.duration || m.duration || 0) * m.fps_num / m.fps_den);
   } else {
     clip.in_sample = 0;
     clip.out_sample_exclusive = Math.round((m.duration || 0) * (m.sample_rate || 48000));
@@ -110,6 +114,9 @@ export function loadProject(file) {
     throw new EngineError('PROJECT_UNREADABLE', `프로젝트를 읽을 수 없습니다: ${e.message}`, 2);
   }
   checkSchema(p);
+  // 새 효과가 추가되기 전 저장한 프로젝트도 비활성 기본값으로 열 수 있게 한다.
+  for (const clip of p.clips) for (const filter of defaultFilters())
+    if (!clip.filters.some((f) => f.id === filter.id)) clip.filters.push(filter);
   // 절대 경로가 없으면 상대 경로로 찾는다
   for (const s of p.sources) {
     if (!fs.existsSync(s.path) && s.rel_path) {

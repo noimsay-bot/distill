@@ -3,13 +3,16 @@
 // 미구현 효과가 켜져 있으면 결과를 흉내 내지 않고 실패한다(fail closed).
 import fs from 'node:fs';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { AUDIO_ALGORITHM, isAudioActive, processAudio, removedComponent } from './audio.mjs';
+import { measureLoudness } from './loudness.mjs';
 import { decodePcm, writeRawF32 } from './pcm.mjs';
 import { sha256File } from './hash.mjs';
-import { inspect } from './media_io.mjs';
+import { inspect, videoTimestamps } from './media_io.mjs';
 import { validateProject } from './project_store.mjs';
 import { EngineError, requireTool, run } from './tools.mjs';
 import { ENGINE_VERSION, ffmpegVersion } from './version.mjs';
+import { frameInterlace, isVideoChainActive, renderVideoChain, videoChainSetup } from './video_render.mjs';
 
 const sameFile = (a, b) => {
   const na = path.resolve(a), nb = path.resolve(b);
@@ -37,7 +40,13 @@ function clipRange(clip, src) {
   return { start: clip.in_sample / sr, end: clip.out_sample_exclusive / sr, full: clip.in_sample === 0 && Math.abs(clip.out_sample_exclusive / sr - (m.duration || 0)) < 0.001 };
 }
 
-const IMPLEMENTED = new Set(['audio_restore']);
+const IMPLEMENTED = new Set(['audio_restore', 'masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
+
+// 프레임 수 확인용: 출력 영상 패킷 수
+async function countVideoPackets(file) {
+  const r = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file]);
+  return Number(r.stdout.trim()) || 0;
+}
 
 export async function renderProject(project, output, { reportPath, overwrite = false, signal, onProgress, removedOutput } = {}) {
   const startedAt = new Date().toISOString();
@@ -56,10 +65,22 @@ export async function renderProject(project, output, { reportPath, overwrite = f
   for (const f of enabled) if (!IMPLEMENTED.has(f.id)) throw new EngineError('NOT_IMPLEMENTED', `효과 '${f.id}'는 아직 구현되지 않았습니다. 끄고 다시 렌더하세요.`, 2);
   const audioFilter = clip.filters.find((f) => f.id === 'audio_restore');
   const audioActive = isAudioActive(audioFilter);
+  const videoActive = isVideoChainActive(clip); // 노이즈·화이트밸런스·인물 노출 중 하나라도 처리
 
   const info = await inspect(src.path);
   const range = clipRange(clip, src);
+  if (videoActive && info.video[0]?.vfr) {
+    const pts = await videoTimestamps(src.path, { signal });
+    range.full = clip.in_frame === 0 && clip.out_frame_exclusive === pts.length;
+    range.start = 0;
+    range.end = info.duration ?? pts.at(-1);
+  }
   const ext = path.extname(out).toLowerCase();
+  if (videoActive) {
+    if (!range.full) throw new EngineError('NOT_IMPLEMENTED', '부분 구간 영상 렌더는 M4에서 지원합니다.', 2);
+    if (ext !== '.mkv') throw new EngineError('UNSUPPORTED_OUTPUT', '영상 보정 결과는 무손실 중간 파일(.mkv, FFV1)로만 렌더합니다. 출력 확장자를 .mkv로 지정하세요.', 3);
+    await videoChainSetup(project, clip, info, { strict: true }); // 마스크·픽셀 형식·색 정보를 먼저 확인(오래 걸리는 음성 처리 전에 실패)
+  }
   const ffmpeg = requireTool('ffmpeg');
   const args = ['-v', 'error', '-nostdin', '-y', '-progress', 'pipe:2'];
   const pipeline = [];
@@ -68,7 +89,10 @@ export async function renderProject(project, output, { reportPath, overwrite = f
 
   const tmp = path.join(path.dirname(out), `.${path.basename(out, ext)}.part${process.pid}${ext}`);
   const tempFiles = [tmp];
+  const cleanup = () => tempFiles.forEach((f) => fs.rmSync(f, { force: true }));
   let audioStats = null;
+  let loudness = null; // 음성 처리 시 원음·결과 라우드니스(BS.1770-4, 측정만)
+  let processedAudio = null;
   if (audioActive) {
     if (!info.audio.length) throw new EngineError('NO_AUDIO', '원본에 음성 스트림이 없습니다.', 3);
     if (ext !== '.wav' && !range.full) throw new EngineError('NOT_IMPLEMENTED', '부분 구간 영상 렌더는 M4(재인코딩 출력)에서 지원합니다. 음성만 .wav로 렌더하세요.', 2);
@@ -81,11 +105,15 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     pipeline.push(...res.pipeline);
     warnings.push(...res.warnings);
     audioStats = res.stats;
+    loudness = { source: measureLoudness(pcm.channels, pcm.sampleRate), output: measureLoudness(res.channels, pcm.sampleRate) };
     const raw = path.join(path.dirname(out), `.${path.basename(out, ext)}.audio${process.pid}.f32`);
     tempFiles.push(raw);
     writeRawF32(raw, res.channels);
     const rawIn = ['-f', 'f32le', '-ar', String(pcm.sampleRate), '-ac', String(pcm.channels.length), '-i', raw];
-    if (ext === '.wav') {
+    if (videoActive) {
+      // 영상 프레임 처리 인코더가 이 음성을 함께 넣는다
+      processedAudio = { raw, sampleRate: pcm.sampleRate, channels: pcm.channels.length };
+    } else if (ext === '.wav') {
       // 처리 결과는 32비트 부동소수점 WAV(클리핑을 숨기지 않음)
       args.push(...rawIn, '-c:a', 'pcm_f32le');
     } else {
@@ -102,6 +130,8 @@ export async function renderProject(project, output, { reportPath, overwrite = f
       const rr = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-f', 'f32le', '-ar', String(pcm.sampleRate), '-ac', String(rem.length), '-i', remRaw, '-c:a', 'pcm_f32le', path.resolve(removedOutput)]);
       if (rr.code !== 0) warnings.push({ code: 'REMOVED_RENDER_FAILED', message: '제거된 성분 파일을 만들지 못했습니다.' });
     }
+  } else if (videoActive) {
+    // 음성은 원본 스트림 복사(renderVideoChain)
   } else if (ext === '.wav') {
     if (!info.audio.length) throw new EngineError('NO_AUDIO', '원본에 음성 스트림이 없습니다.', 3);
     args.push(...trim, '-i', src.path, '-map', '0:a:0', '-vn', '-c:a', pcmCodecFor(info.audio[0]));
@@ -114,14 +144,20 @@ export async function renderProject(project, output, { reportPath, overwrite = f
 
   args.push(tmp);
   const total = range.end - range.start;
-  const r = await run(ffmpeg, args, {
-    signal,
-    onStderr: (s) => {
-      const m = s.match(/out_time_us=(\d+)/g);
-      if (m && onProgress && total > 0) onProgress(Math.min(1, Number(m.at(-1).split('=')[1]) / 1e6 / total));
-    },
-  }).catch((e) => ({ code: -1, stderr: String(e), aborted: e.name === 'AbortError' }));
-  const cleanup = () => tempFiles.forEach((f) => fs.rmSync(f, { force: true }));
+  let videoResult = null;
+  const r = videoActive
+    ? (videoResult = await renderVideoChain({ src, info, project, clip, tmp, audio: processedAudio, signal, onProgress }).catch((e) => { cleanup(); throw e; }))
+    : await run(ffmpeg, args, {
+        signal,
+        onStderr: (s) => {
+          const m = s.match(/out_time_us=(\d+)/g);
+          if (m && onProgress && total > 0) onProgress(Math.min(1, Number(m.at(-1).split('=')[1]) / 1e6 / total));
+        },
+      }).catch((e) => ({ code: -1, stderr: String(e), aborted: e.name === 'AbortError' }));
+  if (videoResult) {
+    pipeline.push(...videoResult.pipeline);
+    warnings.push(...videoResult.warnings);
+  }
   if (signal?.aborted || r.aborted) {
     cleanup();
     throw new EngineError('CANCELLED', '렌더를 취소했습니다. 부분 파일은 삭제했습니다.', 130);
@@ -139,6 +175,47 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     throw new EngineError('RENDER_INVALID', `출력 검증 실패: ${e.message}`, 5);
   }
   if (Math.abs((outInfo.duration || 0) - total) > Math.max(0.05, 2 / (info.video[0]?.fps || 25))) warnings.push({ code: 'DURATION_MISMATCH', message: `출력 길이(${outInfo.duration}s)가 기대값(${total.toFixed(3)}s)과 다릅니다.` });
+  // 프레임 처리 렌더: 출력 프레임 수 = 디코드한 프레임 수 (T-07). 다르면 완성본으로 내보내지 않는다
+  let frameCheck = null;
+  if (videoResult) {
+    const outFrames = await countVideoPackets(tmp);
+    frameCheck = { decoded: videoResult.frames, output: outFrames, source_packets: await countVideoPackets(src.path) };
+    // 필드 단위로 부호화된 원본은 패킷 수가 프레임 수와 다를 수 있어 경고만 한다
+    if (frameCheck.source_packets !== outFrames) warnings.push({ code: 'SOURCE_PACKET_COUNT', message: `원본 영상 패킷 수(${frameCheck.source_packets})와 출력 프레임 수(${outFrames})가 다릅니다. 필드 부호화 원본이 아니면 확인이 필요합니다.` });
+    frameCheck.interlace_source = await frameInterlace(src.path);
+    frameCheck.interlace_output = await frameInterlace(tmp);
+    if (JSON.stringify(frameCheck.interlace_source) !== JSON.stringify(frameCheck.interlace_output)) {
+      cleanup();
+      throw new EngineError('FIELD_ORDER_MISMATCH', `출력의 인터레이스/필드 순서가 원본과 다릅니다: ${JSON.stringify(frameCheck.interlace_output)} ≠ ${JSON.stringify(frameCheck.interlace_source)}`, 5, frameCheck);
+    }
+    if (outFrames !== videoResult.frames) {
+      cleanup();
+      throw new EngineError('FRAME_COUNT_MISMATCH', `출력 프레임 수(${outFrames})가 원본(${frameCheck.source_packets})·처리(${videoResult.frames})와 다릅니다.`, 5, frameCheck);
+    }
+    if (videoResult.sourcePts) {
+      try {
+        const outPts = await videoTimestamps(tmp, { signal });
+        const pts = videoResult.sourcePts;
+        let maxError = 0;
+        for (let i = 0; i < pts.length; i++) maxError = Math.max(maxError, Math.abs(outPts[i] - pts[i]));
+        if (outPts.length !== pts.length || !Number.isFinite(maxError) || maxError > 0.000501)
+          throw new EngineError('TIMESTAMP_MISMATCH', '출력 프레임의 원본 표시 시각·순서 검증에 실패했습니다.', 5);
+        // 스트림 복사 음성은 패킷 내용·순서와 PTS를 모두 확인한다(음성 추가/누락·싱크 변경 금지).
+        const packets = async (file) => {
+          const q = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', 'a', '-show_packets', '-show_data_hash', 'sha256', '-show_entries', 'packet=stream_index,pts_time,data_hash', '-of', 'json', file], { signal });
+          if (q.code !== 0) throw new EngineError('TIMESTAMP_MISMATCH', '음성 패킷 검증에 실패했습니다.', 5);
+          return JSON.parse(q.stdout).packets || [];
+        };
+        const [a, b] = await Promise.all([packets(src.path), packets(tmp)]);
+        if (a.length !== b.length || a.some((p, i) => p.data_hash !== b[i].data_hash || !Number.isFinite(Number(p.pts_time)) || !Number.isFinite(Number(b[i].pts_time)) || Math.abs(Number(p.pts_time) - Number(b[i].pts_time)) > 0.000501))
+          throw new EngineError('TIMESTAMP_MISMATCH', '원본 음성 패킷·표시 시각이 달라 출력하지 않았습니다.', 5);
+        frameCheck.timestamps = { source: 'decoded-frame-PTS', frames: pts.length, max_error_seconds: maxError, tolerance_seconds: 0.000501, audio_packets_verified: a.length };
+      } catch (e) {
+        cleanup();
+        throw e;
+      }
+    }
+  }
   if (overwrite && fs.existsSync(out)) fs.rmSync(out);
   fs.renameSync(tmp, out);
   tempFiles.slice(1).forEach((f) => fs.rmSync(f, { force: true }));
@@ -160,6 +237,10 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     pipeline,
     audio_algorithm: audioActive ? AUDIO_ALGORITHM : null,
     audio_stats: audioStats,
+    loudness,
+    video_stats: videoResult?.stats ?? null,
+    masks: videoResult ? project.masks : undefined,
+    frame_check: frameCheck,
     output: { path: out, sha256: await sha256File(out), container: outInfo.container, duration: outInfo.duration, video: outInfo.video, audio: outInfo.audio },
     warnings,
   };
@@ -170,4 +251,20 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     fs.renameSync(`${rp}.tmp`, rp);
   }
   return report;
+}
+
+// 같은 렌더를 작업자 스레드에서(서버용). 결과·오류는 renderProject와 같다.
+export function renderProjectIsolated(project, output, { signal, onProgress, ...opts } = {}) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker(new URL('./render_worker.mjs', import.meta.url), { workerData: { project, output, opts }, execArgv: [] });
+    const abort = () => w.postMessage('abort');
+    signal?.addEventListener('abort', abort, { once: true });
+    const done = () => signal?.removeEventListener('abort', abort);
+    w.on('message', (m) => {
+      if ('progress' in m) return onProgress?.(m.progress);
+      done();
+      m.ok ? resolve(m.report) : reject(new EngineError(m.error.code || 'RENDER_FAILED', m.error.message, m.error.exitCode ?? 5));
+    });
+    w.once('error', (e) => { done(); reject(e); });
+  });
 }

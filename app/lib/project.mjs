@@ -52,6 +52,7 @@ export function clipFiltersXml(a, kind, opts, lutPath) {
 // V1 싱크는 0부터, V2 스케치는 싱크가 끝난 뒤부터 → 재생하면 싱크 → 스케치 순서로 다 보인다.
 export function buildProject(items, opts) {
   const range = (it) => {
+    if (it.range) return it.range; // 컷편집 시퀀스: 사용자가 정한 in/out(프레임, 포함)
     let inP = 0;
     let outP = it.shot.frames - 1;
     if (opts.shake && it.kind === 'sketch' && it.analysis?.done) {
@@ -85,21 +86,24 @@ export function buildProject(items, opts) {
   x.push('  </producer>');
   x.push('  <playlist id="background">', `    <entry producer="black" in="0" out="${total - 1}"/>`, '  </playlist>');
 
+  const emitted = new Set(); // 같은 샷을 여러 번 쓰면(자르기) producer는 한 번만
   const track = (id, name, list, blank) => {
     const entries = [];
     if (blank > 0) entries.push(`    <blank length="${blank}"/>`);
     for (const it of list) {
       const pid = `clip_${it.shot.name}`;
       const [a, b] = range(it);
+      entries.push(`    <entry producer="${pid}" in="${a}" out="${b}"/>`);
+      if (emitted.has(pid)) continue;
+      emitted.add(pid);
       x.push(`  <producer id="${pid}" in="0" out="${it.shot.frames - 1}">`);
       x.push(`    <property name="length">${it.shot.frames}</property>`);
       x.push(`    <property name="resource">${esc(fwd(it.mltPath))}</property>`);
       x.push('    <property name="mlt_service">xml</property>');
-      x.push(`    <property name="shotcut:caption">${it.kind === 'sync' ? '싱크' : '스케치'} ${esc(it.shot.label)}</property>`);
+      x.push(`    <property name="shotcut:caption">${esc(it.caption || `${it.kind === 'sync' ? '싱크' : '스케치'} ${it.shot.label}`)}</property>`);
       const filters = clipFiltersXml(it.analysis, it.kind, { ...opts, voiceRestored: it.voiceRestored }, it.lutPath);
       if (filters) x.push(filters.trimEnd());
       x.push('  </producer>');
-      entries.push(`    <entry producer="${pid}" in="${a}" out="${b}"/>`);
     }
     x.push(`  <playlist id="${id}">`);
     x.push('    <property name="shotcut:video">1</property>');

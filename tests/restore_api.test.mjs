@@ -1,0 +1,365 @@
+// 복구 화면 API 종단 시험 (M0 게이트: 파일 1개 열기 → 원본 확인 → 비파괴 프로젝트 저장/재열기 → 미리듣기 → 렌더)
+// 화면(restore.html)이 부르는 것과 같은 HTTP 경로를 실제 서버 핸들러로 호출한다.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { createRestoreService } from '../app/lib/restore_api.mjs';
+import { cleanupContext, makeContext } from '../engine/checks.mjs';
+import { sha256File } from '../engine/hash.mjs';
+import { requireTool, run } from '../engine/tools.mjs';
+
+async function makeP2LikeShot(ctx) {
+  const dir = path.join(ctx.dir, 'p2like');
+  fs.mkdirSync(dir, { recursive: true });
+  const ff = requireTool('ffmpeg');
+  const parts = [];
+  for (const [i, t] of [[0, 0], [1, 1]]) {
+    const v = path.join(dir, `V${i}.mxf`);
+    await run(ff, ['-v', 'error', '-y', '-ss', String(t), '-t', '1', '-i', ctx.files.video422, '-map', '0:v', '-c:v', 'copy', v]);
+    const a = [0, 1].map((ch) => path.join(dir, `A${i}${ch}.wav`));
+    for (const [ch, f] of a.entries()) await run(ff, ['-v', 'error', '-y', '-ss', String(t), '-t', '1', '-i', ctx.files.stereo, '-af', `pan=mono|c0=c${ch}`, '-c:a', 'pcm_s16le', f]);
+    parts.push({ v, a });
+  }
+  return {
+    p2shot: { id: 'p2shot', label: 'P2SHOT', source: 'p2', video: parts.map((p) => ({ file: p.v, frames: 30 })), channels: [0, 1].map((ch) => ({ role: `ch${ch + 1}`, inputs: parts.map((p) => p.a[ch]) })) },
+    fileshot: { id: 'fileshot', label: 'FILE', source: 'file', video: [{ file: ctx.files.video, frames: 299 }], channels: [] },
+  };
+}
+
+let ctx, server, base, shots;
+before(async () => {
+  ctx = await makeContext();
+  // 빈 샷 흉내: P2처럼 영상만 있는 조각 2개 + 채널별 모노 음성(조각마다)
+  shots = await makeP2LikeShot(ctx);
+  const handle = createRestoreService({ workDir: path.join(ctx.dir, 'work'), getShot: (n) => shots[n] || null });
+  server = http.createServer(async (req, res) => {
+    if (!(await handle(req, res, new URL(req.url, 'http://localhost')))) res.writeHead(404).end();
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => {
+  server?.close();
+  if (ctx) cleanupContext(ctx);
+});
+
+async function call(p, body) {
+  const r = await fetch(base + p, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = r.headers.get('content-type')?.includes('json') ? await r.json() : await r.arrayBuffer();
+  return { status: r.status, body: j };
+}
+async function waitJob() {
+  for (let i = 0; i < 300; i++) {
+    const { body } = await call('/api/restore/state');
+    if (body.job?.finished) return body.job;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('렌더가 끝나지 않음');
+}
+
+test('흔들림 API: 비활성 기본값 → 비동기 분석 → 설정·경로·미리보기 → 저장/재열기', async () => {
+  const src = ctx.files.video422, before = await sha256File(src);
+  const opened = await call('/api/restore/new', { path: src });
+  assert.equal(opened.status, 200);
+  assert.equal((await call('/api/restore/filter', { id: 'stabilize', enabled: true })).body.code, 'STAB_ANALYSIS_REQUIRED');
+  const auto = await call('/api/restore/auto', { tool: 'stab' });
+  assert.equal(auto.status, 200);
+  assert.equal(auto.body.analysis_started, true);
+  let state;
+  for (let i = 0; i < 300; i++) {
+    state = (await call('/api/restore/state')).body;
+    if (state.stabJob?.finished) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(state.stabJob?.ok, true, JSON.stringify(state.stabJob));
+  const a = state.project.clips[0].filters.find((f) => f.id === 'stabilize').params.analysis;
+  assert.equal(a.source_sha256, before);
+  const s = (await call('/api/restore/auto', { tool: 'stab' })).body.suggestion;
+  assert.ok(s.params.smoothing > 0 && s.params.max_crop > 0);
+  const enabled = await call('/api/restore/filter', { id: 'stabilize', enabled: true, params: s.params });
+  assert.equal(enabled.status, 200);
+  const plan = await call('/api/restore/stab/plan', {});
+  assert.equal(plan.status, 200);
+  assert.ok(plan.body.points.length > 0 && plan.body.crop_pct <= s.params.max_crop + .01);
+  const frame = await call('/api/restore/frame', { frame: 5 });
+  assert.equal(frame.status, 200);
+  assert.ok(frame.body.frame.steps.some((x) => x.startsWith('nrs-stabilize-1')));
+  const pf = path.join(ctx.dir, 'stab-project.json');
+  assert.equal((await call('/api/restore/save', { file: pf })).status, 200);
+  assert.equal((await call('/api/restore/open', { file: pf })).status, 200);
+  assert.equal((await call('/api/restore/state')).body.project.clips[0].filters.find((f) => f.id === 'stabilize').params.analysis.motion.length, a.motion.length);
+  const old = JSON.parse(fs.readFileSync(pf, 'utf8'));
+  old.clips[0].filters.find((f) => f.id === 'stabilize').params.analysis.version = 1;
+  fs.writeFileSync(pf, JSON.stringify(old));
+  assert.equal((await call('/api/restore/open', { file: pf })).status, 200);
+  assert.equal((await call('/api/restore/filter', { id: 'stabilize', enabled: true })).body.code, 'STAB_ANALYSIS_REQUIRED');
+  assert.equal((await call('/api/restore/auto', { tool: 'stab' })).body.analysis_started, true);
+  for (let i = 0; i < 300; i++) {
+    state = (await call('/api/restore/state')).body;
+    if (state.stabJob?.finished) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(state.stabJob?.ok, true, JSON.stringify(state.stabJob));
+  assert.equal(state.project.clips[0].filters.find((f) => f.id === 'stabilize').params.analysis.version, 2);
+  const out = path.join(ctx.dir, 'stab-tff.mkv');
+  assert.equal((await call('/api/restore/render', { output: out })).status, 200);
+  const job = await waitJob();
+  assert.equal(job.ok, true, JSON.stringify(job.error));
+  assert.equal(job.report.frame_check.output, 60);
+  assert.deepEqual(job.report.frame_check.interlace_output, { interlaced: true, top_field_first: true });
+  assert.equal(await sha256File(src), before);
+  assert.equal((await call('/api/restore/stab/analyze', {})).status, 200);
+  const cancelled = await call('/api/restore/stab/cancel', {});
+  assert.equal(cancelled.body.stabJob.finished, true);
+  assert.equal(cancelled.body.stabJob.error.code, 'CANCELLED');
+});
+
+test('VFR 원본도 화면 API에서 흔들림 분석을 시작한다', async () => {
+  const src = path.join(ctx.dir, 'api-vfr.mp4');
+  const made = await run(requireTool('ffmpeg'), ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=64x48:rate=25:duration=1', '-vf', "settb=1/1000,setpts='N*40+if(gte(N,8),80,0)'", '-fps_mode', 'passthrough', '-c:v', 'libx264', '-crf', '0', '-an', src]);
+  assert.equal(made.code, 0, made.stderr);
+  const original = await sha256File(src);
+  const opened = await call('/api/restore/new', { path: src });
+  assert.equal(opened.status, 200);
+  assert.equal(opened.body.info.video[0].vfr, true);
+  const started = await call('/api/restore/stab/analyze', {});
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  let state;
+  for (let i = 0; i < 300; i++) {
+    state = (await call('/api/restore/state')).body;
+    if (state.stabJob?.finished) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(state.stabJob?.ok, true, JSON.stringify(state.stabJob));
+  assert.equal(await sha256File(src), original);
+});
+
+test('M0-gui 열기 → 메타데이터 → 저장 → 재열기(SHA-256 확인)', async (t) => {
+  const src = ctx.files.video;
+  const before = await sha256File(src);
+  const ins = await call('/api/restore/inspect', { path: src });
+  assert.equal(ins.status, 200);
+  assert.equal(ins.body.info.video[0].fps_num, 30000);
+
+  const created = await call('/api/restore/new', { path: src });
+  assert.equal(created.status, 200);
+  const s = created.body.project.sources[0];
+  assert.equal(s.sha256, before);
+  assert.equal(created.body.dirty, true);
+  assert.ok(created.body.project.clips[0].filters.every((f) => !f.enabled), '효과가 기본으로 켜져 있음');
+
+  // 상대 경로 거부, 확장자 검사, 원본 경로로 저장 거부
+  assert.equal((await call('/api/restore/save', { file: 'rel.json' })).body.code, 'BAD_PARAM');
+  assert.equal((await call('/api/restore/save', { file: path.join(ctx.dir, 'x.txt') })).body.code, 'BAD_PARAM');
+
+  const pf = path.join(ctx.dir, 'gui_project.json');
+  const saved = await call('/api/restore/save', { file: pf });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.dirty, false);
+  assert.ok(fs.existsSync(pf));
+
+  const opened = await call('/api/restore/open', { file: pf });
+  assert.equal(opened.status, 200);
+  assert.equal(opened.body.validation.ok, true);
+  assert.equal(opened.body.project.sources[0].sha256, before);
+  assert.equal(await sha256File(src), before, '원본이 바뀜');
+  t.diagnostic(JSON.stringify({ sha256: before.slice(0, 16), saved: path.basename(pf) }));
+});
+
+test('M2-gui 마스크·키프레임 → 프레임 미리보기 → .mkv 렌더', async (t) => {
+  const src = ctx.files.video422;
+  const before = await sha256File(src);
+  await call('/api/restore/new', { path: src });
+  // 마스크 없이도 프레임은 원본으로 보여 준다
+  const f0 = await call('/api/restore/frame', { frame: 0 });
+  assert.equal(f0.status, 200, JSON.stringify(f0.body));
+  assert.equal(f0.body.frame.applied, false);
+  const png = await call('/api/restore/image/orig');
+  assert.equal(Buffer.from(png.body).toString('latin1', 1, 4), 'PNG');
+
+  const k0 = { frame: 0, cx: 0.3, cy: 0.5, rx: 0.1, ry: 0.2, angle: 0 };
+  assert.equal((await call('/api/restore/mask', { type: 'ellipse', keyframes: [k0, { ...k0, frame: 40, cx: 0.7 }] })).status, 200);
+  // 잘못된 마스크 요청(같은 프레임 두 개)은 거부되고 기존 마스크는 그대로
+  const bad = await call('/api/restore/mask', { type: 'ellipse', keyframes: [k0, { ...k0 }] });
+  assert.equal(bad.body.code, 'BAD_MASK');
+  const st = (await call('/api/restore/state')).body;
+  assert.equal(st.project.masks[0].keyframes.length, 2, '잘못된 요청이 기존 마스크를 지움');
+  // 범위 밖 값 거부
+  assert.equal((await call('/api/restore/filter', { id: 'masked_exposure', params: { ev: 9 } })).body.code, 'BAD_PARAM');
+  assert.equal((await call('/api/restore/filter', { id: 'masked_exposure', enabled: true, params: { ev: 1, feather: 6 } })).status, 200);
+
+  const f20 = await call('/api/restore/frame', { frame: 20 });
+  assert.equal(f20.body.frame.applied, true);
+  assert.ok(f20.body.frame.stats.exposure.mask_px > 0);
+  assert.equal(f20.body.frame.files, undefined);
+  assert.equal((await call('/api/restore/frame', { frame: 99999 })).body.code, 'BAD_PARAM');
+
+  // .mov는 거부(무손실 .mkv만), .mkv는 성공
+  await call('/api/restore/render', { output: path.join(ctx.dir, 'm2.mov') });
+  assert.equal((await waitJob()).error?.code, 'UNSUPPORTED_OUTPUT');
+  const out = path.join(ctx.dir, 'm2.mkv');
+  await call('/api/restore/render', { output: out });
+  const job = await waitJob();
+  assert.equal(job.ok, true, JSON.stringify(job.error));
+  assert.equal(job.report.frame_check.output, job.report.frame_check.decoded);
+  assert.equal(await sha256File(src), before);
+  t.diagnostic(JSON.stringify({ frames: job.report.frame_check, mask_px_frame20: f20.body.frame.stats.exposure.mask_px }));
+});
+
+test('M3-gui WB 영역 마스크·회색 지점·노이즈 → 렌더', async (t) => {
+  const src = ctx.files.video422;
+  const before = await sha256File(src);
+  await call('/api/restore/new', { path: src });
+  const k = { frame: 0, cx: 0.3, cy: 0.5, rx: 0.1, ry: 0.2, angle: 0 };
+  // 영역 마스크를 그리면 WB 영역이 생기고, 지우면 함께 없어진다
+  await call('/api/restore/mask', { id: 'wb1', type: 'ellipse', keyframes: [k] });
+  await call('/api/restore/mask', { id: 'wb2', type: 'ellipse', keyframes: [{ ...k, cx: 0.7 }] });
+  let st = (await call('/api/restore/state')).body;
+  assert.deepEqual(st.project.clips[0].filters.find((f) => f.id === 'white_balance').params.regions.map((r) => r.mask_id), ['wb1', 'wb2']);
+  assert.equal((await call('/api/restore/mask', { id: 'zz', type: 'ellipse', keyframes: [k] })).body.code, 'BAD_PARAM');
+  await call('/api/restore/mask', { id: 'wb2', remove: true });
+  st = (await call('/api/restore/state')).body;
+  assert.deepEqual(st.project.clips[0].filters.find((f) => f.id === 'white_balance').params.regions.map((r) => r.mask_id), ['wb1']);
+
+  // 회색 지점 제안(값만 돌려주고 프로젝트는 바꾸지 않는다)
+  const n = await call('/api/restore/neutral', { frame: 5, x: 0.5, y: 0.5 });
+  assert.equal(n.status, 200, JSON.stringify(n.body));
+  assert.ok(Number.isFinite(n.body.suggestion.temperature) && Number.isFinite(n.body.suggestion.tint));
+  const regions = st.project.clips[0].filters.find((f) => f.id === 'white_balance').params.regions;
+  regions[0].temperature = -30;
+  assert.equal((await call('/api/restore/filter', { id: 'white_balance', enabled: true, params: { regions, temperature: 15 } })).status, 200);
+  assert.equal((await call('/api/restore/filter', { id: 'white_balance', params: { temperature: 300 } })).body.code, 'BAD_PARAM');
+  assert.equal((await call('/api/restore/filter', { id: 'video_denoise', params: { temporal_radius: 5 } })).body.code, 'BAD_PARAM');
+  assert.equal((await call('/api/restore/filter', { id: 'video_denoise', enabled: true, params: { strength: 50, chroma: 40, spatial: 20, temporal_radius: 1 } })).status, 200);
+
+  const fr = await call('/api/restore/frame', { frame: 10 });
+  assert.equal(fr.body.frame.applied, true);
+  assert.equal(fr.body.frame.steps.length, 3, JSON.stringify(fr.body.frame.steps)); // 노이즈, 전역 WB, 영역 WB
+  const out = path.join(ctx.dir, 'm3gui.mkv');
+  await call('/api/restore/render', { output: out });
+  const job = await waitJob();
+  assert.equal(job.ok, true, JSON.stringify(job.error));
+  assert.equal(job.report.frame_check.output, job.report.frame_check.decoded);
+  assert.equal(await sha256File(src), before);
+  t.diagnostic(JSON.stringify({ suggestion: n.body.suggestion.temperature, steps: fr.body.frame.steps.map((s) => s.split(' ')[0]) }));
+});
+
+test('FC-gui 타임라인 개요·스코프·매트·색상 키·라우드니스', async (t) => {
+  const src = ctx.files.video422;
+  await call('/api/restore/new', { path: src });
+  const ov = await call('/api/restore/overview', {});
+  assert.equal(ov.status, 200, JSON.stringify(ov.body));
+  assert.ok(ov.body.overview.peaks.length > 100);
+  assert.ok(ov.body.overview.thumbs.length > 0);
+  assert.equal(ov.body.overview.thumbs[0].file, undefined, '내부 경로가 화면에 노출됨');
+  const th = await call('/api/restore/thumb/0');
+  assert.equal(th.status, 200);
+
+  await call('/api/restore/mask', { id: 'wb1', type: 'polygon', keyframes: [{ frame: 0, points: [[0, 0], [1, 0], [1, 1], [0, 1]] }] });
+  const ck = await call('/api/restore/colorkey', { frame: 3, x: 0.5, y: 0.5 });
+  assert.equal(ck.status, 200, JSON.stringify(ck.body));
+  assert.equal(ck.body.suggestion.enabled, true);
+  const regions = (await call('/api/restore/state')).body.project.clips[0].filters.find((f) => f.id === 'white_balance').params.regions;
+  regions[0].key = { ...ck.body.suggestion, frame: undefined, x: undefined, y: undefined };
+  regions[0].temperature = 20;
+  assert.equal((await call('/api/restore/filter', { id: 'white_balance', enabled: true, params: { regions } })).status, 200);
+  regions[0].key.hue = 999;
+  assert.equal((await call('/api/restore/filter', { id: 'white_balance', params: { regions } })).body.code, 'BAD_PARAM');
+
+  const fr = await call('/api/restore/frame', { frame: 3, matte: 'wb1' });
+  assert.equal(fr.status, 200, JSON.stringify(fr.body));
+  assert.equal(fr.body.frame.matte, 'wb1');
+  assert.ok(fr.body.frame.scopes.orig.samples > 0);
+  for (const k of ['matte', 'orig_waveform', 'processed_vectorscope', 'orig_parade', 'processed_histogram']) {
+    const img = await call(`/api/restore/image/${k}`);
+    assert.equal(img.status, 200, k);
+    assert.equal(Buffer.from(img.body).toString('latin1', 1, 4), 'PNG', k);
+  }
+  const pv = await call('/api/restore/preview', { start: 0, duration: 2 });
+  assert.equal(pv.status, 200, JSON.stringify(pv.body));
+  assert.ok(Number.isFinite(pv.body.preview.loudness.orig.integrated_lufs));
+  t.diagnostic(JSON.stringify({ thumbs: ov.body.overview.thumbs.length, key_hue: ck.body.suggestion.hue, loud: pv.body.preview.loudness.orig.integrated_lufs }));
+});
+
+test('BIN-shot 빈 샷 → 복구 작업(P2 묶음: 영상 스트림 복사 + 채널 합침, 원본 출처 SHA-256)', async (t) => {
+  const r = await call('/api/restore/new-shot', { name: 'p2shot' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const src = r.body.project.sources[0];
+  assert.ok(r.body.working_copy?.note.includes('P2 묶음'), JSON.stringify(r.body.working_copy));
+  assert.equal(src.origin.length, 2 + 4, '원본 파일(영상 2 + 음성 2채널×2조각) 출처 기록');
+  for (const o of src.origin) assert.equal(o.sha256, await sha256File(o.path));
+  assert.equal(r.body.info.audio[0].channels, 2, '채널이 한 스트림으로 합쳐지지 않음');
+  assert.equal(r.body.info.video[0].codec, (await (await import('../engine/media_io.mjs')).inspect(shots.p2shot.video[0].file)).video[0].codec, '영상이 재인코딩됨');
+  // 묶음 음성 채널 1 = 원본 조각 1·2 채널 1을 이은 것(샘플 동일)
+  const { decodePcm } = await import('../engine/pcm.mjs');
+  const w = await decodePcm(src.path), a0 = await decodePcm(shots.p2shot.channels[0].inputs[0]), a1 = await decodePcm(shots.p2shot.channels[0].inputs[1]);
+  const n0 = a0.channels[0].length;
+  assert.ok(a0.channels[0].every((v, i) => v === w.channels[0][i]) && a1.channels[0].every((v, i) => v === w.channels[0][n0 + i]), '음성 샘플이 원본과 다름');
+  // 한 조각 일반 파일은 묶지 않고 원본 그대로
+  const f = await call('/api/restore/new-shot', { name: 'fileshot' });
+  assert.equal(f.body.project.sources[0].path, path.resolve(ctx.files.video));
+  assert.equal(f.body.working_copy, null);
+  assert.equal((await call('/api/restore/new-shot', { name: 'nope' })).body.code, 'NO_SHOT');
+  t.diagnostic(JSON.stringify({ note: r.body.working_copy.note, origin: src.origin.length }));
+});
+
+test('AUTO-gui 자동 복구 제안 API(측정만 — 프로젝트는 바꾸지 않음)', async () => {
+  await call('/api/restore/new', { path: ctx.files.video422 });
+  const before = JSON.stringify((await call('/api/restore/state')).body.project.clips[0].filters);
+  for (const tool of ['audio', 'expo', 'dn', 'wb']) {
+    const r = await call('/api/restore/auto', { tool, frame: 3 });
+    assert.equal(r.status, 200, `${tool}: ${JSON.stringify(r.body)}`);
+    assert.ok(r.body.suggestion.params && r.body.suggestion.explain, tool);
+  }
+  assert.equal(JSON.stringify((await call('/api/restore/state')).body.project.clips[0].filters), before, '제안만 했는데 설정이 바뀜');
+  assert.equal((await call('/api/restore/auto', { tool: 'zz' })).body.code, 'BAD_PARAM');
+});
+
+test('M1-gui 설정 → 미리듣기(A/B 3종) → 렌더 → 원본 불변', async (t) => {
+  const src = ctx.files.noisy;
+  const before = await sha256File(src);
+  await call('/api/restore/new', { path: src });
+
+  // 미구현 효과는 켤 수 없다
+  // 영상 없는 원본에는 영상 효과를 켤 수 없다
+  for (const id of ['masked_exposure', 'white_balance', 'video_denoise']) assert.equal((await call('/api/restore/filter', { id, enabled: true })).body.code, 'NO_VIDEO');
+  assert.equal((await call('/api/restore/filter', { id: 'nope', enabled: true })).body.code, 'BAD_PARAM');
+  // 범위 밖 값은 거부되고 상태는 그대로
+  assert.equal((await call('/api/restore/filter', { id: 'audio_restore', params: { strength: 150 } })).body.code, 'BAD_PARAM');
+  assert.equal((await call('/api/restore/state')).body.project.clips[0].filters[0].params.strength, 0);
+
+  const set = await call('/api/restore/filter', { id: 'audio_restore', enabled: true, params: { strength: 50, highpass_hz: 80, noise_profile: { start_sec: 0.2, end_sec: 1.3 } } });
+  assert.equal(set.status, 200);
+  assert.equal(set.body.project.clips[0].filters[0].enabled, true);
+
+  const pv = await call('/api/restore/preview', { start: 0, duration: 6 });
+  assert.equal(pv.status, 200, JSON.stringify(pv.body));
+  assert.equal(pv.body.preview.active, true);
+  assert.equal(pv.body.preview.files, undefined, '내부 경로가 화면에 노출됨');
+  for (const k of ['orig', 'processed', 'removed']) {
+    const a = await call(`/api/restore/audio/${k}`);
+    assert.equal(a.status, 200);
+    assert.equal(Buffer.from(a.body).toString('ascii', 0, 4), 'RIFF');
+    assert.equal(a.body.byteLength, 44 + 6 * 48000 * 4);
+  }
+
+  const out = path.join(ctx.dir, 'gui_out.wav');
+  const r = await call('/api/restore/render', { output: out, removed: true });
+  assert.equal(r.status, 200);
+  const job = await waitJob();
+  assert.equal(job.ok, true, JSON.stringify(job.error));
+  assert.ok(fs.existsSync(out));
+  assert.ok(fs.existsSync(job.reportPath));
+  assert.ok(fs.existsSync(job.removedOutput));
+  assert.ok(job.report.sources.every((s) => s.unchanged));
+  assert.equal(await sha256File(src), before);
+
+  // 같은 출력에 다시 렌더하면 덮어쓰기 없이 거부
+  await call('/api/restore/render', { output: out });
+  const again = await waitJob();
+  assert.equal(again.ok, false);
+  assert.equal(again.error.code, 'OUTPUT_EXISTS');
+  t.diagnostic(JSON.stringify({ pipeline: job.report.pipeline, output: path.basename(out) }));
+});

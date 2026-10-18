@@ -4,538 +4,503 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>뉴스 원본 편집기</title>
+<link rel="stylesheet" href="/static/fc-theme.css">
 <style>
-:root {
-  --bg: #111317; --panel: #191c22; --panel2: #1f232b; --line: #2a2f39; --line2: #343a46;
-  --text: #e7e9ee; --muted: #8d94a3; --dim: #5d6472;
-  --accent: #f5a524; --accent2: #ffb940; --accentInk: #1a1406;
-  --sync: #4fb4ff; --sketch: #a9b0bd; --ok: #3ecf8e; --warn: #ff6b5b;
-  --radius: 10px;
-}
-* { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-  font: 13px/1.45 "Pretendard", "Malgun Gothic", "맑은 고딕", system-ui, sans-serif; }
-button, input, select { font: inherit; color: inherit; }
-.app { display: grid; grid-template-rows: auto 1fr; height: 100vh; }
-header { display: flex; align-items: center; gap: 14px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: #0d0f12; }
-.logo { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); display: grid; place-items: center; color: var(--accentInk); font-weight: 800; }
-header h1 { font-size: 15px; margin: 0; font-weight: 700; letter-spacing: .2px; }
-header .sub { color: var(--muted); }
-header .engine { margin-left: auto; color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 6px; }
+/* 편집 모드(기본): 모니터 하나 + 빈/팔레트 + 컷편집 타임라인 — 컷편집과 출력을 빠르게
+   복구 모드: 왼쪽 원본(플레이어) | 오른쪽 복구 결과(레코더) + 복구 팔레트 + 클립 타임라인 (EDIUS 배치 참고) */
+html, body { height: 100%; overflow: hidden; }
+.app { display: grid; grid-template-rows: 38px minmax(0, 1fr); height: 100vh; }
+.ws { display: grid; gap: 3px; padding: 3px; min-height: 0; }
+body.mode-edit .ws { grid-template-columns: minmax(0, 1fr) 410px; grid-template-rows: minmax(0, 1fr) 300px; grid-template-areas: "monitor side" "seq side"; }
+body.mode-restore .ws { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 410px; grid-template-rows: minmax(0, 1fr) 260px; grid-template-areas: "player recorder side" "timeline timeline side"; }
+body.mode-edit #pPlayer, body.mode-edit #pRecorder, body.mode-edit #pTimeline, body.mode-edit .only-restore { display: none !important; }
+body.mode-restore #pMonitor, body.mode-restore #pSeq, body.mode-restore .only-edit { display: none !important; }
+#pMonitor { grid-area: monitor; } #pSeq { grid-area: seq; }
+#pPlayer { grid-area: player; } #pRecorder { grid-area: recorder; } #pTimeline { grid-area: timeline; }
+#side { grid-area: side; display: flex; flex-direction: column; gap: 3px; min-height: 0; }
+#pBin { flex: 5 1 0; } #pPalette { flex: 6 1 0; }
+.engine { display: flex; align-items: center; gap: 6px; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; }
-.dot.bad { background: var(--warn); }
-main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 14px; padding: 14px; min-height: 0; }
-.col { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
-.card.grow { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.step { color: var(--accent); font-weight: 800; font-size: 12px; letter-spacing: 1px; }
-.title { font-weight: 700; font-size: 14px; }
-.head .right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
-.row { display: flex; gap: 8px; align-items: center; }
-.muted { color: var(--muted); }
-.small { font-size: 12px; }
-input[type=text] { background: #0e1014; border: 1px solid var(--line2); border-radius: 7px; padding: 7px 9px; min-width: 0; outline: none; }
-input[type=text]:focus { border-color: var(--accent); }
-.btn { background: var(--panel2); border: 1px solid var(--line2); border-radius: 7px; padding: 7px 12px; cursor: pointer; white-space: nowrap; }
-.btn:hover { background: #2a2f39; }
-.btn:disabled { opacity: .45; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accentInk); font-weight: 700; }
-.btn.primary:hover { background: var(--accent2); }
-.btn.big { padding: 10px 16px; font-size: 14px; }
-.btn.ghost { background: transparent; }
-.seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 7px; overflow: hidden; }
-.seg button { background: transparent; border: 0; padding: 5px 10px; cursor: pointer; color: var(--muted); }
-.seg button.on { background: var(--panel2); color: var(--text); }
-.info { margin-top: 8px; color: var(--muted); font-size: 12px; }
-.info b { color: var(--text); font-weight: 600; }
-/* 목록 */
-.tablewrap { flex: 1; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: #0e1014; min-height: 200px; }
-table { width: 100%; border-collapse: collapse; }
-thead th { position: sticky; top: 0; background: var(--panel2); color: var(--muted); font-weight: 600; text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); font-size: 12px; z-index: 1; }
-tbody td { padding: 5px 8px; border-bottom: 1px solid #1a1d23; white-space: nowrap; }
-tbody tr { cursor: pointer; }
-tbody tr:hover { background: #161a20; }
-tbody tr.sel { background: #2b2414; }
-tbody tr.off td:not(:first-child) { opacity: .38; }
-.thumb { width: 54px; height: 30px; object-fit: cover; border-radius: 4px; background: #222; display: block; }
-.mono { font-family: Consolas, "D2Coding", monospace; font-size: 12px; }
-.pill { display: inline-block; min-width: 50px; text-align: center; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; border: 1px solid transparent; }
-.pill.sync { color: var(--sync); background: rgba(79,180,255,.12); border-color: rgba(79,180,255,.3); }
-.pill.sketch { color: var(--sketch); background: rgba(169,176,189,.08); border-color: rgba(169,176,189,.2); }
-.pill.none { color: var(--dim); }
+.dot.bad { background: var(--danger); }
+.plabel { font-weight: 700; letter-spacing: .5px; color: var(--text-dim); margin-right: 4px; }
+/* 재생 소리를 고른 쪽 모니터(클릭으로 원본/복구 전환) */
+.fc-tabs .listen { display: none; margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 11px; background: var(--focus); color: #fff; }
+#pPlayer.listening .listen, #pRecorder.listening .listen { display: inline; }
+.opened { display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow: auto; }
+.opened button { text-align: left; background: none; border: 1px solid transparent; border-radius: 3px; padding: 3px 6px; color: var(--text); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opened button:hover { border-color: var(--separator); }
+.opened button.on { border-color: var(--focus); }
+.opened button .fx { margin-left: 6px; padding: 0 4px; border-radius: 3px; font-size: 10px; background: var(--separator); color: var(--text-dim); }
+.exitdlg { background: var(--panel-bg); color: var(--text); border: 1px solid var(--separator); border-radius: 6px; padding: 14px 16px; max-width: 440px; }
+.exitdlg::backdrop { background: rgba(0,0,0,.5); }
+.opened button .dir { color: var(--text-faint); margin-left: 6px; font-size: 11px; }
+/* 모드 전환 */
+.modeseg { display: inline-flex; border: 1px solid var(--button-border); border-radius: 5px; overflow: hidden; margin-left: 10px; }
+.modeseg button { background: transparent; border: 0; padding: 5px 16px; cursor: pointer; color: var(--text-dim); font-weight: 600; }
+.modeseg button.on { background: var(--accent); color: #fff; }
+
+/* 모니터 · 플레이어 · 레코더 */
+.monitor .fc-body { display: flex; flex-direction: column; padding: 0; background: var(--monitor-bg); }
+.screen { flex: 1; min-height: 0; display: grid; place-items: center; padding: 6px; }
+.viewer { position: relative; background: #000; width: 100%; max-height: 100%; aspect-ratio: 16 / 9; user-select: none; touch-action: none; }
+.viewer img, .viewer video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.viewer img { object-fit: fill; }
+.viewer video { object-fit: contain; background: #000; }
+/* 복구 모드 재생 중에만 영상을 보인다(정지하면 프레임 미리보기로 돌아감) */
+#srcVideo, #recVideo { display: none; }
+#viewer.playing #srcVideo { display: block; }
+#pviewer.playing #recVideo { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+#pviewer.playing .wipe { display: none !important; }
+.viewer svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+.viewer .wipe { position: absolute; inset: 0; overflow: hidden; pointer-events: none; display: none; border-right: 2px solid var(--focus); }
+.viewer .wipe img { width: auto; height: 100%; }
+.viewer .empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 10px; }
+.viewer .badge-src { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.6); padding: 2px 8px; border-radius: 3px; font-size: 11px; pointer-events: none; }
+.mbar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-top: 1px solid var(--separator); flex-wrap: wrap; min-height: 36px; }
+.mbar .grow { flex: 1; }
+.bigtc { font-family: var(--mono); color: var(--timecode); font-size: 15px; letter-spacing: .5px; }
+.inout { font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+
+/* 레코더 파형 비교 */
+#recWave { flex: 1; min-height: 0; overflow: auto; padding: 6px 8px; display: none; }
+#pRecorder.wavemode #recWave { display: block; }
+#pRecorder.wavemode .screen { display: none; }
+.wave { position: relative; height: 66px; background: #000; border: 1px solid var(--separator); border-radius: var(--radius-sm); overflow: hidden; cursor: crosshair; user-select: none; }
+.wave + .wave { margin-top: 4px; }
+.wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wave .lbl { position: absolute; left: 6px; top: 3px; font-size: 11px; font-weight: 600; pointer-events: none; }
+.wave.dimmed { opacity: .5; }
+.wave.spec { height: 100px; }
+.wave .sel { position: absolute; top: 0; bottom: 0; background: rgba(88,149,236,.18); border-left: 1px solid var(--playhead); border-right: 1px solid var(--playhead); pointer-events: none; display: none; }
+.wave .np { position: absolute; top: 0; height: 4px; background: #4ea1ff; pointer-events: none; }
+.wave .bp { position: absolute; bottom: 0; height: 4px; background: var(--render-red); pointer-events: none; }
+.wave .head-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--playhead); pointer-events: none; }
+.transport { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+
+/* 빈 */
+.bintable { width: 100%; border-collapse: collapse; font-size: 11px; }
+.bintable th { position: sticky; top: 0; background: var(--control-surface); color: var(--text-faint); font-weight: 500; text-align: left; padding: 4px 5px; z-index: 1; }
+.bintable td { padding: 3px 5px; border-bottom: 1px solid #262626; white-space: nowrap; }
+.bintable tr[data-name] { cursor: pointer; }
+.bintable tr[data-name]:hover { background: var(--hover); }
+.bintable tr.sel { background: var(--row-selected); outline: 1px solid var(--focus); outline-offset: -1px; }
+.bintable tr.off td:not(:first-child) { opacity: .38; }
+.thumb { width: 48px; height: 27px; object-fit: cover; border-radius: 2px; background: #222; display: block; }
+.binwrap { flex: 1; min-height: 60px; overflow: auto; border: 1px solid var(--separator); border-radius: var(--radius-sm); background: var(--control-well); margin-top: 6px; }
+.pill { display: inline-block; min-width: 40px; text-align: center; padding: 0 6px; border-radius: 99px; font-size: 11px; font-weight: 600; cursor: pointer; }
+.pill.sync { color: #9ec5ff; background: rgba(64,150,243,.18); }
+.pill.sketch { color: var(--text-dim); background: #2a2a2a; }
+.pill.none { color: var(--text-faint); cursor: default; }
 .pill.user::after { content: " ✎"; font-weight: 400; }
-.tag { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; margin-right: 3px; background: #262b34; color: #cfd3db; }
-.tag.wb { background: rgba(245,165,36,.14); color: var(--accent2); }
-.tag.ex { background: rgba(62,207,142,.13); color: var(--ok); }
-.tag.nr { background: rgba(79,180,255,.13); color: var(--sync); }
-.trim { color: var(--warn); }
-.progress { height: 6px; background: #0e1014; border-radius: 4px; overflow: hidden; border: 1px solid var(--line); }
-.progress > div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
-.status { min-height: 18px; margin-top: 8px; color: var(--muted); font-size: 12px; }
-.status.err { color: var(--warn); }
-.status.ok { color: var(--ok); }
-/* 미리보기 */
-.video { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16/9; }
-.video video { width: 100%; height: 100%; display: block; }
-.video .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); }
-.scrub { position: relative; height: 10px; background: #0e1014; border-radius: 5px; margin-top: 8px; border: 1px solid var(--line); overflow: hidden; }
-.scrub .cut { position: absolute; top: 0; bottom: 0; background: rgba(255,107,91,.55); }
-.scrub .pos { position: absolute; top: -1px; bottom: -1px; width: 2px; background: var(--accent); }
-.kv { display: grid; grid-template-columns: 90px 1fr; gap: 4px 10px; margin-top: 10px; font-size: 12px; }
-.kv div:nth-child(odd) { color: var(--muted); }
-.toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.toggle { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line2); border-radius: 8px; cursor: pointer; background: #15181d; }
-.toggle input { accent-color: var(--accent); margin-top: 2px; }
+.tag { display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 10px; margin-right: 2px; background: #2a2a2a; color: var(--text-dim); }
+.tag.wb { color: #f0c08a; } .tag.ex { color: #7fd8b5; } .tag.nr { color: #9ec5ff; }
+.trim { color: #f1867b; }
+.toggle { display: flex; gap: 6px; align-items: flex-start; padding: 5px 7px; border: 1px solid var(--field-border); border-radius: var(--radius-sm); cursor: pointer; background: var(--control-well); font-size: 11px; }
 .toggle b { display: block; font-weight: 600; }
-.toggle span { color: var(--muted); font-size: 11px; }
-.fname { margin-top: 10px; padding: 9px 10px; border-radius: 8px; background: #0e1014; border: 1px dashed var(--line2); font-family: Consolas, "D2Coding", monospace; word-break: break-all; }
-.fname em { color: var(--accent2); font-style: normal; }
-.spec { color: var(--dim); font-size: 11px; margin-top: 8px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.chip { padding: 3px 9px; border-radius: 99px; border: 1px solid var(--line2); cursor: pointer; font-size: 12px; background: #15181d; }
-.chip.on { border-color: var(--accent); color: var(--accent2); background: #2b2414; }
-.chip .x { margin-left: 6px; color: var(--dim); }
-.chip .x:hover { color: var(--warn); }
-.hint { font-size: 11px; color: var(--dim); }
-.slider { display: grid; grid-template-columns: 1fr 44px; gap: 4px 10px; align-items: center; margin-top: 10px; }
-.slider label { grid-column: 1 / -1; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
-.slider input[type=range] { width: 100%; accent-color: var(--accent); }
-.slider output { font-family: Consolas, monospace; text-align: right; color: var(--accent2); }
-@media (max-width: 1100px) {
+.toggle span { color: var(--text-faint); font-size: 10px; }
+.toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
+
+/* 팔레트 */
+#pPalette .fc-body { padding-top: 0; }
+.vt { display: none; }
+.vt.on { display: block; }
+.keybox { margin-top: 8px; padding: 6px 8px 8px; background: var(--control-well); border: 1px solid var(--field-border); border-radius: var(--radius-sm); }
+.pdesc { grid-column: 1 / -1; font-size: 10.5px; color: var(--text-faint); line-height: 1.35; margin: -1px 0 1px; }
+/* 자동 복구: 먼저 누르는 큰 버튼 */
+.autobtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 10px 0 4px; padding: 10px 12px; border: 0; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 700; color: #fff; background: linear-gradient(180deg, #3f7ce8, #2f6bdf); box-shadow: 0 0 0 1px #5794ec inset, 0 2px 8px rgba(47,107,223,.35); }
+.autobtn:hover { background: linear-gradient(180deg, #4a88f0, #3574e6); }
+.autobtn:disabled { opacity: .5; cursor: default; }
+.autobtn .ico { font-size: 16px; }
+.autonote { font-size: 11px; color: #cfe0ff; background: rgba(47,107,223,.14); border: 1px solid rgba(87,148,236,.35); border-radius: 5px; padding: 6px 8px; margin-bottom: 6px; display: none; }
+.autonote.on { display: block; }
+.step2 { font-size: 11px; color: var(--text-faint); margin: 6px 0 2px; }
+.chans { display: flex; gap: 6px; flex-wrap: wrap; }
+.chans label { display: flex; gap: 4px; align-items: center; padding: 3px 8px; border: 1px solid var(--field-border); border-radius: 4px; background: var(--control-well); cursor: pointer; font-size: 11px; }
+.scope { position: relative; background: #000; border-radius: var(--radius-sm); overflow: hidden; }
+.scope img { display: block; width: 100%; height: 100%; object-fit: fill; }
+.scope svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.scope.wf { aspect-ratio: 480 / 256; } .scope.par { aspect-ratio: 1440 / 256; } .scope.vec { aspect-ratio: 1; max-width: 260px; margin: 0 auto; } .scope.hist { aspect-ratio: 256 / 100; }
+.scale { position: absolute; left: 3px; font: 10px var(--mono); color: #8d8d8d; transform: translateY(-50%); pointer-events: none; }
+.loud { width: 100%; border-collapse: collapse; font-size: 11px; }
+.loud td, .loud th { padding: 3px 4px; text-align: right; border-bottom: 1px solid #262626; }
+.loud th { color: var(--text-faint); font-weight: 500; }
+.loud td:first-child, .loud th:first-child { text-align: left; color: var(--text-dim); }
+.loud .v { font-family: var(--mono); color: var(--hot-text); }
+.fname { margin-top: 6px; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--control-well); border: 1px dashed var(--field-border); font-family: var(--mono); word-break: break-all; }
+.fname em { color: var(--hot-text); font-style: normal; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.chip { padding: 1px 8px; border-radius: 99px; border: 1px solid var(--button-border); cursor: pointer; font-size: 11px; background: var(--control-well); }
+.chip.on { border-color: var(--accent); color: var(--hot-text); }
+.chip .x { margin-left: 5px; color: var(--text-faint); }
+.chip .x:hover { color: var(--danger); }
+
+/* 타임라인 (편집 시퀀스 · 복구 클립 공통) */
+.tl { display: grid; grid-template-columns: 64px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; overflow: hidden; }
+.tl-heads { border-right: 1px solid var(--separator); min-height: 0; overflow: hidden; }
+.tl-heads div { display: flex; align-items: center; justify-content: center; font-weight: 600; color: var(--text-dim); border-bottom: 1px solid #000; font-size: 11px; }
+.tl-heads .on { background: var(--track-target); color: #fff; border-radius: 3px; margin: 2px 3px; }
+.trk { background: #2a2a2a; border: 1px solid #4b4b4b; color: #b0b0b0; border-radius: 3px; font-size: 10px; padding: 0 4px; line-height: 15px; cursor: pointer; }
+.trk.m-on { background: #8a6d1d; color: #fff; border-color: #c9a227; }
+.trk.o-on { background: #6b2020; color: #fff; border-color: #dc513d; }
+.tl-canvas { position: relative; min-width: 0; min-height: 0; overflow: hidden; cursor: default; }
+.tl-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tl-canvas.drop { outline: 2px dashed var(--focus); outline-offset: -2px; }
+@media (max-width: 1200px) {
+  html, body { overflow: auto; }
   .app { height: auto; min-height: 100vh; }
-  main { grid-template-columns: 1fr; }
-  .tablewrap { flex: none; height: 55vh; }
-  .head { flex-wrap: wrap; }
+  body.mode-edit .ws, body.mode-restore .ws { grid-template-columns: 1fr; grid-template-rows: auto; grid-template-areas: "monitor" "player" "recorder" "seq" "timeline" "side"; }
+  #side { min-height: 900px; }
+  .fc-panel { min-height: 280px; }
 }
 </style>
 </head>
-<body>
+<body class="mode-edit">
 <div class="app">
-  <header>
-    <div class="logo">N</div>
-    <h1>뉴스 원본 편집기</h1>
-    <span class="sub">P2 원본 정리 · 자동 보정 · JTBC 인제스트 출력</span>
-    <span class="engine" id="engine"><span class="dot"></span>엔진 확인 중</span>
+  <header class="fc-header">
+    <div class="fc-brand"><span class="mark">N</span>뉴스 원본 편집기</div>
+    <div class="modeseg" id="modeSeg" title="편집: 컷편집과 출력 · 복구: 원본/복구 비교하며 음성·영상 복구">
+      <button data-m="edit" class="on">편집</button><button data-m="restore">복구</button>
+    </div>
+    <span class="faint small" style="margin-left:10px" id="modeHint">컷편집 · 출력 — 클립을 복구하려면 고르고 "복구"</span>
+    <div class="right"><span id="projName"></span><span id="dirty"></span><span id="integrity"></span><span class="engine small" id="engine"><span class="dot"></span>엔진 확인 중</span><button class="btn small" id="exitBtn" title="작업 저장 여부를 묻고 프로그램을 끝냅니다">종료</button></div>
+    <dialog id="exitDlg" class="exitdlg">
+      <div class="sect" style="margin-top:0">종료</div>
+      <div id="exitMsg"></div>
+      <div class="hint">저장하면 다음에 실행할 때 이어서 할 수 있습니다. 저장하지 않으면 불러온 파일과 설정이 모두 초기화됩니다(원본 파일은 그대로).</div>
+      <div class="row" style="margin-top:10px;justify-content:flex-end"><button class="btn primary" id="exitSave">저장하고 종료</button><button class="btn" id="exitDiscard">저장 안 하고 종료</button><button class="btn" id="exitCancel">취소</button></div>
+      <div class="status" id="exitStatus"></div>
+    </dialog>
   </header>
-  <main>
-    <div class="col">
-      <section class="card">
-        <div class="head"><span class="step">01</span><span class="title">소스</span><span class="right muted small">P2 카드 · 스마트폰 · 고프로 · 오스모 · 드론 폴더</span></div>
-        <div class="row">
-          <input type="text" id="cardDir" style="flex:1" placeholder="P2 카드(E:\CONTENTS) 또는 카메라 폴더(예: F:\DCIM)">
-          <button class="btn primary" id="loadBtn" title="목록을 새로 만듭니다">불러오기</button>
-          <button class="btn" id="addBtn" title="지금 목록에 이 폴더를 더합니다">+ 추가</button>
-        </div>
-        <div class="info" id="cardInfo">카드나 카메라 폴더를 지정하고 불러오기를 누르세요. P2는 영상·음성 4채널·연결 클립을, 고프로는 분할 파일을 한 샷으로 묶습니다. 다른 카메라 폴더는 + 추가로 더하세요.</div>
-      </section>
 
-      <section class="card grow">
-        <div class="head">
-          <span class="step">02</span><span class="title">자동 분석 · 정렬</span>
-          <div class="right">
-            <div class="seg" id="filter">
-              <button data-f="all" class="on">전체</button><button data-f="sync">싱크</button><button data-f="sketch">스케치</button>
+  <main class="ws">
+    <!-- 편집 모드: 모니터 하나 (소스 클립 / 타임라인) -->
+    <section class="fc-panel monitor" id="pMonitor">
+      <div class="fc-tabs"><span class="tab on">모니터</span>
+        <div class="tools"><div class="seg" id="monMode"><button data-m="src" title="빈에서 고른 클립">소스</button><button data-m="tl" class="on" title="타임라인 재생">타임라인</button></div></div>
+      </div>
+      <div class="fc-body">
+        <div class="screen"><div class="viewer" id="monViewer">
+          <video id="monVideo" preload="auto"></video>
+          <video id="monVideo2" preload="auto" style="visibility:hidden"></video>
+          <span class="badge-src" id="monBadge">타임라인</span>
+          <div class="empty faint" id="monEmpty">빈에서 클립을 고르거나(소스) 타임라인에 클립을 넣으세요.</div>
+        </div></div>
+        <div class="mbar">
+          <span class="bigtc" id="monTc">00:00:00:00</span>
+          <button class="btn icon" id="monHome" title="처음 (Home)">⏮</button>
+          <button class="btn icon" id="monPrev" title="이전 프레임 (←)">◀</button>
+          <button class="btn primary icon" id="monPlay" title="재생/정지 (Space)" style="min-width:44px">▶</button>
+          <button class="btn icon" id="monNext" title="다음 프레임 (→)">▶</button>
+          <button class="btn icon" id="monEnd" title="끝 (End)">⏭</button>
+          <span class="grow small muted" id="monName"></span>
+          <span class="srcTools row">
+            <button class="btn small" id="srcIn" title="소스 시작점 (I)">I</button>
+            <button class="btn small" id="srcOut" title="소스 끝점 (O)">O</button>
+            <span class="inout" id="srcInOut">—</span>
+            <button class="btn small primary" id="srcAdd" title="타임라인 끝에 추가 (Enter)">타임라인에 추가</button>
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 편집 모드: 컷편집 타임라인 -->
+    <section class="fc-panel" id="pSeq">
+      <div class="fc-tabs"><span class="tab on">타임라인</span>
+        <div class="tools small muted">
+          <span id="seqInfo">0개 · 00:00:00:00</span>
+          <button class="btn small" id="seqUndo" title="되돌리기 (Ctrl+Z)">↶</button>
+          <button class="btn small" id="seqRedo" title="다시 실행 (Ctrl+Y)">↷</button>
+          <button class="btn small" id="seqCut" title="재생 헤드에서 자르기 (C)">✂ 자르기</button>
+          <button class="btn small" id="seqDel" title="선택 클립 삭제·뒤를 당김 (Delete)">삭제</button>
+          <button class="btn small primary" id="seqRestore" title="선택 클립을 복구 모드에서 열기">복구</button>
+        </div>
+      </div>
+      <div class="fc-body flush">
+        <div class="tl"><div class="tl-heads" id="seqHeads"></div><div class="tl-canvas" id="seqBox"><canvas id="seqCanvas"></canvas></div></div>
+      </div>
+    </section>
+
+    <!-- 복구 모드: 왼쪽 원본(플레이어) -->
+    <section class="fc-panel monitor" id="pPlayer">
+      <div class="fc-tabs"><span class="tab on"><span class="plabel">원본</span>플레이어<span class="listen">듣는 중</span></span>
+        <div class="tools">
+          <div class="seg" id="mTarget" title="편집할 마스크"><button data-id="face1" class="on">인물</button><button data-id="wb1">WB1</button><button data-id="wb2">WB2</button></div>
+          <div class="seg" id="mType"><button data-m="ellipse" class="on" title="타원">◯</button><button data-m="polygon" title="다각형">⬠</button></div>
+          <button class="btn icon" id="mClear" title="편집 중인 마스크 지우기">✕</button>
+        </div>
+      </div>
+      <div class="fc-body">
+        <div class="screen"><div class="viewer" id="viewer">
+          <img id="srcImg" alt=""><video id="srcVideo" muted playsinline preload="auto"></video><svg id="maskSvg"></svg>
+          <div class="empty faint" id="viewerEmpty">복구할 클립을 여세요.</div>
+        </div></div>
+        <div class="mbar">
+          <span class="bigtc" id="ftc">--:--:--:--</span>
+          <button class="btn icon" id="fPrev" title="이전 프레임 (←)">◀</button>
+          <button class="btn icon" id="fNext" title="다음 프레임 (→)">▶</button>
+          <input type="number" id="fNum" min="0" value="0" title="프레임 번호">
+          <span class="grow small muted" id="clipName"></span>
+          <button class="btn small" id="kfDel" title="현재 프레임의 키프레임 삭제">◆ 삭제</button>
+          <span class="small muted" id="pickInfo"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 복구 모드: 오른쪽 복구 결과(레코더) -->
+    <section class="fc-panel monitor listening" id="pRecorder">
+      <div class="fc-tabs"><span class="tab on"><span class="plabel">복구</span>레코더<span class="listen">듣는 중</span></span>
+        <div class="tools"><div class="seg" id="vab"><button data-k="processed" class="on">처리</button><button data-k="split">분할</button><button data-k="matte" title="편집 중인 마스크의 최종 선택 영역(색상 키 포함)">매트</button><button data-k="wave" title="음성 원본/복구/제거 성분 파형·스펙트로그램과 A/B 재생">음성 파형</button></div></div>
+      </div>
+      <div class="fc-body">
+        <div class="screen"><div class="viewer" id="pviewer"><img id="frameImg" alt=""><canvas id="recVideo"></canvas><span class="badge-src" id="recLive" style="display:none">재생 중: 원본 영상 · 정지하면 복구 프레임</span><div class="wipe" id="wipe"><img id="wipeImg" alt=""></div><div class="empty faint" id="pviewerEmpty">복구 결과가 여기에 보입니다.</div></div></div>
+        <div id="recWave">
+          <div class="row small muted" style="margin-bottom:4px;flex-wrap:wrap">
+            <div class="seg" id="waveCh" title="표시·재생할 채널"></div>
+            작업 구간 <span class="mono" id="workInfo">—</span><span style="flex:1"></span><button class="btn small" id="previewBtn" disabled>미리듣기 만들기</button>
+          </div>
+          <div id="waves">
+            <div class="wave" data-k="orig"><canvas></canvas><span class="lbl" style="color:var(--orig)">원본</span><div class="sel"></div></div>
+            <div class="wave" data-k="processed"><canvas></canvas><span class="lbl" style="color:var(--proc)">복구 결과</span><div class="sel"></div></div>
+            <div class="wave" data-k="removed"><canvas></canvas><span class="lbl" style="color:var(--rem)">제거된 성분 (원본 − 결과)</span><div class="sel"></div></div>
+            <div class="wave spec" data-k="spec"><canvas></canvas><span class="lbl" id="specLbl">스펙트로그램</span><div class="sel"></div></div>
+          </div>
+          <div class="transport">
+            <button class="btn primary" id="playBtn" disabled>▶ 재생</button>
+            <div class="seg" id="ab"><button data-k="orig">A 원본</button><button data-k="processed" class="on">B 복구</button><button data-k="removed">제거 성분</button></div>
+            <span class="tc" id="tc">--:--:--:--</span>
+            <span class="small muted" id="selInfo"></span>
+          </div>
+          <div class="hint" style="margin-top:4px">스페이스: 재생/정지 · A / B: 즉시 전환(같은 위치·같은 레벨) · 파형 드래그: 구간 선택(→ 음성 팔레트에서 잡음 샘플/바이패스) · 작업 구간은 타임라인에서 I / O</div>
+          <div class="status" id="pvStatus"></div>
+          <div class="warnlist" id="pvWarn"></div>
+        </div>
+        <div class="mbar">
+          <span class="bigtc" id="ptc">--:--:--:--</span>
+          <span class="small muted" id="frStatus" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1"></span>
+          <input type="range" id="wipePos" min="0" max="100" value="50" style="width:110px;display:none" title="분할 위치">
+        </div>
+      </div>
+    </section>
+
+    <div id="side">
+      <section class="fc-panel" id="pBin">
+        <div class="fc-tabs" id="binTabs"><button data-b="bin" class="on">빈</button><button data-b="proj">파일</button>
+          <div class="tools"><div class="seg" id="filter"><button data-f="all" class="on">전체</button><button data-f="sync">싱크</button><button data-f="sketch">스케치</button></div></div>
+        </div>
+        <div class="fc-body" id="binBody" style="display:flex;flex-direction:column">
+          <div id="binTab" style="display:flex;flex-direction:column;min-height:0;flex:1">
+            <div class="row">
+              <input type="text" id="cardDir" style="flex:1" placeholder="P2 카드(E:\CONTENTS) 또는 카메라 폴더">
+              <button class="btn primary" id="loadBtn" title="목록을 새로 만듭니다">불러오기</button>
+              <button class="btn" id="addBtn" title="지금 목록에 이 폴더를 더합니다">+</button>
             </div>
-            <button class="btn" id="analyzeBtn" disabled>자동 분석</button>
-            <button class="btn primary" id="arrangeBtn" disabled>타임라인에 자동 정렬</button>
+            <div class="small muted" id="cardInfo" style="margin-top:4px">카드나 카메라 폴더를 불러오세요. P2는 영상·음성 4채널·연결 클립을 한 샷으로 묶습니다.</div>
+            <div class="row" style="margin-top:6px">
+              <button class="btn small" id="analyzeBtn" disabled title="싱크/스케치 분류, 흔들림 컷, 보정 후보를 찾습니다">자동 분석</button>
+              <button class="btn small primary" id="arrangeBtn" disabled title="싱크 → 스케치 순서로 타임라인에 배치합니다(체크된 클립)">타임라인에 자동 정렬</button>
+              <label class="row small" style="gap:4px;margin-left:auto"><input type="checkbox" id="allCheck" checked>모두</label>
+            </div>
+            <div class="progress" id="anProgress" style="display:none"><div></div></div>
+            <div class="binwrap">
+              <table class="bintable">
+                <thead><tr><th style="width:20px"></th><th style="width:52px"></th><th>클립</th><th>TC</th><th>길이</th><th>분류</th><th>컷</th><th>보정</th></tr></thead>
+                <tbody id="rows"><tr><td colspan="8" class="faint" style="padding:20px;text-align:center">카드를 불러오면 촬영 순서대로 표시됩니다.</td></tr></tbody>
+              </table>
+            </div>
+            <div class="status" id="anStatus"></div>
+            <details>
+              <summary class="small">자동 정렬 옵션</summary>
+              <div class="toggles" style="margin-top:6px">
+                <label class="toggle"><input type="checkbox" id="optShake" checked><div><b>흔들림 앞뒤 컷</b><span>4초 이상 스케치의 REC 누를 때 흔들림을 앞뒤에서 잘라 냄(최대 1.5초)</span></div></label>
+                <label class="toggle"><input type="checkbox" id="optShotcut"><div><b>Shotcut으로도 열기</b><span>같은 순서로 Shotcut 프로젝트를 만들어 엶</span></div></label>
+              </div>
+              <div style="display:none"><input type="checkbox" id="optWb"><input type="checkbox" id="optExposure"><input type="checkbox" id="optNoise"><input type="range" id="hdrStrength"><output id="hdrOut"></output><input type="range" id="voiceAmount"><output id="voiceOut"></output></div>
+              <div class="status" id="vcStatus"></div>
+            </details>
+            <div class="status" id="arStatus"></div>
+            <div class="hint">클릭: 모니터에서 보기 · 더블클릭/끌어 놓기: 타임라인에 추가 · 분류 클릭: 싱크/스케치 바꾸기</div>
+          </div>
+          <div id="projTab" style="display:none">
+            <div class="row" style="margin-top:4px"><button class="btn primary" id="newBtn" title="작업할 파일을 여러 개 한 번에 고를 수 있습니다(Ctrl/Shift+클릭). 불러올 때마다 목록에 쌓입니다.">파일 불러오기…</button></div>
+            <div class="sect">불러온 파일 <span class="faint small" id="workCount"></span></div>
+            <div id="openedList" class="opened"></div>
+            <div class="status" id="projStatus"></div>
           </div>
         </div>
-        <div class="tablewrap">
-          <table>
-            <thead><tr>
-              <th style="width:28px"><input type="checkbox" id="allCheck" checked></th>
-              <th style="width:62px"></th><th>클립</th><th>카메라</th><th>TC</th><th>길이</th><th>분류</th><th>흔들림 컷</th><th>보정</th>
-            </tr></thead>
-            <tbody id="rows"><tr><td colspan="9" class="muted" style="padding:30px;text-align:center">카드를 불러오면 촬영 순서대로 표시됩니다.</td></tr></tbody>
-          </table>
+      </section>
+
+      <section class="fc-panel" id="pPalette">
+        <div class="fc-tabs" id="tabs">
+          <button data-t="audio" class="only-restore">음성</button>
+          <button data-t="expo" class="only-restore">노출</button>
+          <button data-t="dn" class="only-restore">노이즈</button>
+          <button data-t="stab" class="only-restore">흔들림</button>
+          <button data-t="wb" class="only-restore">WB</button>
+          <button data-t="scope" class="only-restore">스코프</button>
+          <button data-t="loud" class="only-restore">라우드니스</button>
+          <button data-t="info">정보</button>
+          <button data-t="out" class="on">출력</button>
         </div>
-        <div class="progress" id="anProgress" style="margin-top:10px;display:none"><div></div></div>
-        <div class="status" id="anStatus"></div>
-        <div class="hint">행 클릭: 미리보기 · 분류 클릭: 싱크/스케치 바꾸기 · 체크 해제: 타임라인에서 제외 · 더블클릭: Shotcut에서 원본으로 열기</div>
+        <div class="fc-body">
+          <div class="vt" data-tab="audio">
+            <button class="autobtn" data-auto="audio"><span class="ico">✦</span>자동 복구 (음성)</button>
+            <div class="autonote" id="autoNote_audio"></div>
+            <div class="step2">자동 복구 뒤 필요하면 아래에서 세세하게 조정하세요.</div>
+            <div class="fx-head"><input type="checkbox" id="aEnabled" disabled><b>음성 복구 사용</b><span class="tools hint">nrs-spectral-attenuation-1</span></div>
+            <div class="sect">처리할 채널</div>
+            <div class="chans" id="aChans"></div>
+            <div class="pdesc" style="margin-top:3px">체크한 채널만 잡음을 줄이고, 나머지 채널은 원본 그대로 둡니다. 보통 인터뷰 마이크 채널만 고릅니다.</div>
+            <div id="aParams"></div>
+            <div class="sect">잡음 샘플 구간</div>
+            <div class="pdesc">말소리 없이 잡음만 있는 구간. 이 구간의 소리를 "잡음"으로 보고 전체에서 그만큼 줄입니다. 없으면 자동으로 추정합니다.</div>
+            <div class="ranges" id="npBox"></div>
+            <div class="sect">바이패스 구간 (원음 그대로)</div>
+            <div class="pdesc">처리하지 않고 원음을 그대로 둘 구간. 처리 때문에 말이 어색해진 곳에 씁니다.</div>
+            <div class="ranges" id="bpBox"></div>
+            <div class="row" style="margin-top:6px;flex-wrap:wrap">
+              <button class="btn small" id="setNp" disabled>선택 → 잡음 샘플</button>
+              <button class="btn small" id="addBp" disabled>선택 → 바이패스</button>
+            </div>
+            <div class="pdesc" style="margin-top:3px">레코더의 "음성 파형"에서 구간을 드래그해 고른 뒤 누르세요.</div>
+            <div class="sect">EQ (사용자가 지정한 경우만)</div>
+            <div class="pdesc">특정 주파수를 올리거나 내립니다. 예: 3kHz를 조금 올리면 말소리가 또렷해집니다. 올리면 클리핑에 주의하세요.</div>
+            <div class="ranges" id="eqBox"></div>
+            <div class="row" style="margin-top:6px"><button class="btn small" id="addEq" disabled>+ EQ 밴드</button><button class="btn small" id="resetAudio" disabled style="margin-left:auto">기본값</button></div>
+            <div class="hint" style="margin-top:8px">감쇠만 합니다(이득 ≤ 1). 녹음되지 않은 말이나 소리를 만들지 않으며, 잡음에 완전히 묻힌 말은 되살릴 수 없습니다.</div>
+          </div>
+          <div class="vt" data-tab="expo">
+            <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
+            <div class="vbody">
+              <button class="autobtn" data-auto="expo"><span class="ico">✦</span>자동 복구 (인물 노출)</button>
+              <div class="autonote" id="autoNote_expo"></div>
+              <div class="step2">자동 복구 뒤 마스크를 얼굴에 맞게 옮기고 값을 조정하세요.</div>
+              <div class="fx-head"><input type="checkbox" id="eEnabled"><b>인물 노출 사용</b><span class="tools hint">nrs-masked-exposure-1</span></div>
+              <label class="enable" id="assumeBox" style="margin-top:8px;display:none"><input type="checkbox" id="eAssume"><span><b>BT.709 감마로 간주</b><br><span class="hint">원본에 전송 특성 정보가 없습니다. 직접 선택해야 계산·렌더합니다.</span></span></label>
+              <div class="pdesc" style="margin-top:6px">마스크: 플레이어(원본)에서 "인물"을 고르고 얼굴·상반신을 드래그해 그립니다. 마스크 밖은 바뀌지 않습니다.</div>
+              <div id="eParams"></div>
+              <div class="keybox" id="key_face1"></div>
+              <div class="sect">밝기 분포 (마스크 안, Y')</div>
+              <canvas id="histo" style="width:100%;height:56px;background:var(--plot-bg);border-radius:4px"></canvas>
+              <div class="hint"><span style="color:var(--orig)">■</span> 원본 <span style="color:var(--proc)">■</span> 처리</div>
+            </div>
+          </div>
+          <div class="vt" data-tab="dn">
+            <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
+            <div class="vbody">
+              <button class="autobtn" data-auto="dn"><span class="ico">✦</span>자동 복구 (영상 노이즈)</button>
+              <div class="autonote" id="autoNote_dn"></div>
+              <div class="step2">자동 복구 뒤 필요하면 아래에서 세세하게 조정하세요.</div>
+              <div class="fx-head"><input type="checkbox" id="dEnabled"><b>영상 노이즈 감소 사용</b><span class="tools hint">nrs-temporal-spatial-1</span></div>
+              <div id="dParams"></div>
+              <div class="param"><label for="dRadius"><span>시간축 반경 (앞뒤 프레임 수)</span></label>
+                <div class="pdesc">앞뒤 몇 프레임까지 같은 자리 값을 섞을지. 클수록 잡음이 더 줄지만 처리 시간이 늘어납니다. 0이면 한 프레임 안에서만 처리합니다.</div>
+                <select id="dRadius"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></div>
+              <div class="hint" style="margin-top:8px">실제 값을 섞기만 합니다. 움직이는 곳과 장면 전환은 섞지 않고, 인터레이스는 같은 필드끼리만 섞습니다.</div>
+            </div>
+          </div>
+          <div class="vt" data-tab="stab">
+            <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
+            <div class="vbody">
+              <button class="autobtn" data-auto="stab"><span class="ico">✦</span>자동 복구 (흔들림 분석)</button>
+              <div class="autonote" id="autoNote_stab"></div>
+              <div class="row" style="margin-top:5px"><button class="btn small" id="stabCancel" style="display:none">분석 취소</button></div>
+              <div class="step2">자이로가 없는 영상의 기존 픽셀만 이동합니다. 분석 뒤 원본/결과와 화면 가장자리를 확인하세요.</div>
+              <div class="fx-head"><input type="checkbox" id="sEnabled"><b>흔들림 보정 사용</b><span class="tools hint">nrs-stabilize-1</span></div>
+              <div class="param"><label for="sMode"><span>모드</span></label><div class="pdesc">부드러운 이동은 패닝을 유지하고, 고정은 삼각대처럼 화면을 고정하려고 합니다.</div><select id="sMode"><option value="smooth">부드러운 이동</option><option value="tripod">고정</option></select></div>
+              <div id="sParams"></div>
+              <div class="sect">카메라 경로 (X 위 · Y 아래)</div>
+              <canvas id="stabGraph" style="width:100%;height:130px;background:var(--plot-bg);border-radius:4px"></canvas>
+              <div class="hint" id="stabSummary">분석 전</div>
+              <div class="hint">주황: 원본 · 청록: 평활 경로. 확대·크롭으로 비는 테두리를 제거하며 새 픽셀을 채우지 않습니다.</div>
+            </div>
+          </div>
+          <div class="vt" data-tab="wb">
+            <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
+            <div class="vbody">
+              <button class="autobtn" data-auto="wb"><span class="ico">✦</span>자동 복구 (화이트밸런스)</button>
+              <div class="autonote" id="autoNote_wb"></div>
+              <div class="step2">자동 복구 뒤 조명이 섞인 곳은 영역(WB1·WB2)으로 따로 맞추세요.</div>
+              <div class="fx-head"><input type="checkbox" id="wEnabled"><b>화이트밸런스 사용</b><span class="tools hint">nrs-white-balance-1</span></div>
+              <label class="enable" id="wAssumeBox" style="margin-top:8px;display:none"><input type="checkbox" id="wAssume"><span><b>BT.709로 간주</b><br><span class="hint">원본에 색 행렬·감마 정보가 없습니다. 직접 선택해야 계산·렌더합니다.</span></span></label>
+              <div id="wbBlocks"></div>
+              <div class="hint" style="margin-top:8px">선형광 기준 채널 이득(밝기 유지)만 씁니다. 채널이 잘린 곳의 색은 복구할 수 없습니다.</div>
+            </div>
+          </div>
+          <div class="vt" data-tab="scope">
+            <div class="row" style="margin-bottom:6px;flex-wrap:wrap">
+              <div class="seg" id="scopeKind"><button data-k="waveform" class="on">파형</button><button data-k="parade">퍼레이드</button><button data-k="vectorscope">벡터</button><button data-k="histogram">히스토그램</button></div>
+              <div class="seg" id="scopeSrc" style="margin-left:auto"><button data-v="orig">원본</button><button data-v="processed" class="on">처리</button></div>
+            </div>
+            <div id="scopeView" class="scope wf"><img id="scopeImg" alt=""><svg id="scopeGrat" viewBox="0 0 100 100" preserveAspectRatio="none"></svg></div>
+            <div class="hint" id="scopeInfo" style="margin-top:4px">파형: 화면 가로 위치별 밝기 분포(위 100% = 흰색). 벡터: 색의 방향과 진하기(점선 = 피부색 선). 원본 Y'CbCr에서 계산합니다.</div>
+          </div>
+          <div class="vt" data-tab="loud">
+            <table class="loud"><thead><tr><th></th><th>원본</th><th>처리</th></tr></thead><tbody id="loudRows"></tbody></table>
+            <canvas id="loudCurve" style="width:100%;height:90px;margin-top:8px;background:var(--meter-readout);border-radius:4px"></canvas>
+            <div class="hint">통합 = 구간 전체의 체감 크기, 트루 피크 = 디지털 변환 뒤 실제 최고점. 점선: −23 LUFS(EBU R128), −24 LKFS(ATSC A/85) 참고선 — 방송사 기준은 확인 필요. 측정만 하며 자동으로 맞추지 않습니다.</div>
+          </div>
+          <div class="vt" data-tab="info">
+            <div class="sect" style="margin-top:4px">빈에서 고른 클립</div>
+            <div class="kv" id="shotInfo"><div>—</div><div></div></div>
+            <div class="row" style="margin-top:6px"><button class="btn small" id="shotcutBtn" disabled title="원본 샷을 Shotcut에서 엽니다">Shotcut에서 열기</button></div>
+            <div class="sect">복구 중인 클립</div>
+            <div id="meta"><div class="faint">복구 모드에서 클립을 열면 ffprobe로 읽은 실제 값이 표시됩니다.</div></div>
+          </div>
+          <div class="vt on" data-tab="out">
+            <div class="only-edit">
+              <div class="sect" style="margin-top:4px">타임라인 출력 (XDCAM MPEG-2)</div>
+              <div class="row">
+                <label class="row small" style="gap:5px;cursor:pointer"><input type="checkbox" id="dateOn">오늘 날짜</label>
+                <input type="text" id="phrase" style="flex:1" placeholder="문구 (예: [정제본_영상취재])">
+                <button class="btn small" id="savePhrase">저장</button>
+              </div>
+              <div class="chips" id="chips"></div>
+              <input type="text" id="content" style="width:100%;margin-top:6px" placeholder="내용 (예: 방통위 브리핑)">
+              <div class="row" style="margin-top:6px">
+                <span class="small muted">영상취재</span><input type="text" id="camera" style="flex:1;width:0" placeholder="저장됨">
+                <span class="small muted" style="margin-left:4px">취재기자</span><input type="text" id="reporter" style="flex:1;width:0" placeholder="매번 입력">
+              </div>
+              <div class="pdesc" style="margin-top:3px">파일 이름: 날짜 · 문구 · 내용_취재기자 영상취재 (예: 20261018 방통위 브리핑_윤재영 정철원). 문구·이름은 비우면 빠집니다.</div>
+              <div class="row" style="margin-top:6px"><span class="small muted" style="width:52px">저장 위치</span><input type="text" id="outDir" style="flex:1"><button class="btn icon" id="revealBtn" title="폴더 열기">📂</button></div>
+              <div class="fname" id="fname"></div>
+              <div class="hint" style="margin-top:4px">XDCAM HD422 · MPEG-2 50Mbps CBR · MXF · 1080i 29.97 TFF · PCM 16bit 2ch(CH1 음성 · CH2 현장음) — EDIUS 프리셋 값 기준(송출 규격 미확정, 인제스트 미검증)</div>
+              <div class="row" style="margin-top:8px"><button class="autobtn" id="exportBtn" style="margin:0" disabled>타임라인 MPEG-2 출력</button><button class="btn" id="xCancelBtn" style="display:none">중지</button></div>
+              <div class="progress" id="exProgress" style="display:none"><div></div></div>
+              <div class="status" id="exStatus">빈에서 클립을 타임라인에 넣고(또는 자동 정렬) 컷편집한 뒤 출력하세요.</div>
+            </div>
+            <div class="only-restore">
+              <div class="sect" style="margin-top:4px">복구 렌더 (지금 클립)</div>
+              <input type="text" id="outPath" style="width:100%" placeholder="출력 경로 (.wav / .mov / .mkv / .mxf)">
+              <div class="row small" style="margin-top:6px">
+                <label class="row" style="gap:5px;cursor:pointer"><input type="checkbox" id="outRemoved">제거된 성분 WAV도</label>
+                <label class="row" style="gap:5px;cursor:pointer"><input type="checkbox" id="outOverwrite">덮어쓰기</label>
+              </div>
+              <div class="row" style="margin-top:6px"><button class="btn primary" id="renderBtn" disabled style="flex:1">렌더</button><button class="btn" id="cancelBtn" style="display:none">취소</button></div>
+              <div class="progress" id="rProgress" style="display:none"><div></div></div>
+              <div class="status" id="rStatus">영상 효과를 쓰면 무손실 .mkv(FFV1), 음성만이면 영상은 그대로 복사합니다. 보고서(.restoration_report.json)를 함께 씁니다.</div>
+              <div id="report"></div>
+            </div>
+          </div>
+          <div class="warnlist" id="vWarn"></div>
+          <div class="status" id="fxStatus"></div>
+        </div>
       </section>
     </div>
 
-    <div class="col" style="overflow:auto">
-      <section class="card">
-        <div class="head"><span class="title">미리보기</span><span class="right muted small" id="pvName">—</span></div>
-        <div class="video"><video id="video" controls muted preload="metadata"></video><div class="empty" id="pvEmpty">샷을 선택하세요 (프록시 재생)</div></div>
-        <div class="scrub" id="scrub"><div class="cut" id="cutHead"></div><div class="cut" id="cutTail"></div><div class="pos" id="scrubPos"></div></div>
-        <div class="kv" id="pvInfo"></div>
-        <div id="abBox" style="display:none;margin-top:10px">
-          <div class="muted small" style="margin-bottom:6px">음성 비교 (CH1에 들어갈 음성)</div>
-          <div class="row"><span class="small" style="width:44px">원본</span><audio id="abOrig" controls preload="none" style="flex:1;height:32px"></audio></div>
-          <div class="row" style="margin-top:6px"><span class="small" style="width:44px;color:var(--accent2)">복구</span><audio id="abRest" controls preload="none" style="flex:1;height:32px"></audio></div>
-          <div class="hint" id="abHint">복구 음성은 처음 재생 시 만들어집니다(이미 복구된 샷은 바로 재생).</div>
-        </div>
-      </section>
-
-      <section class="card">
-        <div class="head"><span class="title">자동 보정 · 정렬 옵션</span></div>
-        <div class="toggles">
-          <label class="toggle"><input type="checkbox" id="optShake"><div><b>흔들림 앞뒤 컷</b><span>4초 이상 스케치, 최대 1.5초</span></div></label>
-          <label class="toggle"><input type="checkbox" id="optWb"><div><b>자동 화이트밸런스</b><span>색 치우침 4% 이상</span></div></label>
-          <label class="toggle"><input type="checkbox" id="optExposure"><div><b>HDR 역광 보정</b><span>어두운 구역만 +스톱, 배경·채도 유지</span></div></label>
-          <label class="toggle"><input type="checkbox" id="optNoise"><div><b>보이스 아이솔레이션 (연구용·검증 전)</b><span>DeepFilterNet3 · 명세서상 기본 비활성</span></div></label>
-        </div>
-        <div class="slider">
-          <label for="hdrStrength"><span>HDR 역광 보정 강도</span><span class="hint">100 = 얼굴을 배경 1스톱 아래까지 (최대 +2스톱)</span></label>
-          <input type="range" id="hdrStrength" min="0" max="100" step="5" value="100"><output id="hdrOut">100</output>
-        </div>
-        <div class="slider">
-          <label for="voiceAmount"><span>음성 복구 강도</span><span class="hint">100 = 최대 복구 · 낮추면 현장음을 조금 남김</span></label>
-          <input type="range" id="voiceAmount" min="25" max="100" step="25" value="100"><output id="voiceOut">100</output>
-        </div>
-        <div class="status" id="vcStatus"></div>
-        <div class="status" id="arStatus"></div>
-      </section>
-
-      <section class="card">
-        <div class="head"><span class="step">03</span><span class="title">파일명 · MPEG-2 출력</span></div>
-        <div class="row">
-          <label class="row small" style="gap:6px;cursor:pointer"><input type="checkbox" id="dateOn" style="accent-color:var(--accent)">오늘 날짜</label>
-          <input type="text" id="phrase" style="flex:1" placeholder="문구 (예: [정제본_영상취재])">
-          <button class="btn" id="savePhrase">저장</button>
-        </div>
-        <div class="chips" id="chips"></div>
-        <input type="text" id="content" style="width:100%;margin-top:8px" placeholder="내용 (예: 방통위 브리핑)">
-        <div class="row" style="margin-top:8px">
-          <span class="muted small" style="width:56px">저장 위치</span>
-          <input type="text" id="outDir" style="flex:1">
-          <button class="btn ghost" id="revealBtn" title="폴더 열기">📂</button>
-        </div>
-        <div class="fname" id="fname"></div>
-        <div class="spec">XDCAM HD422 · MPEG-2 50Mbps CBR · MXF · 1080i 29.97 TFF · PCM 16bit 2ch — EDIUS 프리셋 값 기준(송출 규격 미확정, 인제스트 미검증)</div>
-        <div class="row" style="margin-top:12px">
-          <button class="btn primary big" id="exportBtn" style="flex:1" disabled>타임라인 MPEG-2 출력</button>
-          <button class="btn" id="cancelBtn" style="display:none">중지</button>
-        </div>
-        <div class="progress" id="exProgress" style="margin-top:10px;display:none"><div></div></div>
-        <div class="status" id="exStatus">Shotcut에서 컷편집 후 <b>Ctrl+S</b>로 저장하고 출력하세요.</div>
-      </section>
-    </div>
+    <!-- 복구 모드: 클립 타임라인 -->
+    <section class="fc-panel" id="pTimeline">
+      <div class="fc-tabs"><span class="tab on" id="tlName">복구 클립</span>
+        <div class="tools small muted"><span class="bigtc" id="tlTc" style="font-size:13px">--:--:--:--</span> I / O 작업 구간 · ← / → 프레임 · Space 재생/정지</div>
+      </div>
+      <div class="fc-body flush">
+        <div class="tl"><div class="tl-heads" id="tlHeads"></div><div class="tl-canvas" id="tlBox"><canvas id="tlCanvas"></canvas></div></div>
+      </div>
+    </section>
   </main>
 </div>
-
-<script>
-const $ = (id) => document.getElementById(id);
-const api = async (path, body) => {
-  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const j = await r.json();
-  if (!r.ok) { const e = new Error(j.error || r.statusText); Object.assign(e, j, { status: r.status }); throw e; }
-  return j;
-};
-const FPS = 30000 / 1001;
-const fmt = (s) => { s = Math.round(s); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
-const status = (el, text, cls = '') => { el.textContent = text; el.className = 'status ' + cls; };
-
-let S = { card: null, settings: {}, override: {}, include: {}, selected: null, filter: 'all', polling: false };
-
-function kindOf(shot) {
-  if (S.override[shot.name]) return S.override[shot.name];
-  if (shot.analysis?.done) return shot.analysis.isSync ? 'sync' : 'sketch';
-  return null;
-}
-
-function renderRows() {
-  const tb = $('rows');
-  if (!S.card) return;
-  const rows = [];
-  for (const s of S.card.shots) {
-    const k = kindOf(s);
-    if (S.filter !== 'all' && (k || 'sketch') !== S.filter) continue;
-    const a = s.analysis;
-    const inc = S.include[s.name] !== false;
-    // 흔들림 컷은 스케치에만 적용
-    const trim = a?.done && k === "sketch" && (a.trimHead || a.trimTail) ? `<span class="trim mono">${a.trimHead}f / ${a.trimTail}f</span>` : '<span class="muted">—</span>';
-    const tags = a?.done ? [
-      a.wbNeeded ? '<span class="tag wb">WB</span>' : '',
-      a.exposureNeeded ? '<span class="tag ex">HDR</span>' : '',
-      k === 'sync' ? '<span class="tag nr">VI</span>' : '',
-    ].join('') || '<span class="muted">—</span>' : '<span class="muted">—</span>';
-    const pill = k ? `<span class="pill ${k}${S.override[s.name] ? ' user' : ''}" data-kind="${s.name}">${k === 'sync' ? '싱크' : '스케치'}</span>` : '<span class="pill none">—</span>';
-    rows.push(`<tr data-name="${s.name}" class="${S.selected === s.name ? 'sel' : ''} ${inc ? '' : 'off'}">
-      <td><input type="checkbox" data-inc="${s.name}" ${inc ? 'checked' : ''}></td>
-      <td><img class="thumb" loading="lazy" src="/api/icon/${s.name}" alt=""></td>
-      <td><b>${s.label}</b>${s.parts.length > 1 ? ' <span class="tag">연결</span>' : ''}${s.vfr ? ' <span class="tag" title="가변 프레임(스마트폰). 편집 중 싱크가 어긋나면 알려주세요">VFR</span>' : ''}${s.vertical ? ' <span class="tag">세로</span>' : ''}${!s.hasAudio ? ' <span class="tag">무음</span>' : ''}</td>
-      <td class="small muted">${s.device || ''}</td>
-      <td class="mono">${s.startTc}</td><td class="mono">${fmt(s.seconds)}</td>
-      <td>${pill}</td><td>${trim}</td><td>${tags}</td></tr>`);
-  }
-  tb.innerHTML = rows.join('') || '<tr><td colspan="9" class="muted" style="padding:20px;text-align:center">해당하는 샷이 없습니다.</td></tr>';
-}
-
-function selectShot(name) {
-  S.selected = name;
-  const s = S.card.shots.find((x) => x.name === name);
-  renderRows();
-  $('pvName').textContent = `${s.label} · ${s.startTc}`;
-  $('pvEmpty').style.display = 'none';
-  const v = $('video');
-  v.src = `/api/proxy/${name}`;
-  const a = s.analysis;
-  const dur = s.frames;
-  const showTrim = a?.done && kindOf(s) === 'sketch';
-  $('cutHead').style.cssText = `left:0;width:${showTrim ? (a.trimHead / dur) * 100 : 0}%`;
-  $('cutTail').style.cssText = `right:0;width:${showTrim ? (a.trimTail / dur) * 100 : 0}%`;
-  v.onloadedmetadata = () => { if (showTrim && a.trimHead) v.currentTime = a.trimHead / FPS; };
-  const k = kindOf(s);
-  const info = [
-    ['분류', k ? (k === 'sync' ? '싱크' : '스케치') + (S.override[name] ? ' (직접 지정)' : '') : '분석 전'],
-    ['길이', `${fmt(s.seconds)} (${s.frames}f)${s.parts.length > 1 ? ` · ${s.parts.length}조각 이어붙임` : ''}`],
-    ['카메라', `${s.device || ''} · ${s.codec || ''}${s.vfr ? ' · 가변 프레임' : ''}`],
-  ];
-  if (a?.done) {
-    const vc = a.voiceChannelLabel || '없음';
-    info.push(['음성 채널', a.voiceChannels?.length ? `${vc} · ${a.voicedSeconds.toFixed(1)}초 · ${Math.round(a.voicedRatio * 100)}% · ${a.ch1RmsDb.toFixed(1)} dB${a.voiceDuplicate ? ' (같은 마이크 복제 → 깨끗한 쪽)' : ''}` : '음성 없음 (현장음만)']);
-    info.push(['출력 배치', k === 'sync' && a.voiceChannels?.length ? `CH1 = 복구 음성(${vc}) · CH2 = 현장음` : 'CH1·CH2 = 현장음']);
-    info.push(['흔들림 컷', k === 'sync' ? '싱크는 자르지 않음' : a.trimHead || a.trimTail ? `앞 ${a.trimHead}f · 뒤 ${a.trimTail}f` : '없음']);
-    info.push(['화이트밸런스', a.wbNeeded ? `보정 · 중성색 ${a.wbNeutral}` : '보정 불필요']);
-    info.push(['HDR 역광', a.exposureNeeded && a.hdr ? `얼굴 구역 +${a.hdr.exposureStops.toFixed(1)}스톱 (얼굴 ${Math.round(a.subjectLuma)} · 배경 ${Math.round(a.backgroundLuma)})` : '해당 없음']);
-  }
-  $('pvInfo').innerHTML = info.map(([k2, v2]) => `<div>${k2}</div><div>${v2}</div>`).join('');
-  const showAb = k === 'sync' && S.voiceAvailable;
-  $('abBox').style.display = showAb ? '' : 'none';
-  if (showAb) {
-    $('abOrig').src = `/api/audio/${name}?kind=orig`;
-    $('abRest').src = `/api/audio/${name}?kind=restored&a=${$('voiceAmount').value}`;
-  } else { $('abOrig').removeAttribute('src'); $('abRest').removeAttribute('src'); }
-}
-
-$('video').addEventListener('timeupdate', () => {
-  const v = $('video');
-  if (v.duration) $('scrubPos').style.left = `${(v.currentTime / v.duration) * 100}%`;
-});
-
-$('rows').addEventListener('click', (e) => {
-  const inc = e.target.dataset.inc;
-  if (inc) { S.include[inc] = e.target.checked; renderRows(); return; }
-  const kn = e.target.dataset.kind;
-  if (kn) {
-    const s = S.card.shots.find((x) => x.name === kn);
-    S.override[kn] = kindOf(s) === 'sync' ? 'sketch' : 'sync';
-    renderRows();
-    if (S.selected === kn) selectShot(kn);
-    return;
-  }
-  const tr = e.target.closest('tr[data-name]');
-  if (tr) selectShot(tr.dataset.name);
-});
-$('rows').addEventListener('dblclick', (e) => {
-  const tr = e.target.closest('tr[data-name]');
-  if (tr && !e.target.dataset.kind && !e.target.dataset.inc) api('/api/preview', { name: tr.dataset.name });
-});
-$('allCheck').addEventListener('change', (e) => {
-  for (const s of S.card?.shots || []) S.include[s.name] = e.target.checked;
-  renderRows();
-});
-$('filter').addEventListener('click', (e) => {
-  const f = e.target.dataset.f; if (!f) return;
-  S.filter = f;
-  [...$('filter').children].forEach((b) => b.classList.toggle('on', b.dataset.f === f));
-  renderRows();
-});
-
-function showCard(card) {
-  S.card = card;
-  const spanned = card.shots.filter((x) => x.parts.length > 1).length;
-  const src = card.sources.map((x) => `<div>• ${x.label} <span class="mono">${x.dir}</span></div>`).join('');
-  const uns = card.unsupported.length
-    ? `<details style="margin-top:4px"><summary style="color:var(--warn);cursor:pointer">편집할 수 없는 파일 ${card.unsupported.length}개</summary>${card.unsupported.slice(0, 20).map((u) => `<div class="small">${u.file.split(/[\\/]/).pop()} — ${u.reason}</div>`).join('')}</details>`
-    : '';
-  $('cardInfo').innerHTML = `샷 <b>${card.shots.length}</b>개 (연결·분할 ${spanned}개 합침) · 총 ${fmt(card.totalSeconds)}${src}${uns}`;
-  $('analyzeBtn').disabled = false;
-  $('arrangeBtn').disabled = false;
-  renderRows();
-  const analyzed = card.shots.filter((s) => s.analysis?.done).length;
-  if (analyzed) status($('anStatus'), `이전 분석 결과 ${analyzed}개를 불러왔습니다.`);
-}
-
-async function loadSource(append) {
-  try {
-    $('loadBtn').disabled = $('addBtn').disabled = true;
-    if (!append) { S.override = {}; S.include = {}; }
-    showCard(await api('/api/sources', { dir: $('cardDir').value.trim(), append }));
-    const todo = S.card.shots.filter((x) => !x.analysis?.done).length;
-    if (todo) status($('anStatus'), `분석하지 않은 샷 ${todo}개 · 자동 분석을 누르세요.`);
-  } catch (e) { $('cardInfo').innerHTML += `<div style="color:var(--warn)">${e.message}</div>`; }
-  finally { $('loadBtn').disabled = $('addBtn').disabled = false; }
-}
-$('loadBtn').onclick = () => loadSource(false);
-$('addBtn').onclick = () => loadSource(true);
-
-$('analyzeBtn').onclick = async () => {
-  try {
-    await api('/api/analyze', {});
-    $('analyzeBtn').disabled = true;
-    $('anProgress').style.display = '';
-    status($('anStatus'), '분석 중… 프록시와 채널1 음성만 읽어 원본보다 훨씬 빠릅니다.');
-    poll();
-  } catch (e) { status($('anStatus'), e.message, 'err'); }
-};
-
-async function poll() {
-  if (S.polling) return;
-  S.polling = true;
-  try {
-    while (true) {
-      const p = await api('/api/progress');
-      if (p.job) {
-        $('anProgress').firstElementChild.style.width = `${(p.job.done / Math.max(1, p.job.total)) * 100}%`;
-        if (p.analysis && S.card) {
-          for (const s of S.card.shots) if (p.analysis[s.name]) s.analysis = p.analysis[s.name];
-          renderRows();
-        }
-      }
-      const ex = p.exportJob;
-      if (ex) updateExport(ex);
-      if (p.voice) updateVoice(p.voice);
-      const anBusy = p.job && !p.job.finished;
-      const exBusy = ex && !ex.finished;
-      const vcBusy = p.voice && (p.voice.running || p.voice.queued);
-      if (p.job?.finished && $('analyzeBtn').disabled) await finishAnalysis();
-      if (!anBusy && !exBusy && !vcBusy && !S.arranging) break;
-      await new Promise((r) => setTimeout(r, 700));
-    }
-  } finally { S.polling = false; }
-}
-
-async function finishAnalysis() {
-  const st = await api('/api/state');
-  showCard(st.card);
-  $('analyzeBtn').disabled = false;
-  $('anProgress').style.display = 'none';
-  const shots = st.card.shots;
-  const sync = shots.filter((s) => kindOf(s) === 'sync').length;
-  const trimmed = shots.filter((s) => kindOf(s) === 'sketch' && (s.analysis?.trimHead || s.analysis?.trimTail)).length;
-  const wb = shots.filter((s) => s.analysis?.wbNeeded).length;
-  const ex = shots.filter((s) => s.analysis?.exposureNeeded).length;
-  poll();
-  status($('anStatus'), `분석 완료 · 싱크 ${sync} · 스케치 ${shots.length - sync} · 흔들림 컷 ${trimmed} · WB ${wb} · 역광 인물 ${ex}. 분류가 틀리면 분류 칸을 클릭해 바꾸세요.`, 'ok');
-  if (S.selected) selectShot(S.selected);
-}
-
-$('arrangeBtn').onclick = async () => {
-  const shots = S.card.shots;
-  if (!shots.some((s) => s.analysis?.done) && !confirm('아직 분석하지 않았습니다. 모두 스케치로 배치할까요?')) return;
-  const items = shots.map((s) => ({ name: s.name, kind: kindOf(s) || 'sketch', include: S.include[s.name] !== false }));
-  const opts = { shake: $('optShake').checked, wb: $('optWb').checked, exposure: $('optExposure').checked, noise: $('optNoise').checked, hdrStrength: Number($('hdrStrength').value), voiceAmount: Number($('voiceAmount').value) };
-  try {
-    $('arrangeBtn').disabled = true;
-    S.arranging = true;
-    status($('arStatus'), '정렬 준비 중… 싱크 음성 복구가 끝나는 대로 Shotcut을 엽니다.');
-    poll();
-    const r = await api('/api/arrange', { items, opts });
-    status($('arStatus'), `Shotcut에서 타임라인을 엽니다 · V1 싱크 ${r.syncCount}개 → V2 스케치 ${r.sketchCount}개 · 총 ${fmt(r.total / FPS)}. 컷편집 후 Ctrl+S로 저장하세요.`, 'ok');
-    $('exportBtn').disabled = false;
-  } catch (e) { status($('arStatus'), e.message, 'err'); }
-  finally { $('arrangeBtn').disabled = false; S.arranging = false; }
-};
-
-// ---------------- 파일명
-const today = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
-function fileBase() {
-  const parts = [];
-  if ($('dateOn').checked) parts.push(today());
-  if ($('phrase').value.trim()) parts.push($('phrase').value.trim());
-  if ($('content').value.trim()) parts.push($('content').value.trim());
-  return parts.join(' ').replace(/[\\/:*?"<>|]/g, '') || '출력';
-}
-function renderName() {
-  const base = fileBase();
-  const d = $('dateOn').checked ? today() : null;
-  const html = (d && base.startsWith(d) ? `<em>${d}</em>${base.slice(d.length)}` : base) + '.mxf';
-  $('fname').innerHTML = html;
-}
-function renderChips() {
-  $('chips').innerHTML = (S.settings.phrases || []).map((p, i) =>
-    `<span class="chip ${p === $('phrase').value.trim() ? 'on' : ''}" data-i="${i}">${p}<span class="x" data-del="${i}">×</span></span>`).join('');
-}
-let saveTimer;
-function persist() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => api('/api/settings', { phrase: $('phrase').value, dateOn: $('dateOn').checked, outDir: $('outDir').value, phrases: S.settings.phrases }), 400);
-}
-for (const id of ['dateOn', 'phrase', 'content', 'outDir']) $(id).addEventListener('input', () => { renderName(); renderChips(); persist(); });
-$('savePhrase').onclick = () => {
-  const p = $('phrase').value.trim(); if (!p) return;
-  S.settings.phrases = [p, ...(S.settings.phrases || []).filter((x) => x !== p)];
-  renderChips(); persist();
-};
-$('chips').addEventListener('click', (e) => {
-  if (e.target.dataset.del !== undefined) {
-    S.settings.phrases.splice(Number(e.target.dataset.del), 1);
-  } else if (e.target.closest('.chip')) {
-    $('phrase').value = S.settings.phrases[Number(e.target.closest('.chip').dataset.i)];
-  }
-  renderName(); renderChips(); persist();
-});
-$('revealBtn').onclick = () => api('/api/reveal', { path: $('outDir').value });
-for (const [id, out] of [['hdrStrength', 'hdrOut'], ['voiceAmount', 'voiceOut']]) {
-  $(id).addEventListener('input', () => {
-    $(out).textContent = $(id).value;
-    api('/api/settings', { [id]: Number($(id).value) });
-  });
-}
-
-// ---------------- 출력
-async function doExport(overwrite) {
-  try {
-    const r = await api('/api/export', { filename: fileBase(), outDir: $('outDir').value, overwrite });
-    $('exportBtn').disabled = true;
-    $('cancelBtn').style.display = '';
-    $('exProgress').style.display = '';
-    status($('exStatus'), r.savedInShotcut ? '출력 중…' : '출력 중… (Shotcut에서 저장하지 않은 자동 정렬 상태 그대로 출력합니다)');
-    poll();
-  } catch (e) {
-    if (e.code === 'EXISTS') { if (confirm(`같은 이름의 파일이 있습니다. 덮어쓸까요?\n${e.target}`)) doExport(true); }
-    else status($('exStatus'), e.message, 'err');
-  }
-}
-$('exportBtn').onclick = () => doExport(false);
-$('cancelBtn').onclick = () => api('/api/export/cancel', {});
-function updateVoice(v) {
-  if (!v.available) { status($('vcStatus'), 'DeepFilterNet이 없어 RNNoise로 대체합니다 (app\\bin\\deep-filter.exe 필요).', 'err'); return; }
-  if (!v.total) { $('vcStatus').textContent = ''; return; }
-  const busy = v.running || v.queued;
-  status($('vcStatus'), busy
-    ? `음성 복구 중 (DeepFilterNet3) · ${v.done}/${v.total} 채널 완료${v.failed ? ` · 실패 ${v.failed}` : ''}`
-    : `음성 복구 준비 완료 · ${v.done - v.failed}/${v.total} 채널${v.failed ? ` · 실패 ${v.failed}` : ''}`, busy ? '' : 'ok');
-}
-function updateExport(ex) {
-  $('exProgress').firstElementChild.style.width = `${ex.percent}%`;
-  if (!ex.finished) { status($('exStatus'), `출력 중… ${ex.percent}%`); return; }
-  $('exportBtn').disabled = false;
-  $('cancelBtn').style.display = 'none';
-  $('exProgress').style.display = 'none';
-  if (ex.ok) {
-    $('exStatus').className = 'status ok';
-    $('exStatus').innerHTML = `완료 (${Math.round(ex.seconds)}초) · <span class="mono">${ex.target}</span> <a href="#" id="openOut" style="color:var(--accent2)">폴더 열기</a>`;
-    $('openOut').onclick = (e) => { e.preventDefault(); api('/api/reveal', { path: ex.target }); };
-  } else status($('exStatus'), '출력 실패 또는 중지됨. 로그는 서버 창을 확인하세요.', 'err');
-}
-
-// ---------------- 시작
-(async () => {
-  const st = await api('/api/state');
-  S.settings = st.settings;
-  S.voiceAvailable = st.voice?.available;
-  if (st.voice) updateVoice(st.voice);
-  if (st.voice && (st.voice.running || st.voice.queued)) poll();
-  $('engine').innerHTML = `<span class="dot ${st.engine.ok ? '' : 'bad'}"></span>${st.engine.ok ? 'Shotcut 엔진 연결됨' : 'Shotcut 엔진 없음'} · <span class="mono">${st.engine.shotcutDir}</span>`;
-  $('cardDir').value = st.settings.contentsDir || 'E:\\CONTENTS';
-  $('phrase').value = st.settings.phrase || '';
-  $('dateOn').checked = st.settings.dateOn !== false;
-  $('outDir').value = st.settings.outDir || '';
-  for (const [id, out, def] of [['hdrStrength', 'hdrOut', 100], ['voiceAmount', 'voiceOut', 100]]) {
-    $(id).value = st.settings[id] ?? def;
-    $(out).textContent = $(id).value;
-  }
-  renderName(); renderChips();
-  if (st.card) showCard(st.card);
-  if (st.project) $('exportBtn').disabled = false;
-  if ((st.job && !st.job.finished) || (st.exportJob && !st.exportJob.finished)) poll();
-})();
-</script>
+<script src="/static/restore.js"></script>
+<script src="/static/seq.js"></script>
+<script src="/static/bin.js"></script>
 </body>
 </html>

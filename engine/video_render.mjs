@@ -1,0 +1,560 @@
+// 영상 프레임 처리 렌더 (M2 인물 노출, M3 노이즈·화이트밸런스) — 원본 픽셀 형식 그대로 디코드 → 프레임별 처리 → FFV1 무손실 인코드
+// 프레임은 디코더가 낸 순서·개수 그대로 내보낸다(fps_mode passthrough: 복제·삭제 없음, T-07).
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Worker } from 'node:worker_threads';
+import { DENOISE_ALGORITHM, denoiseFrame, isDenoiseActive, newDenoiseStats } from './denoise.mjs';
+import { EXPOSURE_ALGORITHM, exposureWarnings, isExposureActive, lumaHistogram, maskShapeAt, newExposureStats, pixelFormat, planesOf, processFrame, rasterizeMask, resolveTransfer } from './exposure.mjs';
+import { applyKey, suggestKey } from './colorkey.mjs';
+import { encodePng } from './png.mjs';
+import { computeScopes } from './scopes.mjs';
+import { videoTimestamps } from './media_io.mjs';
+import { STAB_ALGORITHM, STAB_ANALYSIS_VERSION, isStabActive, planStabilization, validateStabParams, warpFrame } from './stabilize.mjs';
+import { EngineError, requireTool, run } from './tools.mjs';
+import { applyWbStep, isWbActive, neutralFromRgb, newWbStats, resolveColor, sampleLinearRgb, WB_ALGORITHM, wbSteps, wbWarnings } from './whitebalance.mjs';
+
+
+// 색·필드 정보는 setparams로 프레임에 기록해야 FFV1/MKV에 남는다(-color_trc 등 출력 옵션은 FFV1에서 빠짐 — 실측 D-009)
+// fieldMode: 원본 첫 프레임 플래그에서 정한 tff/bff/prog (스트림 field_order 표기는 컨테이너마다 달라 쓰지 않는다)
+function setparamsFilter(v, fieldMode) {
+  const p = [`field_mode=${fieldMode}`];
+  if (v.color_primaries) p.push(`color_primaries=${v.color_primaries}`);
+  if (v.color_transfer) p.push(`color_trc=${v.color_transfer}`);
+  if (v.color_space) p.push(`colorspace=${v.color_space}`);
+  if (v.color_range) p.push(`range=${v.color_range}`);
+  return p.length ? ['-vf', `setparams=${p.join(':')}`] : [];
+}
+
+// 첫 프레임의 인터레이스 플래그 (스트림 field_order 표기는 컨테이너마다 달라 프레임 값으로 비교)
+// 프레임 미리보기마다 불리므로 파일(경로·크기·수정시각)별로 한 번만 검사한다(ffprobe 약 0.2초)
+const interlaceCache = new Map();
+export async function frameInterlace(file) {
+  const st = fs.statSync(file);
+  const key = `${path.resolve(file)}|${st.size}|${st.mtimeMs}`;
+  if (!interlaceCache.has(key)) interlaceCache.set(key, probeInterlace(file).catch((e) => { interlaceCache.delete(key); throw e; }));
+  return { ...(await interlaceCache.get(key)) };
+}
+async function probeInterlace(file) {
+  const r = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', '%+#1', '-show_entries', 'frame=interlaced_frame,top_field_first', '-of', 'json', file]);
+  const fr = JSON.parse(r.stdout || '{}').frames?.[0] || {};
+  return { interlaced: fr.interlaced_frame === 1, top_field_first: fr.top_field_first === 1 };
+}
+
+function colorArgs(v) {
+  const a = [];
+  if (v.color_primaries) a.push('-color_primaries', v.color_primaries);
+  if (v.color_transfer) a.push('-color_trc', v.color_transfer);
+  if (v.color_space) a.push('-colorspace', v.color_space);
+  if (v.color_range) a.push('-color_range', v.color_range);
+  return a;
+}
+
+// 프레임 n의 원본 픽셀(원래 형식) 1장. -ss를 반 프레임 앞에 두어 타임스탬프 반올림으로 다음 프레임이 잡히지 않게 한다.
+export async function decodeFrame(file, v, n, { signal } = {}) {
+  if (v.vfr) {
+    const { frames, f } = await decodeFrames(file, v, n, 1, { signal });
+    if (!frames[0]) throw new EngineError('DECODE_FAILED', `프레임 ${n}을 읽지 못했습니다.`, 5);
+    return { buf: frames[0], f };
+  }
+  const f = pixelFormat(v.pix_fmt, v.width, v.height, v.color_range);
+  const t = n > 0 ? ((n - 0.5) * v.fps_den) / v.fps_num : 0;
+  const seek = n > 0 ? ['-ss', t.toFixed(6)] : [];
+  const r = await run(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', ...seek, '-i', file, '-map', `0:${v.index}`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', v.pix_fmt, 'pipe:1'], { binary: true, signal });
+  if (r.code !== 0 || r.stdout.length !== f.frameSize) throw new EngineError('DECODE_FAILED', `프레임 ${n}을 읽지 못했습니다. ${r.stderr.slice(-200)}`, 5);
+  return { buf: r.stdout, f };
+}
+
+// 화면 표시용 PNG (표시 전용 변환 — 렌더 결과에는 쓰지 않음)
+export async function rawToPng(buf, f, v, out) {
+  const raw = `${out}.${process.pid}.raw`;
+  fs.writeFileSync(raw, buf);
+  try {
+    const r = await run(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', '-y', '-f', 'rawvideo', '-pix_fmt', f.pixFmt, '-s', `${f.width}x${f.height}`, ...colorArgs(v), '-i', raw, '-frames:v', '1', '-compression_level', '1', out]); // PNG는 어느 압축 단계든 무손실 — 4K에서 기본값보다 약 4배 빠르다(같은 픽셀 확인)
+    if (r.code !== 0) throw new EngineError('PREVIEW_FAILED', `미리보기 이미지 생성 실패: ${r.stderr.slice(-200)}`, 5);
+  } finally {
+    fs.rmSync(raw, { force: true });
+  }
+}
+
+// 프레임 start부터 count장(원래 형식). 영상 끝을 넘으면 있는 만큼만 돌려준다.
+export async function decodeFrames(file, v, start, count, { signal } = {}) {
+  const f = pixelFormat(v.pix_fmt, v.width, v.height, v.color_range);
+  if (v.vfr) {
+    const fast = await decodeFramesVfrSeek(file, v, f, start, count, { signal });
+    if (fast) return fast;
+  }
+  const seek = !v.vfr && start > 0 ? ['-ss', (((start - 0.5) * v.fps_den) / v.fps_num).toFixed(6)] : [];
+  const select = v.vfr ? ['-vf', `select=gte(n\\,${start})`] : [];
+  const r = await run(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', ...seek, '-i', file, '-map', `0:${v.index}`, ...select, '-frames:v', String(count), '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', v.pix_fmt, 'pipe:1'], { binary: true, signal });
+  if (r.code !== 0) throw new EngineError('DECODE_FAILED', `프레임 ${start}부터 읽지 못했습니다. ${r.stderr.slice(-200)}`, 5);
+  const frames = [];
+  for (let o = 0; o + f.frameSize <= r.stdout.length; o += f.frameSize) frames.push(Buffer.from(r.stdout.subarray(o, o + f.frameSize)));
+  return { frames, f };
+}
+
+// VFR: 프레임 번호로 고르면(select=n) 파일 처음부터 그 프레임까지 모두 디코드한다(4K 긴 클립 끝 프레임은 수십 초).
+// 대신 원래 시각을 유지한 채(-copyts) 조금 앞 키프레임으로 건너뛰고, 그 프레임의 실제 PTS로 고른다.
+// 받은 프레임의 PTS를 showinfo로 확인해 기대한 프레임들과 다르면 null → 기존 방식으로 디코드한다.
+export async function decodeFramesVfrSeek(file, v, f, start, count, { signal } = {}) {
+  const pts = await videoTimestamps(file, { signal });
+  if (start < 0 || start >= pts.length) return null;
+  const want = pts.slice(start, start + count);
+  const half = start > 0 ? (pts[start] - pts[start - 1]) / 2 : 0.0005;
+  const ss = Math.max(0, pts[start] - 0.25);
+  const r = await run(requireTool('ffmpeg'), ['-v', 'info', '-nostdin', '-copyts', '-noaccurate_seek', '-ss', ss.toFixed(6), '-i', file, '-map', `0:${v.index}`, '-vf', `select='gte(t,${(pts[start] - half).toFixed(6)})',showinfo`, '-frames:v', String(count), '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', v.pix_fmt, 'pipe:1'], { binary: true, signal });
+  if (r.code !== 0) return null;
+  const got = [...String(r.stderr).matchAll(/pts_time:\s*(-?[\d.]+)/g)].map((m) => Number(m[1])).slice(0, want.length);
+  const frames = [];
+  for (let o = 0; o + f.frameSize <= r.stdout.length; o += f.frameSize) frames.push(Buffer.from(r.stdout.subarray(o, o + f.frameSize)));
+  if (frames.length !== want.length || got.length !== want.length || got.some((t, i) => Math.abs(t - want[i]) > Math.min(half, 0.0005) + 1e-6)) return null;
+  return { frames, f };
+}
+
+// ---------------------------------------------------------------- 영상 효과 체인: 노이즈 → 화이트밸런스(전역 → 영역) → 인물 노출
+// 노이즈를 먼저 줄인다: 노출을 올린 뒤에 줄이면 증폭된 잡음을 다루게 된다(docs/DECISIONS D-010).
+export function isVideoChainActive(clip) {
+  const fx = (id) => clip.filters.find((x) => x.id === id);
+  return isDenoiseActive(fx('video_denoise')) || isWbActive(fx('white_balance')) || isExposureActive(fx('masked_exposure')) || isStabActive(fx('stabilize'));
+}
+
+// strict: 렌더(문제가 있으면 실패) / 미리보기(문제가 있는 단계는 건너뛰고 경고)
+export async function videoChainSetup(project, clip, info, { strict }) {
+  const v = info.video[0];
+  if (!v) throw new EngineError('NO_VIDEO', '원본에 영상 스트림이 없습니다.', 3);
+  const f = pixelFormat(v.pix_fmt, v.width, v.height, v.color_range);
+  const src = project.sources.find((s) => s.id === clip.source_id);
+  const fx = (id) => clip.filters.find((x) => x.id === id);
+  const warnings = [];
+  const fail = (e) => {
+    if (strict) throw e;
+    warnings.push({ code: e.code, message: e.message });
+  };
+  const findMask = (id, what) => {
+    const m = project.masks.find((x) => x.id === id);
+    if (!m) fail(new EngineError('BAD_MASK', `${what}에 연결된 마스크가 없습니다. 마스크를 그리고 키프레임을 추가하세요.`, 2));
+    return m;
+  };
+  const steps = { denoise: null, wb: null, exposure: null, stabilize: null };
+  const dn = fx('video_denoise');
+  if (isDenoiseActive(dn)) steps.denoise = { params: dn.params, radius: dn.params.temporal_radius || 0 };
+  const wb = fx('white_balance');
+  const ws = wbSteps(wb);
+  if (ws.length) {
+    try {
+      const color = resolveColor(v, wb.params);
+      const items = [];
+      for (const s of ws) {
+        if (s.kind === 'global') items.push(s);
+        else {
+          const m = findMask(s.mask_id, `화이트밸런스 영역(${s.mask_id})`);
+          if (m) items.push({ ...s, mask: m });
+        }
+      }
+      if (items.length) steps.wb = { color, items };
+    } catch (e) {
+      fail(e);
+    }
+  }
+  const ex = fx('masked_exposure');
+  if (isExposureActive(ex)) {
+    const m = findMask(ex.mask_id, '인물 노출');
+    if (m) {
+      try {
+        steps.exposure = { params: ex.params, mask: m, transfer: resolveTransfer(v, ex.params) };
+      } catch (e) {
+        fail(e);
+      }
+    }
+  }
+  const il = await frameInterlace(src.path);
+  const stab = fx('stabilize');
+  if (isStabActive(stab)) {
+    try {
+      validateStabParams(stab.params);
+      if (v.rotation) throw new EngineError('STAB_UNSUPPORTED', '회전 메타데이터가 있는 영상은 흔들림 보정을 지원하지 않습니다.', 3);
+      const a = stab.params.analysis;
+      const expected = il.interlaced ? 'field' : 'frame';
+      if (!a || a.version !== STAB_ANALYSIS_VERSION || a.source_sha256 !== src.sha256 || a.width !== v.width || a.height !== v.height ||
+          a.units !== expected || a.interlaced !== il.interlaced || a.fps_num !== v.fps_num || a.fps_den !== v.fps_den ||
+          !a.motion.length || a.motion.some((m) => !Array.isArray(m) || m.length !== 5 || m.some((x) => !Number.isFinite(x))))
+        throw new EngineError('STAB_ANALYSIS_STALE', '원본과 일치하는 흔들림 분석이 없습니다. 다시 분석하세요.', 2);
+      if (il.interlaced && f.sy !== 1) throw new EngineError('STAB_PIXEL_FORMAT', '인터레이스 영상의 4:2:0 크로마는 흔들림 보정을 지원하지 않습니다.', 3);
+      steps.stabilize = { plan: planStabilization(a, stab.params), params: { mode: stab.params.mode, smoothing: stab.params.smoothing, max_crop: stab.params.max_crop } };
+    } catch (e) { fail(e); }
+  }
+  if ((steps.wb?.color.assumed || steps.exposure?.transfer.assumed)) warnings.push({ code: 'COLOR_ASSUMED', message: '색 정보가 기록되지 않아 사용자가 고른 BT.709 기준으로 계산합니다.' });
+  if (f.rangeAssumed && (steps.wb || steps.exposure)) warnings.push({ code: 'RANGE_ASSUMED', message: '색 범위 정보가 없어 방송 범위(16~235)로 계산합니다.' });
+  return { v, f, steps, warnings, il, radius: steps.denoise?.radius || 0 };
+}
+
+export const newChainStats = (chain) => ({
+  denoise: chain.steps.denoise ? newDenoiseStats() : null,
+  wb: chain.steps.wb ? chain.steps.wb.items.map(() => newWbStats()) : null,
+  exposure: chain.steps.exposure ? newExposureStats() : null,
+});
+
+// 마스크 래스터 캐시: 키프레임 1개이거나 구간이 정지해 모양이 같으면 다시 계산하지 않는다(프레임당 수십 ms 절약)
+function cachedMask(chain, mask, n, feather, expand) {
+  const shape = maskShapeAt(mask, n);
+  const key = JSON.stringify([mask.type, mask.type === 'ellipse' ? [shape.cx, shape.cy, shape.rx, shape.ry, shape.angle] : shape.points, feather, expand]);
+  chain.maskCache ??= new Map();
+  const hit = chain.maskCache.get(mask.id);
+  if (hit?.key === key) return hit.m;
+  const m = rasterizeMask(mask.type, shape, chain.f.width, chain.f.height, { feather, expand });
+  chain.maskCache.set(mask.id, { key, m });
+  return m;
+}
+
+// frames: 이웃 포함 원본 프레임들, center: 처리할 프레임 위치, n: 원본 프레임 번호
+export function processChainFrame(chain, frames, center, n, stats) {
+  const { f, steps } = chain;
+  let buf = frames[center];
+  if (steps.denoise) buf = denoiseFrame(frames, center, f, steps.denoise.params, { interlaced: chain.il.interlaced }, stats.denoise);
+  if (steps.wb) {
+    steps.wb.items.forEach((s, i) => {
+      // 색상 범위 키는 이 단계의 입력 프레임에서 잡는다(기하 마스크 × 키)
+      const m = s.kind === 'region' ? applyKey(cachedMask(chain, s.mask, n, s.feather, s.expand), buf, f, s.key) : null;
+      const out = Buffer.from(buf);
+      applyWbStep(planesOf(buf, f), planesOf(out, f), f, steps.wb.color, s, m, stats.wb[i]);
+      buf = out;
+    });
+  }
+  if (steps.exposure) {
+    const p = steps.exposure.params, mk = steps.exposure.mask;
+    const m = applyKey(cachedMask(chain, mk, n, p.feather || 0, p.expand || 0), buf, f, p.key);
+    buf = processFrame(buf, f, m, p, stats.exposure);
+  }
+  if (steps.stabilize) buf = warpFrame(buf, f, steps.stabilize.plan, n, { interlaced: chain.il.interlaced, tff: chain.il.top_field_first });
+  return buf;
+}
+
+export function chainWarnings(chain, stats) {
+  const w = [];
+  if (stats.wb) chain.steps.wb.items.forEach((s, i) => w.push(...wbWarnings(stats.wb[i], s.kind === 'global' ? '전역 화이트밸런스' : `화이트밸런스 영역 ${s.mask_id}`)));
+  if (stats.exposure) w.push(...exposureWarnings(stats.exposure));
+  if (stats.denoise?.neighbors_cut) w.push({ code: 'DENOISE_SCENE_CUT', message: `장면 전환으로 판단한 이웃 프레임 ${stats.denoise.neighbors_cut}건은 섞지 않았습니다.` });
+  return w;
+}
+
+export function chainPipeline(chain) {
+  const s = chain.steps, out = [];
+  if (s.denoise) {
+    const p = s.denoise.params;
+    out.push(`${DENOISE_ALGORITHM} luma=${p.strength} chroma=${p.chroma} spatial=${p.spatial || 0} temporal_radius=${p.temporal_radius} mix=${p.mix ?? 100}%${chain.il.interlaced ? ' (필드 단위 공간 이웃)' : ''}`);
+  }
+  if (s.wb) for (const it of s.wb.items) out.push(`${WB_ALGORITHM} ${it.kind === 'global' ? 'global' : `region=${it.mask_id}(${it.mask.type}, 키프레임 ${it.mask.keyframes.length}) feather=${it.feather}px expand=${it.expand}px mix=${it.mix}%`} temperature=${it.temperature} tint=${it.tint} matrix=${s.wb.color.matrix}${s.wb.color.assumed ? '(사용자 지정)' : ''}`);
+  if (s.exposure) {
+    const p = s.exposure.params, m = s.exposure.mask, t = s.exposure.transfer;
+    out.push(`${EXPOSURE_ALGORITHM} ev=${p.ev} shadows=${p.shadows} midtones=${p.midtones} contrast=${p.contrast} saturation=${p.saturation} feather=${p.feather}px expand=${p.expand || 0}px mix=${p.mix ?? 100}% mask=${m.id}(${m.type}, 키프레임 ${m.keyframes.length}) transfer=${t.transfer}${t.assumed ? '(사용자 지정)' : ''}`);
+  }
+  if (s.stabilize) out.push(`${STAB_ALGORITHM} mode=${s.stabilize.params.mode} smoothing=${s.stabilize.params.smoothing}s crop=${s.stabilize.plan.crop_pct}% units=${s.stabilize.plan.units}`);
+  return out;
+}
+
+// 미리보기: 프레임 1장의 원본/처리 PNG + 히스토그램 + 경고. 처리할 수 없는 단계는 건너뛰고 이유를 경고로 돌려준다.
+// matte: 'face1' | 'wb1' | 'wb2' — 그 마스크의 최종 선택 영역(기하 마스크 × 색상 키)을 흑백으로 보여 준다(원본 프레임 기준)
+export async function previewVideoFrame(project, n, { outDir, info, signal, matte = null }) {
+  const clip = project.clips[0];
+  const src = project.sources.find((s) => s.id === clip.source_id);
+  const total = clip.out_frame_exclusive ?? 0;
+  if (!Number.isInteger(n) || n < 0 || (total && n >= total)) throw new EngineError('BAD_PARAM', `프레임 번호는 0~${total - 1} 사이여야 합니다.`, 2);
+  const chain = await videoChainSetup(project, clip, info, { strict: false });
+  const { f, v } = chain;
+  const r = chain.radius;
+  const start = Math.max(0, n - r);
+  const { frames } = await decodeFrames(src.path, v, start, n - start + r + 1, { signal });
+  const center = n - start;
+  if (!frames[center]) throw new EngineError('DECODE_FAILED', `프레임 ${n}을 읽지 못했습니다.`, 5);
+  const stats = newChainStats(chain);
+  const active = !!(chain.steps.denoise || chain.steps.wb || chain.steps.exposure || chain.steps.stabilize);
+  const orig = frames[center];
+  const out = active ? processChainFrame(chain, frames, center, n, stats) : orig;
+  const warnings = [...chain.warnings, ...(active ? chainWarnings(chain, stats) : [])];
+  fs.mkdirSync(outDir, { recursive: true });
+  const files = { orig: path.join(outDir, 'orig.png'), processed: path.join(outDir, 'processed.png') };
+  await Promise.all([rawToPng(orig, f, v, files.orig), active && rawToPng(out, f, v, files.processed)]);
+  if (!active) fs.copyFileSync(files.orig, files.processed);
+  // Lumetri 스코프(원본·처리, 원본 Y'CbCr에서 직접)
+  const scopes = {};
+  let origScopes = null;
+  for (const [k, b] of [['orig', orig], ['processed', out]]) {
+    // 효과가 없으면 처리 = 원본이므로 한 번만 계산(4K에서 메인 스레드 약 0.1초)
+    const sc = k === 'processed' && !active ? origScopes : computeScopes(b, f);
+    origScopes ??= sc;
+    scopes[k] = sc.summary;
+    for (const kind of ['waveform', 'parade', 'vectorscope', 'histogram']) {
+      files[`${k}_${kind}`] = path.join(outDir, `${k}_${kind}.png`);
+      fs.writeFileSync(files[`${k}_${kind}`], sc[kind]);
+    }
+  }
+  if (matte) {
+    files.matte = path.join(outDir, 'matte.png');
+    fs.writeFileSync(files.matte, matteImage(project, clip, n, f, orig, matte));
+  }
+  // 히스토그램: 인물 노출 마스크가 있으면 그 안, 없으면 화면 전체
+  const ex = clip.filters.find((x) => x.id === 'masked_exposure');
+  const em = project.masks.find((x) => x.id === ex.mask_id);
+  const hm = em ? rasterizeMask(em.type, maskShapeAt(em, n), f.width, f.height, { feather: ex.params.feather || 0, expand: ex.params.expand || 0 }) : null;
+  return {
+    frame: n,
+    total_frames: total,
+    width: f.width,
+    height: f.height,
+    sample_aspect_ratio: v.sample_aspect_ratio,
+    interlaced: chain.il.interlaced,
+    applied: active,
+    steps: chainPipeline(chain),
+    mask_bbox: hm && { x: hm.x0, y: hm.y0, w: hm.w, h: hm.h },
+    histogram: { orig: lumaHistogram(orig, f, hm), processed: lumaHistogram(out, f, hm), scope: hm ? 'mask' : 'frame' },
+    stats: active ? stats : null,
+    // 이전 화면 호환: 인물 노출 통계
+    exposure_stats: stats.exposure,
+    scopes,
+    matte,
+    warnings,
+    files,
+  };
+}
+
+// 마스크 하나의 최종 선택 영역(alpha)을 흑백 PNG로 (최대 폭 960)
+function matteImage(project, clip, n, f, buf, id) {
+  const mask = project.masks.find((m) => m.id === id);
+  if (!mask) throw new EngineError('BAD_MASK', `마스크 ${id}가 없습니다.`, 2);
+  let opt, key;
+  if (id === 'face1') {
+    const p = clip.filters.find((x) => x.id === 'masked_exposure').params;
+    opt = { feather: p.feather || 0, expand: p.expand || 0 };
+    key = p.key;
+  } else {
+    const r = (clip.filters.find((x) => x.id === 'white_balance').params.regions || []).find((x) => x.mask_id === id) || {};
+    opt = { feather: r.feather || 0, expand: r.expand || 0 };
+    key = r.key;
+  }
+  const m = applyKey(rasterizeMask(mask.type, maskShapeAt(mask, n), f.width, f.height, opt), buf, f, key);
+  const s = Math.max(1, Math.ceil(f.width / 960));
+  const w = Math.ceil(f.width / s), h = Math.ceil(f.height / s);
+  const img = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const X = x * s - m.x0, Y = y * s - m.y0;
+    const a = X >= 0 && Y >= 0 && X < m.w && Y < m.h ? m.a[Y * m.w + X] : 0;
+    const o = (y * w + x) * 4;
+    img[o] = img[o + 1] = img[o + 2] = Math.round(a * 255);
+    img[o + 3] = 255;
+  }
+  return encodePng(w, h, img);
+}
+
+// 색상 범위 키 제안: 원본 프레임에서 고른 지점(x,y 0~1)의 색으로 키 값을 만든다(적용은 화면에서)
+export async function suggestColorKey(project, n, x, y, { info, signal }) {
+  const clip = project.clips[0];
+  const src = project.sources.find((s) => s.id === clip.source_id);
+  const v = info.video[0];
+  if (!v) throw new EngineError('NO_VIDEO', '원본에 영상 스트림이 없습니다.', 3);
+  const { buf, f } = await decodeFrame(src.path, v, n, { signal });
+  const px = Math.round(Math.min(1, Math.max(0, x)) * (f.width - 1)), py = Math.round(Math.min(1, Math.max(0, y)) * (f.height - 1));
+  return { ...suggestKey(buf, f, px, py), frame: n, x: px, y: py };
+}
+
+// 회색(중립) 지점 → 화이트밸런스 값 제안. 원본 프레임(처리 전)에서 (x,y) 주변 7×7 평균. x, y는 0~1 정규화.
+export async function suggestNeutral(project, n, x, y, { info, signal }) {
+  const clip = project.clips[0];
+  const src = project.sources.find((s) => s.id === clip.source_id);
+  const v = info.video[0];
+  if (!v) throw new EngineError('NO_VIDEO', '원본에 영상 스트림이 없습니다.', 3);
+  const wb = clip.filters.find((q) => q.id === 'white_balance');
+  const color = resolveColor(v, wb.params);
+  const { buf, f } = await decodeFrame(src.path, v, n, { signal });
+  const px = Math.round(Math.min(1, Math.max(0, x)) * (f.width - 1)), py = Math.round(Math.min(1, Math.max(0, y)) * (f.height - 1));
+  const lin = sampleLinearRgb(planesOf(buf, f), f, color, px, py, 3);
+  const s = neutralFromRgb(lin);
+  const warnings = [];
+  if (lin.clipped) warnings.push({ code: 'NEUTRAL_CLIPPED', message: '고른 지점에 채널이 잘린 픽셀이 있어 정확하지 않을 수 있습니다. 밝지 않은 회색 지점을 고르세요.' });
+  if (s.clamped) warnings.push({ code: 'NEUTRAL_OUT_OF_RANGE', message: '필요한 보정이 조절 범위(±100)를 넘어 최대값으로 제한했습니다.' });
+  return { ...s, frame: n, x: px, y: py, linear_rgb: lin, warnings };
+}
+
+// ---------------------------------------------------------------- 작업자 스레드 풀
+// NRS_THREADS로 지정 가능(1 = 스레드 없이 이 스레드에서 처리)
+export function workerCount() {
+  const env = Number(process.env.NRS_THREADS);
+  if (env >= 1) return Math.min(16, Math.floor(env));
+  return Math.max(1, Math.min(8, os.availableParallelism() - 2));
+}
+export function mergeChainStats(into, s) {
+  if (!s) return;
+  for (const k of ['denoise', 'exposure']) if (into[k] && s[k]) for (const [kk, vv] of Object.entries(s[k])) into[k][kk] += vv;
+  if (into.wb && s.wb) into.wb.forEach((w, i) => { for (const [kk, vv] of Object.entries(s.wb[i])) w[kk] += vv; });
+}
+function createPool(chain, size) {
+  const spec = { f: chain.f, steps: chain.steps, il: chain.il };
+  if (size <= 1) {
+    // 스레드 없이 처리(결과 형식은 같게)
+    const local = { ...spec };
+    return {
+      size: 1,
+      run: async (n, frames, center) => {
+        const st = newChainStats(local);
+        const out = processChainFrame(local, frames.map((sab) => Buffer.from(sab)), center, n, st);
+        return { out: Buffer.from(out), stats: st };
+      },
+      close: async () => {},
+    };
+  }
+  const workers = Array.from({ length: size }, () => new Worker(new URL('./video_worker.mjs', import.meta.url), { workerData: { chain: spec }, execArgv: [] }));
+  const waiting = new Map();
+  let seq = 0, rr = 0, dead = null;
+  for (const w of workers) {
+    w.on('message', (m) => {
+      const p = waiting.get(m.id);
+      waiting.delete(m.id);
+      if (m.ok) p.resolve({ out: Buffer.from(m.out), stats: m.stats });
+      else p.reject(new EngineError(m.error.code || 'WORKER_FAILED', m.error.message, 5));
+    });
+    w.on('error', (e) => {
+      dead = e;
+      for (const p of waiting.values()) p.reject(e);
+      waiting.clear();
+    });
+  }
+  return {
+    size,
+    run: (n, frames, center) =>
+      new Promise((resolve, reject) => {
+        if (dead) return reject(dead);
+        const id = seq++;
+        waiting.set(id, { resolve, reject });
+        workers[rr++ % size].postMessage({ id, n, center, frames });
+      }),
+    close: () => Promise.all(workers.map((w) => w.terminate())),
+  };
+}
+
+// 전체 렌더. audio: { raw, sampleRate, channels } (처리된 음성) 또는 null(원본 음성 복사)
+export async function renderVideoChain({ src, info, project, clip, tmp, audio, signal, onProgress }) {
+  const chain = await videoChainSetup(project, clip, info, { strict: true });
+  const { v, f, radius: R } = chain;
+  const ffmpeg = requireTool('ffmpeg');
+  const totalFrames = clip.out_frame_exclusive || v.nb_frames || 0;
+  const sourcePts = await videoTimestamps(src.path, { signal });
+  const irregular = v.vfr || sourcePts.some((p, i) => Math.abs(p - sourcePts[0] - i * v.fps_den / v.fps_num) > 0.0011);
+  if (audio && (irregular || Math.abs(sourcePts[0]) > 0.0011)) throw new EngineError('TIMESTAMP_UNSUPPORTED', 'VFR 또는 시작 PTS가 0이 아닌 영상 보정은 현재 원본 음성 복사만 지원합니다. 음성 효과를 끄세요.', 3);
+  // avg/r_frame_rate가 같아도 VFR일 수 있으므로 원본 음성 복사 경로는 항상 실제 PTS를 보존한다.
+  const pts = audio ? null : sourcePts;
+  if (pts && (clip.in_frame !== 0 || (v.nb_frames && clip.out_frame_exclusive !== pts.length)))
+    throw new EngineError('TIMESTAMP_UNSUPPORTED', 'VFR 영상은 원본 전체 프레임 구간만 보정할 수 있습니다.', 3);
+  if (pts && pts.some((p, i) => i && Math.round(p * 1000) <= Math.round(pts[i - 1] * 1000)))
+    throw new EngineError('TIMESTAMP_UNSUPPORTED', '1ms 출력 시간축에서 구분할 수 없는 프레임 PTS는 지원하지 않습니다.', 3);
+  // 균형 트리는 긴 클립에서도 식 깊이 O(log N). 파일로 전달하여 Windows 명령 길이 제한을 피한다.
+  const timestampExpr = (lo, hi) => {
+    if (hi - lo === 1) return String(Math.round(pts[lo] * 1e6));
+    const mid = Math.floor((lo + hi) / 2);
+    return `if(lt(N,${mid}),${timestampExpr(lo, mid)},${timestampExpr(mid, hi)})`;
+  };
+  const filterFile = `${tmp}.pts.filter`;
+
+  const dec = spawn(ffmpeg, ['-v', 'error', '-nostdin', '-i', src.path, '-map', `0:${v.index}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', v.pix_fmt, 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const encArgs = ['-v', 'error', '-nostdin', '-y', ...(pts ? ['-copyts'] : []), '-f', 'rawvideo', '-pix_fmt', f.pixFmt, '-s', `${f.width}x${f.height}`, '-framerate', `${v.fps_num}/${v.fps_den}`, ...colorArgs(v), '-i', 'pipe:0'];
+  let next = 1;
+  let audioMap;
+  if (audio) {
+    encArgs.push('-f', 'f32le', '-ar', String(audio.sampleRate), '-ac', String(audio.channels), '-i', audio.raw);
+    audioMap = ['-map', `${next++}:a`, '-c:a', 'pcm_s24le'];
+  }
+  encArgs.push('-i', src.path);
+  const srcIdx = next;
+  if (!audio) audioMap = ['-map', `${srcIdx}:a?`, '-c:a', 'copy'];
+  const field = chain.il.interlaced ? (chain.il.top_field_first ? 'tff' : 'bff') : 'prog';
+  let filters = setparamsFilter(v, field);
+  if (pts) {
+    fs.writeFileSync(filterFile, `${filters[1]},settb=1/1000000,setpts='${timestampExpr(0, pts.length)}'`);
+    filters = ['-/filter:v', filterFile, '-enc_time_base', '1:1000000', '-avoid_negative_ts', 'disabled'];
+  }
+  encArgs.push('-map', '0:v', ...audioMap, '-map_metadata', String(srcIdx), ...filters, '-c:v', 'ffv1', '-level', '3', '-g', '1', '-slicecrc', '1', '-fps_mode', 'passthrough');
+  if (info.timecode) encArgs.push('-timecode', info.timecode);
+  encArgs.push(tmp);
+  const enc = spawn(ffmpeg, encArgs, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+  let decErr = '', encErr = '';
+  dec.stderr.on('data', (d) => (decErr = (decErr + d).slice(-8000)));
+  enc.stderr.on('data', (d) => (encErr = (encErr + d).slice(-8000)));
+  const encClosed = new Promise((r) => enc.on('close', (code) => r(code)));
+  const decClosed = new Promise((r) => dec.on('close', (code) => r(code)));
+  const kill = () => {
+    dec.kill();
+    enc.kill();
+  };
+  signal?.addEventListener('abort', kill, { once: true });
+  enc.stdin.on('error', () => {}); // 인코더가 먼저 끝나면(오류) 아래에서 코드로 보고
+
+  const stats = newChainStats(chain);
+  // 프레임 단위 병렬 처리: 작업자 스레드 여러 개가 서로 다른 프레임을 처리하고, 결과는 프레임 순서대로 인코더에 쓴다.
+  // 원본 프레임은 SharedArrayBuffer에 두어 시간축 이웃으로 여러 작업에 넘겨도 복사하지 않는다.
+  const pool = createPool(chain, workerCount());
+  const win = new Map(); // 프레임 번호 → 원본(공유 메모리), 시간축 이웃 반경 R만큼만 유지
+  const results = new Map(); // 프레임 번호 → 처리 결과 Promise
+  let decoded = 0, dispatched = 0, written = 0, eof = false;
+  const maxInflight = Math.max(2, pool.size * 2);
+  const dispatch = (t) => {
+    const last = eof ? decoded - 1 : Infinity;
+    const lo = Math.max(0, t - R), hi = Math.min(last, t + R);
+    const frames = [];
+    for (let k = lo; k <= hi; k++) frames.push(win.get(k));
+    results.set(t, pool.run(t, frames, t - lo));
+    // t+1 이후 작업은 t−R 프레임을 쓰지 않는다
+    win.delete(t - R);
+  };
+  const writeNext = async () => {
+    const r = await results.get(written);
+    results.delete(written);
+    mergeChainStats(stats, r.stats);
+    if (!enc.stdin.write(r.out)) await new Promise((res) => enc.stdin.once('drain', res));
+    written++;
+    if (totalFrames) onProgress?.(Math.min(0.99, written / totalFrames));
+  };
+  const pump = async () => {
+    // 프레임 t를 처리하려면 t+R까지 디코드되어 있어야 한다(끝에서는 있는 만큼)
+    while (dispatched < decoded && (eof || dispatched + R < decoded)) {
+      while (dispatched - written >= maxInflight) await writeNext();
+      dispatch(dispatched++);
+    }
+  };
+  let pending = Buffer.alloc(0);
+  try {
+    for await (const chunk of dec.stdout) {
+      pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+      while (pending.length >= f.frameSize) {
+        const sab = new SharedArrayBuffer(f.frameSize);
+        new Uint8Array(sab).set(pending.subarray(0, f.frameSize));
+        win.set(decoded++, sab);
+        pending = pending.subarray(f.frameSize);
+        await pump();
+      }
+    }
+    eof = true;
+    if (!signal?.aborted) {
+      await pump();
+      while (written < dispatched) await writeNext();
+    }
+  } catch (e) {
+    kill();
+    if (!signal?.aborted) {
+      await pool.close();
+      fs.rmSync(filterFile, { force: true });
+      throw e;
+    }
+  }
+  await pool.close();
+  const emitted = written;
+  enc.stdin.end();
+  const [dc, ec] = await Promise.all([decClosed, encClosed]);
+  fs.rmSync(filterFile, { force: true });
+  signal?.removeEventListener('abort', kill);
+  const aborted = !!signal?.aborted;
+  const warnings = [...chain.warnings, ...chainWarnings(chain, stats)];
+  if (pending.length) warnings.push({ code: 'PARTIAL_FRAME', message: '디코더 출력 끝에 불완전한 프레임 데이터가 있어 버렸습니다.' });
+  const pipeline = [`decode:${v.codec}→rawvideo ${f.pixFmt} (원본 형식 유지)`, ...chainPipeline(chain), `encode:ffv1 lossless ${f.pixFmt} field_mode=${field}`, audio ? 'audio:processed' : 'audio:stream-copy'];
+  const code = dc === 0 && ec === 0 ? 0 : 1;
+  if (pts) pipeline.push('timestamps:source-frame-PTS → MKV 1ms (검증 허용오차 0.501ms), audio:original-PTS');
+  return { code, aborted, stderr: `${decErr}\n${encErr}`, frames: emitted, stats, warnings, pipeline, threads: pool.size, sourcePts: pts };
+}

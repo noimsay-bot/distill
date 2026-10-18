@@ -9,7 +9,7 @@
 //   proxy: 분석·미리보기용 저해상도 파일(P2 PROXY, 고프로 LRV, DJI LRF), icon: 썸네일
 //
 // 채널 운용(사용자 확인, 2026-10-16): P2 ch1·ch3 = 무선/외부 마이크 음성(선택 사용), ch2·ch4 = ENG 프런트 마이크 현장음(항상)
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,7 +31,27 @@ export function findP2Contents(dir) {
   return null;
 }
 
+// 카메라 폴더의 영상 파일을 미리 병렬로 검사해 둔다(6개씩, 비동기). 아래 동기 probe()는 여기서 꺼내 쓴다.
+// 하나씩 동기로 검사하면 파일 수만큼 서버 전체가 멈췄다(파일당 약 0.1~0.2초).
+const probeCache = new Map(); // 경로 → ffprobe JSON | null
+export async function prefetchProbes(dirs) {
+  const files = dirs.flatMap((d) => (d && fs.existsSync(d) ? walk(path.resolve(d)) : [])).filter((f) => VIDEO_EXT.has(path.extname(f).toLowerCase()) && !probeCache.has(f));
+  let next = 0;
+  const worker = async () => {
+    for (let i = next++; i < files.length; i = next++) {
+      const out = await new Promise((resolve) => execFile(FFPROBE, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', files[i]], { maxBuffer: 1 << 24, windowsHide: true }, (e, so) => resolve(e ? null : so)));
+      try { probeCache.set(files[i], out ? JSON.parse(out) : null); } catch { probeCache.set(files[i], null); }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, files.length) }, worker));
+}
+
 function probe(file) {
+  if (probeCache.has(file)) {
+    const v = probeCache.get(file);
+    probeCache.delete(file); // 한 번 쓰면 버린다(같은 경로가 나중에 바뀌었을 수 있음)
+    if (v) return v;
+  }
   try {
     const out = execFileSync(FFPROBE, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file], {
       maxBuffer: 1 << 24,

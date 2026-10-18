@@ -1,0 +1,533 @@
+// 편집 모드 — 모니터 하나(소스 클립 / 타임라인 재생)와 컷편집 타임라인(V1 + 오디오 채널 트랙).
+// 클립 = 빈 샷의 구간 { id, name, kind, in, out } (샷 기준 프레임, out 포함). 타임라인은 빈틈 없이 이어 붙인다(리플).
+// 재생은 프록시(P2 PROXY·LRV 등)로 하고, 출력(MPEG-2)은 /api/sequence/build가 원본으로 MLT를 만들어 렌더한다.
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const api = async (path, body) => {
+    const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) { const e = new Error(j.error || r.statusText); Object.assign(e, j); throw e; }
+    return j;
+  };
+  const store = {
+    get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  };
+  const FPS = 30000 / 1001;
+  const tc = (frames) => {
+    const f = Math.max(0, Math.round(frames)), fps = 30;
+    const s = Math.floor(f / FPS), ff = Math.floor(f - s * FPS + 1e-6);
+    const p2 = (n) => String(n).padStart(2, '0');
+    return `${p2(Math.floor(s / 3600))}:${p2(Math.floor(s / 60) % 60)}:${p2(s % 60)}:${p2(Math.min(fps - 1, ff))}`;
+  };
+  const shotOf = (name) => window.binShots?.().find((s) => s.name === name);
+
+  // ---------------------------------------------------------------- 시퀀스 상태 + 되돌리기
+  const Q = { clips: store.get('nrs.seq', []), sel: null, t: 0, undo: [], redo: [], zoom: 1, scroll: 0, src: null, srcIn: null, srcOut: null, mon: 'tl', playing: false };
+  let nextId = Math.max(0, ...Q.clips.map((c) => c.id || 0)) + 1;
+  // 오디오 트랙(채널) 상태: mute = 음소거(출력에 무음으로, 재생도 끔), off = 비활성(출력 배치에서 빼고 같은 역할 채널로 대신)
+  const T = store.get('nrs.tracks', null) || { mute: [false, false, false, false], off: [false, false, false, false] };
+  const saveTracks = () => { store.set('nrs.tracks', T); applyMonitorGains(); draw(); };
+  const len = (c) => c.out - c.in + 1;
+  const total = () => Q.clips.reduce((s, c) => s + len(c), 0);
+  const startOf = (i) => Q.clips.slice(0, i).reduce((s, c) => s + len(c), 0);
+  const at = (t) => {
+    let s = 0;
+    for (let i = 0; i < Q.clips.length; i++) {
+      const L = len(Q.clips[i]);
+      if (t < s + L) return { i, clip: Q.clips[i], local: t - s, start: s };
+      s += L;
+    }
+    return null;
+  };
+  function commit(label) {
+    Q.undo.push(JSON.stringify(Q.clips));
+    if (Q.undo.length > 200) Q.undo.shift();
+    Q.redo = [];
+    void label;
+  }
+  function changed() {
+    store.set('nrs.seq', Q.clips);
+    Q.t = Math.min(Q.t, Math.max(0, total() - 1));
+    $('seqInfo').textContent = `${Q.clips.length}개 · ${tc(total())}`;
+    $('exportBtn').disabled = !Q.clips.length;
+    draw();
+    if (Q.mon === 'tl' && !Q.playing) showTimelineFrame();
+  }
+  function undo() { if (!Q.undo.length) return; Q.redo.push(JSON.stringify(Q.clips)); Q.clips = JSON.parse(Q.undo.pop()); Q.sel = null; changed(); }
+  function redo() { if (!Q.redo.length) return; Q.undo.push(JSON.stringify(Q.clips)); Q.clips = JSON.parse(Q.redo.pop()); Q.sel = null; changed(); }
+  function addClip(shot, a = 0, b = shot.frames - 1, index = Q.clips.length) {
+    commit('add');
+    const kind = window.binKindOf?.(shot) || 'sketch';
+    Q.clips.splice(index, 0, { id: nextId++, name: shot.name, kind, in: a, out: b, label: shot.label, frames: shot.frames });
+    Q.sel = Q.clips[index].id;
+    changed();
+  }
+  function cutAtPlayhead() {
+    const h = at(Q.t);
+    if (!h || h.local === 0) return;
+    commit('cut');
+    const c = h.clip;
+    const b = { ...c, id: nextId++, in: c.in + h.local };
+    c.out = c.in + h.local - 1;
+    Q.clips.splice(h.i + 1, 0, b);
+    Q.sel = b.id;
+    changed();
+  }
+  function deleteSel() {
+    const i = Q.clips.findIndex((c) => c.id === Q.sel);
+    if (i < 0) return;
+    commit('delete');
+    Q.clips.splice(i, 1);
+    Q.sel = Q.clips[Math.min(i, Q.clips.length - 1)]?.id ?? null;
+    changed();
+  }
+  window.seqSelectedShot = () => Q.clips.find((c) => c.id === Q.sel)?.name || null;
+  window.seqHasClips = () => Q.clips.length > 0;
+  // 빈의 "자동 정렬": 싱크 → 스케치 순서, 스케치는 흔들림 컷 적용
+  window.seqAutoArrange = (items) => {
+    commit('arrange');
+    Q.clips = items.map((it) => ({ id: nextId++, name: it.shot.name, kind: it.kind, in: it.in, out: it.out, label: it.shot.label, frames: it.shot.frames }));
+    Q.sel = null;
+    Q.t = 0;
+    changed();
+  };
+  // 출력 전에 서버에 시퀀스를 넘겨 MLT를 만든다
+  window.seqBuild = () => api('/api/sequence/build', { clips: Q.clips.map((c) => ({ name: c.name, kind: c.kind, in: c.in, out: c.out })), tracks: T });
+  // 빈이 바뀌면 없는 샷의 클립을 알린다(지우지 않음)
+  window.seqOnCard = () => {
+    const missing = Q.clips.filter((c) => !shotOf(c.name)).length;
+    if (missing) $('exStatus').textContent = `타임라인의 클립 ${missing}개가 지금 빈에 없습니다. 같은 카드·폴더를 불러오거나 그 클립을 지우세요.`;
+    draw();
+  };
+
+  // ---------------------------------------------------------------- 모니터 (소스 / 타임라인)
+  // 모니터 영상은 둘이다: 보이는 쪽(video)과 숨은 쪽. 타임라인 재생 중에는 숨은 쪽에 다음 클립을 미리 불러 찾아 두고 경계에서 바꿔 보인다
+  const vids = [$('monVideo'), $('monVideo2')];
+  let video = vids[0];
+  const other = () => (video === vids[0] ? vids[1] : vids[0]);
+  function showVid(v) {
+    if (v === video) return;
+    v.style.visibility = '';
+    video.style.visibility = 'hidden';
+    video.pause();
+    video = v;
+  }
+  function setMon(m) {
+    Q.mon = m;
+    [...$('monMode').children].forEach((b) => b.classList.toggle('on', b.dataset.m === m));
+    $('monBadge').textContent = m === 'src' ? '소스' : '타임라인';
+    document.querySelector('.srcTools').style.display = m === 'src' ? '' : 'none';
+    stopPlay();
+    if (m === 'tl') showTimelineFrame(); else showSource();
+  }
+  $('monMode').onclick = (e) => { const m = e.target.dataset.m; if (m) setMon(m); };
+  function loadName(name, v = video) {
+    return new Promise((resolve) => {
+      if (v.dataset.name === name && v.readyState >= 1) return resolve();
+      v.dataset.name = name;
+      v.src = `/api/proxy/${name}`;
+      v.onloadedmetadata = () => resolve();
+      v.onerror = () => resolve();
+    });
+  }
+  // 찾기가 끝나(그 프레임이 준비되어) seeked가 오면 풀린다. 오지 않아도 2초 뒤 풀린다
+  function seekTo(v, frame) {
+    return new Promise((resolve) => {
+      const done = () => { v.removeEventListener('seeked', done); resolve(); };
+      v.addEventListener('seeked', done);
+      v.currentTime = Math.max(0, frame / FPS + 0.001);
+      setTimeout(done, 2000);
+    });
+  }
+  async function seekVideo(name, frame) {
+    await loadName(name);
+    video.currentTime = Math.max(0, frame / FPS + 0.001);
+  }
+  async function showTimelineFrame() {
+    const h = at(Q.t);
+    $('monEmpty').style.display = h ? 'none' : '';
+    $('monTc').textContent = tc(Q.t);
+    $('monName').textContent = h ? `${h.i + 1}. ${h.clip.label} · ${tc(h.clip.in + h.local)}` : '';
+    if (h) await seekVideo(h.clip.name, h.clip.in + h.local);
+    draw();
+  }
+  window.onBinSelect = (shot) => {
+    if (window.getMode?.() === 'restore') return;
+    Q.src = shot;
+    Q.srcIn = 0;
+    Q.srcOut = shot.frames - 1;
+    setMon('src');
+  };
+  window.onBinOpen = (shot) => {
+    if (window.getMode?.() === 'restore') return window.openShotForRestore(shot.name);
+    addClip(shot);
+  };
+  async function showSource() {
+    const s = Q.src;
+    $('monEmpty').style.display = s ? 'none' : '';
+    $('monName').textContent = s ? s.label : '';
+    $('srcInOut').textContent = s ? `${tc(Q.srcIn)} ~ ${tc(Q.srcOut)} (${tc(Q.srcOut - Q.srcIn + 1)})` : '—';
+    if (s) {
+      await seekVideo(s.name, Q.srcIn);
+      $('monTc').textContent = tc(Q.srcIn);
+    }
+  }
+  const srcFrame = () => Math.round(video.currentTime * FPS);
+  $('srcIn').onclick = () => { if (!Q.src) return; Q.srcIn = Math.min(srcFrame(), Q.srcOut); showSourceInfo(); };
+  $('srcOut').onclick = () => { if (!Q.src) return; Q.srcOut = Math.max(srcFrame(), Q.srcIn); showSourceInfo(); };
+  function showSourceInfo() { $('srcInOut').textContent = `${tc(Q.srcIn)} ~ ${tc(Q.srcOut)} (${tc(Q.srcOut - Q.srcIn + 1)})`; }
+  $('srcAdd').onclick = () => { if (Q.src) { addClip(Q.src, Q.srcIn, Q.srcOut); setMon('tl'); } };
+
+  // 재생: 타임라인은 클립 경계에서 다음 클립으로 넘어간다.
+  // 같은 샷의 이어지는 구간(자르기만 한 컷)은 그대로 재생을 잇고, 그 밖에는 숨은 영상에 미리 불러 찾아 둔 다음 클립으로 바꾼다
+  let raf = 0, playGen = 0, prep = null; // prep = { clip, v, ready }
+  const joins = (a, b) => a.name === b.name && b.in === a.out + 1;
+  function prepare(clip) {
+    if (prep?.clip === clip) return prep;
+    const v = other();
+    prep = { clip, v, ready: loadName(clip.name, v).then(() => seekTo(v, clip.in)) };
+    return prep;
+  }
+  function prepareAfter(h) {
+    const n = Q.clips[h.i + 1];
+    if (n && !joins(h.clip, n)) prepare(n);
+  }
+  async function startPlay() {
+    if (Q.mon === 'src') {
+      if (!Q.src) return;
+      Q.playing = true;
+      $('monPlay').textContent = '❚❚';
+      await video.play().catch(() => {});
+      const loop = () => {
+        if (!Q.playing) return;
+        $('monTc').textContent = tc(srcFrame());
+        raf = requestAnimationFrame(loop);
+      };
+      loop();
+      return;
+    }
+    if (!Q.clips.length) return;
+    if (Q.t >= total() - 1) Q.t = 0;
+    Q.playing = true;
+    $('monPlay').textContent = '❚❚';
+    const gen = ++playGen;
+    let h = at(Q.t);
+    await seekVideo(h.clip.name, h.clip.in + h.local);
+    if (gen !== playGen) return;
+    await video.play().catch(() => {});
+    prepareAfter(h);
+    const loop = async () => {
+      if (!Q.playing || gen !== playGen) return;
+      const f = video.currentTime * FPS;
+      if (f >= h.clip.out + 0.5 || video.ended) {
+        const cur = h.clip, next = Q.clips[h.i + 1];
+        if (!next) { Q.t = total() - 1; stopPlay(); showTimelineFrame(); return; }
+        h = { i: h.i + 1, clip: next, local: 0, start: startOf(h.i + 1) };
+        if (!joins(cur, next) || video.ended) {
+          const p = prepare(next);
+          prep = null;
+          await p.ready; // 보통은 이미 끝나 있다
+          if (gen !== playGen) return;
+          const pl = p.v.play().catch(() => {});
+          showVid(p.v);
+          await pl;
+        }
+        prepareAfter(h);
+      } else {
+        Q.t = Math.min(total() - 1, h.start + Math.max(0, Math.round(f) - h.clip.in));
+        $('monTc').textContent = tc(Q.t);
+        $('monName').textContent = `${h.i + 1}. ${h.clip.label} · ${tc(Math.round(f))}`;
+        draw();
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    loop();
+  }
+  function stopPlay() {
+    Q.playing = false;
+    playGen++;
+    prep = null;
+    cancelAnimationFrame(raf);
+    vids.forEach((v) => v.pause());
+    $('monPlay').textContent = '▶';
+  }
+  $('monPlay').onclick = () => (Q.playing ? stopPlay() : startPlay());
+  const stepTl = (d) => { stopPlay(); Q.t = Math.max(0, Math.min(total() - 1, Q.t + d)); showTimelineFrame(); };
+  const stepSrc = (d) => { stopPlay(); video.currentTime = Math.max(0, video.currentTime + d / FPS); $('monTc').textContent = tc(srcFrame()); };
+  $('monPrev').onclick = () => (Q.mon === 'tl' ? stepTl(-1) : stepSrc(-1));
+  $('monNext').onclick = () => (Q.mon === 'tl' ? stepTl(1) : stepSrc(1));
+  $('monHome').onclick = () => (Q.mon === 'tl' ? stepTl(-1e9) : stepSrc(-1e9));
+  $('monEnd').onclick = () => (Q.mon === 'tl' ? stepTl(1e9) : stepSrc(1e9));
+
+  // ---------------------------------------------------------------- 타임라인 그리기
+  const RULER = 22, VH = 56;
+  const nAudio = () => 4; // P2: CH1~CH4 (무선/외부 마이크 · ENG 프런트 마이크)
+  function layout(H) {
+    const rows = [{ k: 'ruler', y: 0, h: RULER }, { k: 'V1', y: RULER, h: VH }];
+    const ah = Math.max(18, Math.floor((H - RULER - VH) / nAudio()));
+    for (let c = 0; c < nAudio(); c++) rows.push({ k: `A${c + 1}`, ch: c, y: RULER + VH + c * ah, h: ah });
+    return rows;
+  }
+  function fitScale(W) { return W / Math.max(total() * 1.05, FPS * 30); } // 최소 30초 폭
+  const ppf = (W) => fitScale(W) * Q.zoom;
+  const xOf = (t, W) => (t - Q.scroll) * ppf(W);
+  const tOf = (x, W) => Q.scroll + x / ppf(W);
+  const icons = new Map();
+  function icon(name) {
+    if (!icons.has(name)) {
+      const img = new Image();
+      img.onload = draw;
+      img.src = `/api/icon/${name}`;
+      icons.set(name, img);
+    }
+    return icons.get(name);
+  }
+  function fit(c) {
+    const r = c.getBoundingClientRect(), d = devicePixelRatio || 1;
+    if (c.width !== Math.round(r.width * d) || c.height !== Math.round(r.height * d)) { c.width = Math.max(1, Math.round(r.width * d)); c.height = Math.max(1, Math.round(r.height * d)); }
+    return c.getContext('2d');
+  }
+  let dropAt = null; // 끌어 놓기·이동 중 삽입 위치(클립 번호)
+  let headsHtml = '';
+  function draw() {
+    const c = $('seqCanvas');
+    if (!c || document.body.classList.contains('mode-restore')) return;
+    const g = fit(c), d = devicePixelRatio || 1;
+    const W = c.width / d, H = c.height / d;
+    g.setTransform(d, 0, 0, d, 0, 0);
+    g.clearRect(0, 0, W, H);
+    const rows = layout(H);
+    // 재생 중에는 매 화면 불리므로 바뀔 때만 다시 만든다(매번 만들면 레이아웃을 다시 계산하고, 누르는 중인 M·⏻ 버튼이 바뀌어 클릭이 빠진다)
+    const heads = rows.map((r) => {
+      if (r.k === 'ruler') return `<div style="height:${r.h}px"></div>`;
+      if (r.k === 'V1') return `<div style="height:${r.h}px" class="on" title="영상">V1</div>`;
+      const c = r.ch, off = T.off[c], mu = T.mute[c];
+      return `<div style="height:${r.h}px;gap:3px" class="${off ? '' : 'on'}" title="오디오 CH${c + 1}">${r.k}
+        <button class="trk ${mu ? 'm-on' : ''}" data-mute="${c}" title="음소거: 재생에서 끄고, 출력에는 무음으로 넣습니다">M</button>
+        <button class="trk ${off ? 'o-on' : ''}" data-off="${c}" title="비활성화: 이 채널을 쓰지 않습니다. 출력 배치에서 빼고 같은 역할의 다른 채널로 대신합니다(예: CH1을 끄면 CH3을 음성으로)">⏻</button></div>`;
+    }).join('');
+    if (heads !== headsHtml) $('seqHeads').innerHTML = headsHtml = heads;
+    // 눈금자
+    g.fillStyle = '#1d1d1d'; g.fillRect(0, 0, W, RULER);
+    const spanSec = W / ppf(W) / FPS;
+    const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find((s) => (s / spanSec) * W >= 80) || 1200;
+    g.font = '10px "JetBrains Mono", monospace'; g.fillStyle = '#b0b0b0'; g.strokeStyle = '#8d8d8d';
+    const t0 = Math.floor(Q.scroll / FPS / step) * step;
+    for (let s = t0; s * FPS <= Q.scroll + W / ppf(W); s += step) {
+      const x = Math.round(xOf(s * FPS, W)) + 0.5;
+      g.beginPath(); g.moveTo(x, RULER - 7); g.lineTo(x, RULER); g.stroke();
+      g.fillText(tc(s * FPS), x + 3, 11);
+    }
+    for (const r of rows.slice(1)) { g.fillStyle = '#161616'; g.fillRect(0, r.y, W, r.h); g.fillStyle = '#000'; g.fillRect(0, r.y + r.h - 1, W, 1); }
+    // 클립
+    let s = 0;
+    Q.clips.forEach((cl, i) => {
+      const x0 = xOf(s, W), x1 = xOf(s + len(cl), W);
+      s += len(cl);
+      if (x1 < 0 || x0 > W) return;
+      const missing = !shotOf(cl.name);
+      const sel = cl.id === Q.sel;
+      for (const r of rows.slice(1)) {
+        const top = r.y + 2, hh = r.h - 5;
+        if (r.k === 'V1') g.fillStyle = missing ? '#5a2020' : cl.kind === 'sync' ? '#2a5d8f' : '#4a2fb0';
+        else g.fillStyle = missing ? '#4a2020' : T.off[r.ch] ? '#262626' : T.mute[r.ch] ? '#3a3a24' : cl.kind === 'sync' ? '#2f5a1c' : '#28441c';
+        g.fillRect(x0 + 0.5, top, Math.max(1, x1 - x0 - 1), hh);
+        if (sel) { g.strokeStyle = '#ebebeb'; g.lineWidth = 1.5; g.strokeRect(x0 + 1, top + 0.5, Math.max(1, x1 - x0 - 2), hh - 1); }
+        g.save(); g.beginPath(); g.rect(x0, top, Math.max(0, x1 - x0 - 2), hh); g.clip();
+        g.fillStyle = '#e6e6e6'; g.font = '10px Inter, sans-serif';
+        if (r.k === 'V1') {
+          const im = icon(cl.name);
+          if (im.complete && im.naturalWidth) g.drawImage(im, x0 + 2, top + 14, (im.naturalWidth / im.naturalHeight) * (hh - 16), hh - 16);
+          g.fillText(`${i + 1}. ${cl.label}${cl.kind === 'sync' ? ' (싱크)' : ''}`, x0 + 4, top + 10);
+        } else g.fillText(`CH${r.ch + 1}${T.off[r.ch] ? ' · 비활성' : T.mute[r.ch] ? ' · 음소거' : ''}`, x0 + 4, top + Math.min(12, hh - 3));
+        g.restore();
+      }
+    });
+    // 삽입 표시
+    if (dropAt != null) {
+      const x = xOf(startOf(dropAt), W);
+      g.fillStyle = '#f0f04f'; g.fillRect(x - 1, RULER, 3, H - RULER);
+    }
+    // 재생 헤드
+    const px = Math.round(xOf(Q.t, W)) + 0.5;
+    g.strokeStyle = '#5895ec'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H); g.stroke();
+    g.fillStyle = '#5895ec';
+    g.beginPath(); g.moveTo(px - 6, 0); g.lineTo(px + 6, 0); g.lineTo(px + 6, 7); g.lineTo(px, 13); g.lineTo(px - 6, 7); g.closePath(); g.fill();
+  }
+
+  // ---------------------------------------------------------------- 타임라인 조작
+  const box = $('seqBox');
+  function hit(x, y, W) {
+    if (y < RULER) return { zone: 'ruler' };
+    let s = 0;
+    for (let i = 0; i < Q.clips.length; i++) {
+      const cl = Q.clips[i], x0 = xOf(s, W), x1 = xOf(s + len(cl), W);
+      if (x >= x0 && x <= x1) return { zone: x - x0 < 6 ? 'trimIn' : x1 - x < 6 ? 'trimOut' : 'clip', i, clip: cl, x0, x1 };
+      s += len(cl);
+    }
+    return { zone: 'empty' };
+  }
+  const insertIndex = (t) => {
+    let s = 0;
+    for (let i = 0; i < Q.clips.length; i++) {
+      if (t < s + len(Q.clips[i]) / 2) return i;
+      s += len(Q.clips[i]);
+    }
+    return Q.clips.length;
+  };
+  box.addEventListener('pointermove', (e) => {
+    if (e.buttons) return;
+    const r = box.getBoundingClientRect();
+    const h = hit(e.clientX - r.left, e.clientY - r.top, r.width);
+    box.style.cursor = h.zone === 'trimIn' || h.zone === 'trimOut' ? 'ew-resize' : h.zone === 'clip' ? 'grab' : 'text';
+  });
+  box.addEventListener('pointerdown', (e) => {
+    const r = box.getBoundingClientRect(), W = r.width;
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    const h = hit(x, y, W);
+    stopPlay();
+    if (Q.mon !== 'tl') setMon('tl');
+    const scrub = (cx) => { Q.t = Math.max(0, Math.min(total() - 1, Math.round(tOf(cx - r.left, W)))); showTimelineFrame(); };
+    let mv, up;
+    if (h.zone === 'ruler' || h.zone === 'empty') {
+      if (h.zone === 'empty') Q.sel = null;
+      scrub(e.clientX);
+      mv = (ev) => scrub(ev.clientX);
+    } else {
+      Q.sel = h.clip.id;
+      const before = JSON.stringify(Q.clips);
+      const c0 = { ...h.clip };
+      let moved = false;
+      if (h.zone === 'trimIn' || h.zone === 'trimOut') {
+        mv = (ev) => {
+          const df = Math.round((ev.clientX - e.clientX) / ppf(W));
+          const cl = Q.clips[h.i];
+          if (h.zone === 'trimIn') cl.in = Math.max(0, Math.min(c0.out, c0.in + df));
+          else cl.out = Math.min((cl.frames || shotOf(cl.name)?.frames || c0.out + 1) - 1, Math.max(c0.in, c0.out + df));
+          moved = true;
+          Q.t = startOf(h.i) + (h.zone === 'trimIn' ? 0 : len(cl) - 1);
+          showTimelineFrame();
+          $('monName').textContent = `${h.i + 1}. ${cl.label} · ${tc(cl.in)} ~ ${tc(cl.out)} (${tc(len(cl))})`;
+        };
+      } else {
+        scrub(e.clientX);
+        mv = (ev) => {
+          if (Math.abs(ev.clientX - e.clientX) < 5 && !moved) return;
+          moved = true;
+          dropAt = insertIndex(tOf(ev.clientX - r.left, W));
+          draw();
+        };
+      }
+      up = () => {
+        if (moved) {
+          if (dropAt != null) {
+            const i = Q.clips.findIndex((c) => c.id === h.clip.id);
+            const [cl] = Q.clips.splice(i, 1);
+            Q.clips.splice(dropAt > i ? dropAt - 1 : dropAt, 0, cl);
+            dropAt = null;
+          }
+          if (JSON.stringify(Q.clips) !== before) { Q.undo.push(before); Q.redo = []; }
+          changed();
+        } else draw();
+      };
+    }
+    const upAll = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', upAll); up?.(); };
+    addEventListener('pointermove', mv);
+    addEventListener('pointerup', upAll);
+    draw();
+  });
+  // 휠: 확대·축소(재생 헤드 기준), Shift+휠: 좌우 이동
+  box.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = box.getBoundingClientRect(), W = r.width;
+    if (e.shiftKey) Q.scroll = Math.max(0, Q.scroll + (e.deltaY / ppf(W)) * 0.5);
+    else {
+      const t = tOf(e.clientX - r.left, W);
+      Q.zoom = Math.max(1, Math.min(200, Q.zoom * (e.deltaY < 0 ? 1.25 : 0.8)));
+      Q.scroll = Math.max(0, t - (e.clientX - r.left) / ppf(W));
+      if (Q.zoom === 1) Q.scroll = 0;
+    }
+    draw();
+  }, { passive: false });
+  // 빈에서 끌어 놓기
+  box.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer.types.includes('text/shot')) return;
+    e.preventDefault();
+    const r = box.getBoundingClientRect();
+    dropAt = insertIndex(tOf(e.clientX - r.left, r.width));
+    box.classList.add('drop');
+    draw();
+  });
+  box.addEventListener('dragleave', () => { dropAt = null; box.classList.remove('drop'); draw(); });
+  box.addEventListener('drop', (e) => {
+    e.preventDefault();
+    box.classList.remove('drop');
+    const shot = shotOf(e.dataTransfer.getData('text/shot'));
+    const i = dropAt ?? Q.clips.length;
+    dropAt = null;
+    if (shot) addClip(shot, 0, shot.frames - 1, i);
+  });
+  $('seqHeads').addEventListener('click', (e) => {
+    const m = e.target.dataset.mute, o = e.target.dataset.off;
+    if (m !== undefined) { T.mute[m] = !T.mute[m]; saveTracks(); }
+    if (o !== undefined) { T.off[o] = !T.off[o]; saveTracks(); }
+  });
+  // 모니터 소리를 채널별로 끈다(Web Audio: 채널 분리 → 채널마다 이득). 프록시에 그 채널이 없으면(스테레오 프록시의 CH3·4) 영향 없음
+  let actx = null, chGains = null;
+  function ensureGraph() {
+    if (actx) return;
+    try {
+      actx = new AudioContext();
+      const split = actx.createChannelSplitter(4);
+      for (const v of vids) actx.createMediaElementSource(v).connect(split); // 숨은 쪽은 멈춰 있어 소리가 없다
+      chGains = [0, 1, 2, 3].map((c) => {
+        const g = actx.createGain();
+        split.connect(g, c);
+        g.connect(actx.destination);
+        return g;
+      });
+    } catch { actx = null; }
+    applyMonitorGains();
+  }
+  function applyMonitorGains() {
+    if (!chGains) return;
+    chGains.forEach((g, c) => (g.gain.value = T.mute[c] || T.off[c] ? 0 : 1));
+  }
+  for (const v of vids) v.addEventListener('play', () => { ensureGraph(); actx?.resume(); });
+  $('seqUndo').onclick = undo;
+  $('seqRedo').onclick = redo;
+  $('seqCut').onclick = cutAtPlayhead;
+  $('seqDel').onclick = deleteSel;
+  $('seqRestore').onclick = () => {
+    const name = window.seqSelectedShot() || at(Q.t)?.clip.name;
+    if (!name) return ($('exStatus').textContent = '복구할 클립을 타임라인에서 고르세요.');
+    window.openShotForRestore(name);
+  };
+
+  // ---------------------------------------------------------------- 키보드 (편집 모드, EDIUS식: C 자르기)
+  document.addEventListener('keydown', (e) => {
+    if (window.getMode?.() !== 'edit') return;
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+    const k = e.key.toLowerCase();
+    if (e.ctrlKey && k === 'z') { e.preventDefault(); undo(); }
+    else if (e.ctrlKey && k === 'y') { e.preventDefault(); redo(); }
+    else if (e.code === 'Space') { e.preventDefault(); Q.playing ? stopPlay() : startPlay(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); Q.mon === 'tl' ? stepTl(e.shiftKey ? -10 : -1) : stepSrc(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); Q.mon === 'tl' ? stepTl(e.shiftKey ? 10 : 1) : stepSrc(1); }
+    else if (e.key === 'Home') Q.mon === 'tl' ? stepTl(-1e9) : stepSrc(-1e9);
+    else if (e.key === 'End') Q.mon === 'tl' ? stepTl(1e9) : stepSrc(1e9);
+    else if (k === 'c') cutAtPlayhead();
+    else if (e.key === 'Delete' || e.key === 'Backspace') deleteSel();
+    else if (k === 'i' && Q.mon === 'src') $('srcIn').click();
+    else if (k === 'o' && Q.mon === 'src') $('srcOut').click();
+    else if (e.key === 'Enter' && Q.mon === 'src') $('srcAdd').click();
+  });
+
+  addEventListener('resize', draw);
+  window.addEventListener('modechange', (e) => { if (e.detail === 'edit') requestAnimationFrame(draw); else stopPlay(); });
+  setMon('tl');
+  changed();
+})();

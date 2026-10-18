@@ -14,6 +14,53 @@ const bitDepthOf = (st) => {
   return m ? Number(m[1]) : st.pix_fmt ? 8 : null;
 };
 
+// 평균 FPS로 시간축을 재구성하지 않는다. 디코드 순서의 실제 표시 PTS를 사용한다.
+// 먼저 디코드 없이 패킷 PTS(버려지는 패킷 제외)를 표시 순서로 정렬해 쓴다 — 4K에서 수십 배 빠르다.
+// 패킷 1개 = 프레임 1개임이 확인될 때만(패킷 수 = nb_frames, 또는 nb_frames가 없으면 프로그레시브) 이 값을 쓰고,
+// 필드 단위 부호화(인터레이스) 등으로 어긋날 수 있으면 실제 디코드 프레임 PTS로 되돌아간다.
+const timestampCache = new Map(); // path|size|mtime → PTS 배열(같은 파일을 여러 번 열 때 다시 읽지 않는다)
+export async function videoTimestamps(file, { signal } = {}) {
+  const st = fs.statSync(file);
+  const key = `${path.resolve(file)}|${st.size}|${st.mtimeMs}`;
+  if (!timestampCache.has(key)) timestampCache.set(key, (await packetTimestamps(file, { signal })) || (await decodedTimestamps(file, { signal })));
+  return timestampCache.get(key).slice();
+}
+async function packetTimestamps(file, { signal } = {}) {
+  const r = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=nb_frames,field_order:packet=pts_time,flags', '-of', 'json', file], { signal });
+  if (r.code !== 0) return null;
+  const j = JSON.parse(r.stdout);
+  const s = j.streams?.[0] || {};
+  const pts = (j.packets || []).filter((p) => !String(p.flags || '').includes('D')).map((p) => Number(p.pts_time)).sort((a, b) => a - b);
+  const n = Number(s.nb_frames);
+  const oneToOne = n > 0 ? pts.length === n : s.field_order === 'progressive';
+  if (!oneToOne || !pts.length || pts.some((p, i) => !Number.isFinite(p) || (i && p <= pts[i - 1]))) return null;
+  return pts;
+}
+async function decodedTimestamps(file, { signal } = {}) {
+  const r = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=best_effort_timestamp_time', '-of', 'json', file], { signal });
+  if (r.code !== 0) throw new EngineError('TIMESTAMP_UNSUPPORTED', '원본 프레임의 표시 시각을 읽지 못했습니다.', 3);
+  const pts = (JSON.parse(r.stdout).frames || []).map((f) => Number(f.best_effort_timestamp_time));
+  if (!pts.length || pts.some((p, i) => !Number.isFinite(p) || (i && p <= pts[i - 1])))
+    throw new EngineError('TIMESTAMP_UNSUPPORTED', '누락되거나 중복·역행하는 프레임 PTS는 지원하지 않습니다.', 3);
+  return pts;
+}
+
+// 패킷 PTS를 표시 순서로 정렬한다(B-frame 부호화 순서와 구분). 디코드 없이 전체 시간축 검사.
+// CFR도 컨테이너 tick 반올림으로 간격이 1 tick 달라질 수 있으므로 이를 VFR로 오인하지 않는다.
+async function variablePacketTiming(file, stream) {
+  const r = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', String(stream.index), '-show_entries', 'packet=pts_time', '-of', 'json', file], { timeoutMs: 120000 });
+  if (r.code !== 0) throw new EngineError('PROBE_FAILED', '영상 패킷의 시간축을 읽지 못했습니다.', 3);
+  const pts = (JSON.parse(r.stdout).packets || []).map((p) => Number(p.pts_time)).filter(Number.isFinite).sort((a, b) => a - b);
+  let min = Infinity, max = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const d = pts[i] - pts[i - 1];
+    if (d > 0) { min = Math.min(min, d); max = Math.max(max, d); }
+  }
+  return max - min > (ratio(stream.time_base).value || 0.001) + 0.000002;
+}
+
+// 같은 파일(경로·크기·수정시각)을 다시 검사하지 않는다 — 파일 추가·전환·렌더마다 불린다(ffprobe 2회, 약 0.15초)
+const inspectCache = new Map();
 export async function inspect(input) {
   const file = path.resolve(input);
   let stat;
@@ -22,6 +69,11 @@ export async function inspect(input) {
   } catch {
     throw new EngineError('INPUT_NOT_FOUND', `파일을 찾을 수 없습니다: ${file}`, 2);
   }
+  const key = `${file}|${stat.size}|${stat.mtimeMs}`;
+  if (!inspectCache.has(key)) inspectCache.set(key, probeMedia(file, stat).catch((e) => { inspectCache.delete(key); throw e; }));
+  return structuredClone(await inspectCache.get(key));
+}
+async function probeMedia(file, stat) {
   if (!stat.isFile()) throw new EngineError('INPUT_NOT_FILE', `파일이 아닙니다: ${file}`, 2);
   const ffprobe = requireTool('ffprobe');
   const r = await run(ffprobe, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file], { timeoutMs: 120000 });
@@ -35,7 +87,7 @@ export async function inspect(input) {
     if (st.codec_type === 'video' && st.disposition?.attached_pic !== 1) {
       const rFps = ratio(st.r_frame_rate);
       const aFps = ratio(st.avg_frame_rate);
-      const vfr = rFps.value > 0 && aFps.value > 0 && Math.abs(rFps.value - aFps.value) / rFps.value > 0.001;
+      const vfr = (rFps.value > 0 && aFps.value > 0 && Math.abs(rFps.value - aFps.value) / rFps.value > 0.001) || await variablePacketTiming(file, st);
       const transfer = st.color_transfer || null;
       const v = {
         index: st.index,
