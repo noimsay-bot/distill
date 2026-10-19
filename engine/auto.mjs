@@ -5,6 +5,7 @@ import { AUDIO_ALGORITHM_V2 } from './audio.mjs';
 import { neutralFromRgb, resolveColor } from './whitebalance.mjs';
 import { maskShapeAt, pixelFormat, planesOf, rasterizeMask, resolveTransfer, TRANSFER_CURVES } from './exposure.mjs';
 import { decodePcm } from './pcm.mjs';
+import { sourceAudioPath } from './media_io.mjs';
 import { EngineError } from './tools.mjs';
 import { decodeFrames } from './video_render.mjs';
 
@@ -21,7 +22,7 @@ const r1 = (v) => Math.round(v * 10) / 10;
 export async function autoAudio(src, { channels = null, maxSec = 180 } = {}) {
   if (!src.metadata.has_audio) throw new EngineError('NO_AUDIO', '원본에 음성이 없습니다.', 3);
   const end = Math.min(src.metadata.duration || maxSec, maxSec);
-  const pcm = await decodePcm(src.path, { start: 0, end });
+  const pcm = await decodePcm(sourceAudioPath(src), { start: 0, end });
   const sr = pcm.sampleRate;
   const use = (channels?.length ? channels : pcm.channels.map((_, i) => i)).filter((c) => c < pcm.channels.length);
   const win = Math.round(sr * 0.1);

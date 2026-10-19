@@ -34,8 +34,12 @@ export function findP2Contents(dir) {
 // 카메라 폴더의 영상 파일을 미리 병렬로 검사해 둔다(6개씩, 비동기). 아래 동기 probe()는 여기서 꺼내 쓴다.
 // 하나씩 동기로 검사하면 파일 수만큼 서버 전체가 멈췄다(파일당 약 0.1~0.2초).
 const probeCache = new Map(); // 경로 → ffprobe JSON | null
-export async function prefetchProbes(dirs) {
-  const files = dirs.flatMap((d) => (d && fs.existsSync(d) ? walk(path.resolve(d)) : [])).filter((f) => VIDEO_EXT.has(path.extname(f).toLowerCase()) && !probeCache.has(f));
+export function prefetchProbes(dirs, { shallow = false } = {}) {
+  return prefetchFiles(dirs.flatMap((d) => (d && fs.existsSync(d) ? (shallow ? shallowFiles(path.resolve(d)) : walk(path.resolve(d))) : [])));
+}
+// 파일 목록을 직접(파일 선택창에서 고른 것)
+export async function prefetchFiles(list) {
+  const files = list.filter((f) => VIDEO_EXT.has(path.extname(f).toLowerCase()) && !probeCache.has(f));
   let next = 0;
   const worker = async () => {
     for (let i = next++; i < files.length; i = next++) {
@@ -105,6 +109,11 @@ function findProxy(file) {
   return null;
 }
 
+// 폴더 바로 안의 파일만(소스 브라우저 미리보기)
+function shallowFiles(dir) {
+  try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(dir, e.name)); } catch { return []; }
+}
+
 function walk(dir, out = [], depth = 0) {
   if (depth > 6) return out;
   let entries = [];
@@ -123,6 +132,9 @@ function walk(dir, out = [], depth = 0) {
   }
   return out;
 }
+
+// 일반 카메라 샷의 key: 파일 경로·크기(같은 파일이면 같은 key)
+const fileKey = (files) => `file:${files.map((f) => `${path.resolve(f)}:${fs.statSync(f).size}`).join(',')}`;
 
 export class Library {
   constructor() {
@@ -153,26 +165,39 @@ export class Library {
   }
 
   // 폴더를 추가한다. P2 카드면 P2로, 아니면 일반 카메라 파일로 읽는다.
-  add(dir) {
+  // opts.only: 이 key의 샷만 넣는다(소스 브라우저에서 고른 클립). 이미 있는 샷(같은 key)은 다시 넣지 않는다.
+  // opts.shallow: 일반 파일은 폴더 바로 안만 찾는다(하위 폴더 제외). P2 카드는 카드 전체.
+  add(dir, { only = null, shallow = false } = {}) {
     const resolved = path.resolve(dir);
-    if (this.sources.some((s) => s.dir === resolved)) return;
+    if (!only && !shallow && this.sources.some((s) => s.dir === resolved)) return;
+    const keep = only && new Set(only);
     const contents = findP2Contents(resolved);
     const before = this.shots.length;
-    if (contents) this.addP2(contents);
+    if (contents) this.addP2(contents, keep);
     // P2가 아닌 파일(같은 메모리카드 안의 다른 폴더)도 함께 찾는다. CONTENTS 자체를 고른 경우는 제외(P2 내부 파일 중복 방지)
-    if (resolved !== contents) this.addFiles(resolved, !!contents);
-    if (this.shots.length === before && !this.unsupported.length)
+    // 소스 브라우저 미리보기(shallow)에서 P2 카드를 고르면 카드 클립만 보인다(EDIUS 소스 브라우저와 같게)
+    if (resolved !== contents && !(shallow && contents)) this.addFiles(resolved, !!contents, { keep, shallow });
+    // 고른 클립이 모두 이미 빈에 있으면 오류가 아니다(아무것도 더하지 않음)
+    if (this.shots.length === before && !this.unsupported.length && !(keep && [...keep].every((k) => this.hasKey(k))))
       throw new Error('영상 파일을 찾지 못했습니다. P2 카드의 CONTENTS 폴더나 카메라 폴더를 선택하세요.');
     this.shots.sort((a, b) => (a.shootStart || '').localeCompare(b.shootStart || '') || a.id.localeCompare(b.id));
   }
 
-  addP2(contents) {
+  hasKey(key) {
+    return this.shots.some((s) => s.key === key);
+  }
+
+  addP2(contents, keep = null) {
     const card = new P2Card(contents).load();
+    let added = 0;
     for (const s of card.shots) {
+      const key = `p2:${card.id}:${s.name}`;
+      if ((keep && !keep.has(key)) || this.hasKey(key)) continue;
+      added++;
       const id = this.uniqueId(s.name);
       const shot = {
         id,
-        key: `p2:${card.id}:${s.name}`,
+        key,
         label: s.label,
         source: 'p2',
         device: s.model || 'P2',
@@ -200,11 +225,29 @@ export class Library {
       this.shots.push(shot);
       this.byId.set(id, shot);
     }
-    this.sources.push({ dir: contents, type: 'p2', label: `P2 ${card.shots[0]?.model || ''} (${card.shots.length}샷)`.trim(), count: card.shots.length });
+    if (added) this.addSource({ dir: contents, type: 'p2', label: `P2 ${card.shots[0]?.model || ''}`.trim(), count: added });
+  }
+  // 같은 폴더에서 클립을 여러 번 나눠 넣으면 소스 항목 하나로 합친다
+  addSource(src) {
+    const s = this.sources.find((x) => x.dir === src.dir && x.type === src.type);
+    if (s) s.count += src.count;
+    else this.sources.push({ ...src });
+    for (const x of this.sources) x.label = `${x.label.replace(/ \(\d+샷\)$/, '')} (${x.count}샷)`;
   }
 
-  addFiles(dir, insideP2) {
-    const files = walk(dir);
+  // 파일 선택창에서 고른 파일들: 폴더별로 묶어 일반 카메라 파일로 넣는다(분할 파일은 고른 것끼리만 이어 붙임). 반환: 경로 순서대로 그 파일의 샷
+  addPaths(paths) {
+    const list = paths.map((p) => path.resolve(p));
+    const byDir = new Map();
+    for (const f of list) { const d = path.dirname(f); if (!byDir.has(d)) byDir.set(d, []); byDir.get(d).push(f); }
+    for (const [d, files] of byDir) this.addFiles(d, false, { list: files });
+    this.shots.sort((a, b) => (a.shootStart || '').localeCompare(b.shootStart || '') || a.id.localeCompare(b.id));
+    const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+    return list.map((f) => this.shots.find((s) => s.source === 'file' && s.files.some((x) => same(path.resolve(x), f)))).filter((s, i, a) => s && a.indexOf(s) === i);
+  }
+
+  addFiles(dir, insideP2, { keep = null, shallow = false, list = null } = {}) {
+    const files = list || (shallow ? shallowFiles(dir) : walk(dir));
     const groups = new Map();
     let count = 0;
     for (const f of files) {
@@ -222,14 +265,17 @@ export class Library {
     }
     for (const list of groups.values()) {
       list.sort((a, b) => a.order - b.order);
-      const shot = this.makeFileShot(list.map((x) => x.file));
+      const files = list.map((x) => x.file);
+      const key = fileKey(files);
+      if ((keep && !keep.has(key)) || this.hasKey(key)) continue;
+      const shot = this.makeFileShot(files);
       if (shot) {
         this.shots.push(shot);
         this.byId.set(shot.id, shot);
         count++;
       }
     }
-    if (count) this.sources.push({ dir, type: 'file', label: `${insideP2 ? '기타 ' : ''}카메라 파일 ${path.basename(dir) || dir} (${count}샷)`, count });
+    if (count) this.addSource({ dir, type: 'file', label: `${insideP2 ? '기타 ' : ''}카메라 파일 ${path.basename(dir) || dir}`, count });
   }
 
   makeFileShot(files) {
@@ -256,7 +302,7 @@ export class Library {
     const id = this.uniqueId(stem);
     return {
       id,
-      key: `file:${files.map((f) => `${path.resolve(f)}:${fs.statSync(f).size}`).join(',')}`,
+      key: fileKey(files),
       label: files.length > 1 ? `${path.basename(files[0])} 외 ${files.length - 1}` : path.basename(first.file),
       source: 'file',
       device: deviceName(first.file, first.info),
@@ -293,6 +339,7 @@ export class Library {
       shots: this.shots.map((s) => ({
         id: s.id,
         name: s.id,
+        key: s.key,
         label: s.label,
         source: s.source,
         device: s.device,

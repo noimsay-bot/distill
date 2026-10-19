@@ -22,9 +22,19 @@ async function makeP2LikeShot(ctx) {
     for (const [ch, f] of a.entries()) await run(ff, ['-v', 'error', '-y', '-ss', String(t), '-t', '1', '-i', ctx.files.stereo, '-af', `pan=mono|c0=c${ch}`, '-c:a', 'pcm_s16le', f]);
     parts.push({ v, a });
   }
+  // 카메라 프록시 흉내(H.264 + 소리): 길이가 같은 것과 다른 것
+  const prox = path.join(dir, 'P0.MOV'), proxBad = path.join(dir, 'P0_short.MOV');
+  await run(ff, ['-v', 'error', '-y', '-i', parts[0].v, '-i', parts[0].a[0], '-map', '0:v', '-map', '1:a', '-vf', 'scale=320:-2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', prox]);
+  await run(ff, ['-v', 'error', '-y', '-t', '0.4', '-i', prox, '-c', 'copy', proxBad]);
+  // 조각 프레임 수 = 실제 영상 패킷 수(실제 P2 클립 XML의 Duration과 같다 — 묶음 검증이 이 값과 대조한다)
+  const packets = async (f) => parseInt((await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', f])).stdout, 10);
+  for (const p of parts) p.frames = await packets(p.v);
   return {
-    p2shot: { id: 'p2shot', label: 'P2SHOT', source: 'p2', video: parts.map((p) => ({ file: p.v, frames: 30 })), channels: [0, 1].map((ch) => ({ role: `ch${ch + 1}`, inputs: parts.map((p) => p.a[ch]) })) },
+    p2shot: { id: 'p2shot', label: 'P2SHOT', source: 'p2', video: parts.map((p) => ({ file: p.v, frames: p.frames })), channels: [0, 1].map((ch) => ({ role: `ch${ch + 1}`, inputs: parts.map((p) => p.a[ch]) })) },
     fileshot: { id: 'fileshot', label: 'FILE', source: 'file', video: [{ file: ctx.files.video, frames: 299 }], channels: [] },
+    // 한 조각 P2 클립(대부분의 클립): 영상 원본을 그대로 쓰고 음성만 합친다
+    p2one: { id: 'p2one', label: 'P2ONE', source: 'p2', seconds: parts[0].frames / (30000 / 1001), frames: parts[0].frames, video: [{ file: parts[0].v, frames: parts[0].frames }], channels: [0, 1].map((ch) => ({ role: ch ? 'ambient' : 'voice', inputs: [parts[0].a[ch]] })), proxy: prox },
+    p2bad: { id: 'p2bad', label: 'P2BAD', source: 'p2', seconds: parts[1].frames / (30000 / 1001), frames: parts[1].frames, video: [{ file: parts[1].v, frames: parts[1].frames }], channels: [0, 1].map((ch) => ({ role: ch ? 'ambient' : 'voice', inputs: [parts[1].a[ch]] })), proxy: proxBad },
   };
 }
 
@@ -290,6 +300,11 @@ test('BIN-shot 빈 샷 → 복구 작업(P2 묶음: 영상 스트림 복사 + �
   assert.ok(r.body.working_copy?.note.includes('P2 묶음'), JSON.stringify(r.body.working_copy));
   assert.equal(src.origin.length, 2 + 4, '원본 파일(영상 2 + 음성 2채널×2조각) 출처 기록');
   for (const o of src.origin) assert.equal(o.sha256, await sha256File(o.path));
+  // 같은 샷을 다시 열면 복구 목록에 새로 쌓지 않고 그 항목을 연다
+  const n = r.body.workspace.items.length;
+  const again = await call('/api/restore/new-shot', { name: 'p2shot' });
+  assert.equal(again.body.reopened, true);
+  assert.equal(again.body.workspace.items.length, n, '같은 샷이 복구 목록에 두 번 쌓임');
   assert.equal(r.body.info.audio[0].channels, 2, '채널이 한 스트림으로 합쳐지지 않음');
   assert.equal(r.body.info.video[0].codec, (await (await import('../engine/media_io.mjs')).inspect(shots.p2shot.video[0].file)).video[0].codec, '영상이 재인코딩됨');
   // 묶음 음성 채널 1 = 원본 조각 1·2 채널 1을 이은 것(샘플 동일)
@@ -303,6 +318,73 @@ test('BIN-shot 빈 샷 → 복구 작업(P2 묶음: 영상 스트림 복사 + �
   assert.equal(f.body.working_copy, null);
   assert.equal((await call('/api/restore/new-shot', { name: 'nope' })).body.code, 'NO_SHOT');
   t.diagnostic(JSON.stringify({ note: r.body.working_copy.note, origin: src.origin.length }));
+});
+
+test('P2-direct 한 조각 P2: 영상 원본 그대로(복사 없음) + 음성 작업 WAV → 미리듣기·렌더·원본 확인', async (t) => {
+  const s = shots.p2one;
+  const before = await Promise.all([s.video[0].file, ...s.channels.map((c) => c.inputs[0])].map(sha256File));
+  const r = await call('/api/restore/new-shot', { name: 'p2one' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const src = r.body.project.sources[0];
+  assert.equal(src.path, path.resolve(s.video[0].file), '영상은 카드 원본 그대로여야 함');
+  assert.match(src.audio.path, /p2one\.audio\.wav$/);
+  assert.match(r.body.working_copy.note, /복사 없음/);
+  assert.equal(r.body.info.audio[0].channels, 2);
+  assert.equal(r.body.info.video[0].codec, (await (await import('../engine/media_io.mjs')).inspect(s.video[0].file)).video[0].codec);
+  assert.equal(src.origin.length, 3);
+  // 화면 표시: 길이가 같은 카메라 프록시를 그대로 보낸다(다시 변환하지 않음, Range 지원)
+  assert.equal(src.display_proxy, path.resolve(s.proxy));
+  const vr = await fetch(base + '/api/restore/video', { headers: { Range: 'bytes=0-99' } });
+  assert.equal(vr.status, 206);
+  assert.equal(Number(vr.headers.get('content-range').split('/')[1]), fs.statSync(s.proxy).size, '카메라 프록시가 아닌 다른 파일을 보냄');
+  await vr.arrayBuffer();
+  // 음성 WAV 채널 = 원본 채널 파일(샘플 동일)
+  const { decodePcm } = await import('../engine/pcm.mjs');
+  const w = await decodePcm(src.audio.path);
+  for (const ch of [0, 1]) {
+    const a = await decodePcm(s.channels[ch].inputs[0]);
+    assert.ok(a.channels[0].every((v, i) => v === w.channels[ch][i]), `채널 ${ch + 1} 샘플이 다름`);
+  }
+  // 미리듣기·렌더(음성 복구, 영상은 원본 MXF에서 스트림 복사)
+  await call('/api/restore/filter', { id: 'audio_restore', enabled: true, params: { strength: 30 } });
+  assert.equal((await call('/api/restore/preview', { start: 0, duration: 0.8 })).status, 200);
+  const out = path.join(ctx.dir, 'p2one_restored.mov');
+  assert.equal((await call('/api/restore/render', { output: out })).status, 200);
+  const job = await waitJob();
+  assert.equal(job.ok, true, JSON.stringify(job.error));
+  assert.ok(job.report.sources.every((x) => x.unchanged));
+  const oi = await (await import('../engine/media_io.mjs')).inspect(out);
+  assert.equal(oi.audio[0].channels, 2);
+  assert.equal(oi.video[0].codec, r.body.info.video[0].codec, '영상이 재인코딩됨');
+  // 영상 효과만 켠 렌더(.mkv FFV1): 음성은 작업 WAV에서 그대로 복사된다
+  await call('/api/restore/filter', { id: 'audio_restore', enabled: false });
+  await call('/api/restore/filter', { id: 'video_denoise', enabled: true, params: { strength: 20 } });
+  const mkv = path.join(ctx.dir, 'p2one_dn.mkv');
+  assert.equal((await call('/api/restore/render', { output: mkv })).status, 200);
+  const job2 = await waitJob();
+  assert.equal(job2.ok, true, JSON.stringify(job2.error));
+  const mi = await (await import('../engine/media_io.mjs')).inspect(mkv);
+  assert.equal(mi.audio[0]?.channels, 2, '영상 효과 렌더에 음성이 빠짐');
+  const ma = await decodePcm(mkv);
+  assert.ok(w.channels[1].slice(0, 4800).every((v, i) => Math.abs(v - ma.channels[1][i]) < 1e-6), '영상 효과 렌더의 음성이 원본 채널과 다름');
+  // 다시 열면(빼고 다시 넣기) 음성 WAV를 다시 쓴다
+  await call('/api/restore/remove', { index: r.body.workspace.active });
+  const again = await call('/api/restore/new-shot', { name: 'p2one' });
+  assert.match(again.body.working_copy.note, /다시 씀/);
+  // 작업 음성 파일이 바뀌면 원본 확인에서 잡아낸다
+  fs.appendFileSync(src.audio.path, Buffer.alloc(4));
+  const v = await call('/api/restore/validate', {});
+  assert.ok(v.body.validation.issues.some((i) => i.code === 'SOURCE_CHANGED'), JSON.stringify(v.body.validation));
+  assert.deepEqual(await Promise.all([s.video[0].file, ...s.channels.map((c) => c.inputs[0])].map(sha256File)), before, '원본이 바뀜');
+  await call('/api/restore/remove', { index: again.body.workspace.active });
+  t.diagnostic(r.body.working_copy.note);
+});
+
+test('P2-direct 길이가 다른 카메라 프록시는 화면 표시에 쓰지 않는다', async () => {
+  const r = await call('/api/restore/new-shot', { name: 'p2bad' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.project.sources[0].display_proxy, undefined);
+  await call('/api/restore/remove', { index: r.body.workspace.active });
 });
 
 test('AUTO-gui 자동 복구 제안 API(측정만 — 프로젝트는 바꾸지 않음)', async () => {

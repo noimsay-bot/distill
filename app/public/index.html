@@ -27,12 +27,46 @@ body.mode-restore #pMonitor, body.mode-restore #pSeq, body.mode-restore .only-ed
 .fc-tabs .listen { display: none; margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 11px; background: var(--focus); color: #fff; }
 #pPlayer.listening .listen, #pRecorder.listening .listen { display: inline; }
 .opened { display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow: auto; }
+.presetForm { margin-top: 6px; padding: 6px; border: 1px solid var(--separator); border-radius: 4px; }
+.presetForm .pgrid { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; font-size: 12px; }
+.verify { margin-top: 6px; font-size: 11px; display: grid; grid-template-columns: auto auto auto; gap: 1px 10px; }
+.verify .fail { color: var(--danger); } .verify .unknown { color: var(--text-faint); }
+.opened .item { display: flex; gap: 2px; min-width: 0; }
+.opened .item > button[data-i] { flex: 1; min-width: 0; }
+.opened button.rm { flex: none; color: var(--text-faint); padding: 3px 5px; }
+.opened button.rm:hover { color: var(--text); }
 .opened button { text-align: left; background: none; border: 1px solid transparent; border-radius: 3px; padding: 3px 6px; color: var(--text); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .opened button:hover { border-color: var(--separator); }
 .opened button.on { border-color: var(--focus); }
 .opened button .fx { margin-left: 6px; padding: 0 4px; border-radius: 3px; font-size: 10px; background: var(--separator); color: var(--text-dim); }
 .exitdlg { background: var(--panel-bg); color: var(--text); border: 1px solid var(--separator); border-radius: 6px; padding: 14px 16px; max-width: 440px; }
 .exitdlg::backdrop { background: rgba(0,0,0,.5); }
+.binview { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.bfsplit { flex: 1; min-height: 120px; display: grid; grid-template-columns: minmax(110px, 38%) 1fr; gap: 4px; margin-top: 4px; }
+.bfsplit > div { min-height: 0; border: 1px solid var(--separator); border-radius: 4px; overflow: hidden; display: flex; flex-direction: column; }
+.tree { flex: 1; overflow: auto; padding: 4px 0; font-size: 12px; outline: none; }
+.clipgrid { flex: 1; overflow: auto; padding: 6px; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); align-content: start; gap: 6px; outline: none; }
+.clipgrid .grp { grid-column: 1 / -1; }
+.clip { cursor: default; border: 2px solid transparent; border-radius: 4px; padding: 2px; user-select: none; }
+.clip:hover { background: var(--hover); }
+.clip.sel { border-color: var(--focus); background: var(--hover); }
+.clip.tl { box-shadow: inset 0 -2px 0 var(--render-green); }
+.clip .cthumb { position: relative; aspect-ratio: 16 / 10; background: #000; border-radius: 3px; overflow: hidden; display: grid; place-items: center; }
+.clip .cthumb img { max-width: 100%; max-height: 100%; pointer-events: none; }
+.clip .tc { position: absolute; right: 3px; bottom: 2px; font: 9px var(--mono); color: #fff; text-align: right; line-height: 1.2; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+.clip .badges { position: absolute; left: 3px; top: 2px; display: flex; gap: 2px; }
+.clip .nm { font-size: 11px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clipline { font-size: 11px; margin-top: 3px; min-height: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree .node { display: flex; align-items: center; gap: 4px; padding: 2px 6px; cursor: default; white-space: nowrap; border-radius: 3px; }
+.tree .node:hover { background: var(--hover); }
+.tree .node.sel { background: var(--clip-selected); color: #fff; }
+.tree .node.dim { opacity: .5; }
+.tree .tw { width: 14px; text-align: center; flex: none; color: var(--text-faint); cursor: pointer; }
+.tree .grp { padding: 6px 8px 2px; font-size: 11px; color: var(--text-faint); }
+.tree .name { overflow: hidden; text-overflow: ellipsis; }
+.tag { font-size: 10px; padding: 0 4px; border-radius: 3px; background: var(--separator); color: var(--text-dim); flex: none; }
+.tag.p2 { background: #2a5d8f; color: #fff; }
+.treesel { margin-top: 6px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .opened button .dir { color: var(--text-faint); margin-left: 6px; font-size: 11px; }
 /* 모드 전환 */
 .modeseg { display: inline-flex; border: 1px solid var(--button-border); border-radius: 5px; overflow: hidden; margin-left: 10px; }
@@ -41,8 +75,9 @@ body.mode-restore #pMonitor, body.mode-restore #pSeq, body.mode-restore .only-ed
 
 /* 모니터 · 플레이어 · 레코더 */
 .monitor .fc-body { display: flex; flex-direction: column; padding: 0; background: var(--monitor-bg); }
-.screen { flex: 1; min-height: 0; display: grid; place-items: center; padding: 6px; }
-.viewer { position: relative; background: #000; width: 100%; max-height: 100%; aspect-ratio: 16 / 9; user-select: none; touch-action: none; }
+/* 화면 칸은 보이는 영역 안에 들어가야 한다: .screen 크기(컨테이너)에서 폭과 높이 중 작은 쪽에 맞춘다(예전엔 폭에 맞춰 아래가 잘림) */
+.screen { flex: 1; min-height: 0; display: grid; place-items: center; padding: 6px; container-type: size; }
+.viewer { --ar: 1.7778; position: relative; background: #000; width: min(100cqw, 100cqh * var(--ar)); aspect-ratio: 16 / 9; user-select: none; touch-action: none; }
 .viewer img, .viewer video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .viewer img { object-fit: fill; }
 .viewer video { object-fit: contain; background: #000; }
@@ -146,6 +181,8 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
 .tl-canvas { position: relative; min-width: 0; min-height: 0; overflow: hidden; cursor: default; }
 .tl-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .tl-canvas.drop { outline: 2px dashed var(--focus); outline-offset: -2px; }
+.monitor.drop, #pTimeline.drop { outline: 2px dashed var(--focus); outline-offset: -3px; }
+#loopBtn.on { border-color: var(--focus); color: var(--hot-text); }
 @media (max-width: 1200px) {
   html, body { overflow: auto; }
   .app { height: auto; min-height: 100vh; }
@@ -214,6 +251,7 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
           <button class="btn small" id="seqCut" title="재생 헤드에서 자르기 (C)">✂ 자르기</button>
           <button class="btn small" id="seqDel" title="선택 클립 삭제·뒤를 당김 (Delete)">삭제</button>
           <button class="btn small primary" id="seqRestore" title="선택 클립을 복구 모드에서 열기">복구</button>
+          <button class="btn small" id="seqOrig" title="선택 클립을 복구 결과 대신 원본으로 되돌리기(복구 결과 파일은 지우지 않음)" disabled>원본으로</button>
         </div>
       </div>
       <div class="fc-body flush">
@@ -268,6 +306,7 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
           </div>
           <div class="transport">
             <button class="btn primary" id="playBtn" disabled>▶ 재생</button>
+            <button class="btn small" id="loopBtn" title="작업 구간(I~O)을 끊김 없이 반복 재생">↻ 반복</button>
             <div class="seg" id="ab"><button data-k="orig">A 원본</button><button data-k="processed" class="on">B 복구</button><button data-k="removed">제거 성분</button></div>
             <span class="tc" id="tc">--:--:--:--</span>
             <span class="small muted" id="selInfo"></span>
@@ -292,9 +331,23 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
         <div class="fc-body" id="binBody" style="display:flex;flex-direction:column">
           <div id="binTab" style="display:flex;flex-direction:column;min-height:0;flex:1">
             <div class="row">
-              <input type="text" id="cardDir" style="flex:1" placeholder="P2 카드(E:\CONTENTS) 또는 카메라 폴더">
-              <button class="btn primary" id="loadBtn" title="목록을 새로 만듭니다">불러오기</button>
-              <button class="btn" id="addBtn" title="지금 목록에 이 폴더를 더합니다">+</button>
+              <div class="seg" id="binView"><button data-v="folder" class="on" title="폴더 트리 + 미리보기">폴더</button><button data-v="list" title="빈에 넣은 클립 목록(자동 분석·자동 정렬)">목록</button></div>
+              <span class="small muted" id="binCount" style="margin-left:auto"></span>
+            </div>
+            <div class="binview" id="binFolder">
+              <div class="row"><input type="text" id="browseDir" style="flex:1;width:0" placeholder="폴더 경로 (Enter로 이동)" title="경로를 입력하고 Enter"><button class="btn small" id="treeRefresh" title="드라이브 다시 읽기(카드를 꽂은 뒤)">↻</button><button class="btn small" id="pickFiles" title="영상 파일을 골라(여러 개 가능) 빈에 넣고 타임라인 끝에 얹습니다">파일…</button></div>
+              <div class="bfsplit">
+                <div><div class="tree" id="tree" tabindex="0"></div></div>
+                <div><div class="clipgrid" id="clipGrid" tabindex="0"><div class="grp faint">왼쪽에서 폴더를 고르면 그 폴더의 영상이 보입니다.</div></div></div>
+              </div>
+              <div class="row" style="gap:6px;margin-top:3px"><div class="clipline mono" id="clipLine" style="flex:1;margin:0"></div><span class="small" id="treeStatus"></span>
+                <span class="small muted" title="클릭: 고르고 모니터에서 보기(Ctrl·Shift로 여러 개, Ctrl+A 전부, 화살표로 이동) · Shift+Enter: 고른 클립을 타임라인 끝에 내리기 · 더블클릭·끌어 놓기도 됨 · 폴더 더블클릭: 펼치기 · 경로 칸에 입력하고 Enter: 그 폴더로">Shift+Enter: 타임라인 ⓘ</span></div>
+            </div>
+            <div class="binview" id="binList" style="display:none">
+            <div class="row">
+              <input type="text" id="cardDir" style="flex:1;width:0" placeholder="P2 카드(E:\CONTENTS) 또는 카메라 폴더 — 하위 폴더까지 한꺼번에">
+              <button class="btn primary" id="loadBtn" title="목록을 새로 만듭니다(하위 폴더 포함)">불러오기</button>
+              <button class="btn" id="addBtn" title="지금 목록에 이 폴더를 더합니다(하위 폴더 포함)">+</button>
             </div>
             <div class="small muted" id="cardInfo" style="margin-top:4px">카드나 카메라 폴더를 불러오세요. P2는 영상·음성 4채널·연결 클립을 한 샷으로 묶습니다.</div>
             <div class="row" style="margin-top:6px">
@@ -321,6 +374,7 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
             </details>
             <div class="status" id="arStatus"></div>
             <div class="hint">클릭: 모니터에서 보기 · 더블클릭/끌어 놓기: 타임라인에 추가 · 분류 클릭: 싱크/스케치 바꾸기</div>
+            </div>
           </div>
           <div id="projTab" style="display:none">
             <div class="row" style="margin-top:4px"><button class="btn primary" id="newBtn" title="작업할 파일을 여러 개 한 번에 고를 수 있습니다(Ctrl/Shift+클릭). 불러올 때마다 목록에 쌓입니다.">파일 불러오기…</button></div>
@@ -351,7 +405,8 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
             <div class="fx-head"><input type="checkbox" id="aEnabled" disabled><b>음성 복구 사용</b><select id="aAlgo" class="tools" title="감쇠 알고리즘"><option value="nrs-spectral-attenuation-2">v2 (MCRA + log-MMSE)</option><option value="nrs-spectral-attenuation-1">v1 (파워 차감, 예전 프로젝트)</option></select></div>
             <div class="sect">처리할 채널</div>
             <div class="chans" id="aChans"></div>
-            <div class="pdesc" style="margin-top:3px">체크한 채널만 잡음을 줄이고, 나머지 채널은 원본 그대로 둡니다. 보통 인터뷰 마이크 채널만 고릅니다.</div>
+            <div class="pdesc" style="margin-top:3px">체크한 채널만 잡음을 줄이고, 나머지 채널은 원본 그대로 둡니다. 채널마다 다른 목소리가 들어 있으면 채널마다 따로 설정합니다 — 파형 위 CH 탭으로 채널을 고르면 아래 값이 그 채널 것이 됩니다. 자동 복구도 켠 채널마다 따로 잽니다.</div>
+            <div class="small" id="aEditCh" style="margin-top:4px"></div>
             <div id="aParams"></div>
             <div class="sect">잡음 샘플 구간</div>
             <div class="pdesc">말소리 없이 잡음만 있는 구간. 이 구간의 소리를 "잡음"으로 보고 전체에서 그만큼 줄입니다. 없으면 자동으로 추정합니다.</div>
@@ -468,10 +523,28 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
               <div class="pdesc" style="margin-top:3px">파일 이름: 날짜 · 문구 · 내용_취재기자 영상취재 (예: 20261018 방통위 브리핑_윤재영 정철원). 문구·이름은 비우면 빠집니다.</div>
               <div class="row" style="margin-top:6px"><span class="small muted" style="width:52px">저장 위치</span><input type="text" id="outDir" style="flex:1"><button class="btn icon" id="revealBtn" title="폴더 열기">📂</button></div>
               <div class="fname" id="fname"></div>
-              <div class="hint" style="margin-top:4px">XDCAM HD422 · MPEG-2 50Mbps CBR · MXF · 1080i 29.97 TFF · PCM 16bit 2ch(CH1 음성 · CH2 현장음) — EDIUS 프리셋 값 기준(송출 규격 미확정, 인제스트 미검증)</div>
+              <div class="row" style="margin-top:6px"><span class="small muted" style="width:52px">프리셋</span><select id="presetSel" style="flex:1;width:0"></select><button class="btn small" id="presetEditBtn" title="프리셋 값 보기·새 프리셋 만들기">편집</button></div>
+              <div class="hint" id="presetDesc" style="margin-top:3px"></div>
+              <div id="presetForm" class="presetForm" style="display:none">
+                <div class="pgrid">
+                  <label for="pfName">이름</label><input type="text" id="pfName" maxlength="60">
+                  <label for="pfRate">영상 비트레이트</label><span class="row"><input type="number" id="pfRate" min="10" max="80" step="1" style="width:70px"><span class="small muted">Mbps (CBR, 10~80)</span></span>
+                  <label for="pfGop">GOP 길이</label><span class="row"><input type="number" id="pfGop" min="1" max="30" step="1" style="width:70px"><span class="small muted">B프레임</span><input type="number" id="pfB" min="0" max="2" step="1" style="width:50px"></span>
+                  <label for="pfScan">주사 방식</label><select id="pfScan"><option value="tff">인터레이스 TFF</option><option value="bff">인터레이스 BFF</option><option value="progressive">프로그레시브</option></select>
+                  <label for="pfPix">크로마</label><select id="pfPix"><option value="yuv422p">4:2:2</option><option value="yuv420p">4:2:0</option></select>
+                  <label for="pfAudio">오디오</label><select id="pfAudio"><option value="pcm_s16le">PCM 16bit</option><option value="pcm_s24le">PCM 24bit</option></select>
+                  <label for="pfLayout">오디오 트랙</label><select id="pfLayout"><option value="mono_tracks">모노 트랙 2개 (CH1 · CH2)</option><option value="stereo">스테레오 트랙 1개</option></select>
+                  <label for="pfTc">타임코드</label><select id="pfTc"><option value="df">드롭프레임 00:00:00;00</option><option value="ndf">논드롭 00:00:00:00</option></select>
+                </div>
+                <div class="pdesc">해상도·프레임레이트는 프로젝트(1920×1080 29.97)를 따르고, 오디오는 2채널(CH1 음성 · CH2 현장음) 48kHz입니다. 원본이 인터레이스인데 프로그레시브를 고르면 melt가 디인터레이스합니다. 오디오 트랙·타임코드는 인코드 뒤 마무리 단계에서 정합니다(영상은 다시 인코드하지 않음, 소리는 샘플 그대로). 설치된 ffmpeg가 지원하지 않는 값은 저장하지 않습니다. XDCAM 식별자는 기본값(4:2:2 50M TFF)과 같을 때만 붙습니다.</div>
+                <div class="row" style="margin-top:6px"><button class="btn small primary" id="pfSave">새 프리셋으로 저장</button><button class="btn small" id="pfUpdate">이 프리셋 고치기</button><button class="btn small" id="pfDelete">삭제</button><span style="flex:1"></span><button class="btn small" id="pfClose">닫기</button></div>
+                <div class="status" id="pfStatus"></div>
+              </div>
+              <div class="hint" style="margin-top:4px">기본 프리셋은 실제 인제스트된 정제본(EDIUS 출력)을 분석한 형식입니다. 송출 규격 문서는 없고, 이 앱 출력의 인제스트 수용은 아직 확인 전입니다. 출력 뒤 ffprobe로 다시 읽어 프리셋과 대조한 보고서(.export_report.json)를 같은 폴더에 씁니다.</div>
               <div class="row" style="margin-top:8px"><button class="autobtn" id="exportBtn" style="margin:0" disabled>타임라인 MPEG-2 출력</button><button class="btn" id="xCancelBtn" style="display:none">중지</button></div>
               <div class="progress" id="exProgress" style="display:none"><div></div></div>
               <div class="status" id="exStatus">빈에서 클립을 타임라인에 넣고(또는 자동 정렬) 컷편집한 뒤 출력하세요.</div>
+              <div id="exVerify"></div>
             </div>
             <div class="only-restore">
               <div class="sect" style="margin-top:4px">복구 렌더 (지금 클립)</div>
@@ -484,6 +557,8 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
               <div class="progress" id="rProgress" style="display:none"><div></div></div>
               <div class="status" id="rStatus">영상 효과를 쓰면 무손실 .mkv(FFV1), 음성만이면 영상은 그대로 복사합니다. 보고서(.restoration_report.json)를 함께 씁니다.</div>
               <div id="report"></div>
+              <div class="row" id="toSeqRow" style="margin-top:6px;display:none"><button class="btn primary" id="toSeqBtn" style="flex:1">편집 타임라인 클립에 넣기</button></div>
+              <div class="status" id="toSeqStatus"></div>
             </div>
           </div>
           <div class="warnlist" id="vWarn"></div>

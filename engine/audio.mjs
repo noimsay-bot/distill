@@ -19,12 +19,18 @@ export const AUDIO_ALGORITHM = 'nrs-spectral-attenuation-1';
 const N_FFT = 2048;
 const HOP = 512; // 75% 겹침, sqrt-Hann 분석/합성 창 → 이득 1이면 완전 재구성
 
+// 채널마다 따로 둘 수 있는 값(channel_params[채널] = 이 키들 중 일부). 없는 키는 공통 값을 쓴다.
+// P2 4채널처럼 채널마다 다른 목소리·잡음이 들어 있을 때 채널별로 강도·잡음 샘플 등을 따로 정한다.
+export const CHANNEL_KEYS = ['strength', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'eq', 'noise_profile', 'bypass_ranges', 'attack_ms', 'release_ms', 'speech_protect'];
+export const channelParams = (p, ci) => ({ ...p, ...(p.channel_params?.[ci] || {}) });
+const paramsActive = (p) => (p.wet ?? 100) > 0 && ((p.strength || 0) > 0 || (p.highpass_hz || 0) > 0 || (p.notch_hz || 0) > 0 || (p.eq || []).some((b) => b.gain_db));
+// 처리하는 채널(channels, 없으면 전부) 중 하나라도 실제로 바꾸면 켜진 것. 채널 수를 모르면 공통 값과 채널별 값을 모두 본다
 export function isAudioActive(filter) {
   if (!filter?.enabled) return false;
   const p = filter.params || {};
-  const wet = p.wet ?? 100;
-  if (wet <= 0) return false; // 원음 100% = 원본과 동일
-  return (p.strength || 0) > 0 || (p.highpass_hz || 0) > 0 || (p.notch_hz || 0) > 0 || (p.eq || []).some((b) => b.gain_db);
+  const cps = p.channel_params || [];
+  const idx = Array.isArray(p.channels) ? p.channels : [...cps.keys(), -1];
+  return idx.some((ci) => paramsActive(ci < 0 ? p : channelParams(p, ci)));
 }
 
 export function validateAudioParams(p) {
@@ -57,6 +63,16 @@ export function validateAudioParams(p) {
     if (end_sec - start_sec < 0.25) bad('잡음 샘플 구간은 0.25초 이상이어야 합니다.');
   }
   for (const r of p.bypass_ranges || []) if (!(r.end_sec > r.start_sec)) bad('bypass_ranges 구간이 올바르지 않습니다.');
+  if (p.channel_params != null) {
+    if (!Array.isArray(p.channel_params) || p.channel_params.length > 64) bad('channel_params는 채널별 설정 배열이어야 합니다.');
+    for (const [ci, cp] of p.channel_params.entries()) {
+      if (cp == null) continue;
+      if (typeof cp !== 'object' || Array.isArray(cp)) bad(`channel_params[${ci}]는 설정 객체여야 합니다.`);
+      const extra = Object.keys(cp).filter((k) => !CHANNEL_KEYS.includes(k));
+      if (extra.length) bad(`채널별로 바꿀 수 없는 값입니다: ${extra.join(', ')}`);
+      validateAudioParams({ ...cp, channel_params: null });
+    }
+  }
 }
 
 // ---------------------------------------------------------------- 바이쿼드 (RBJ Audio EQ Cookbook)
@@ -451,30 +467,36 @@ export function spectralAttenuateV2(x, sr, opts) {
 // channels: Float32Array[] (채널별), sr: 샘플레이트, clipStartSec: 클립이 원본에서 시작하는 시각
 export function processAudio(channels, sr, params, { clipStartSec = 0 } = {}) {
   validateAudioParams(params);
-  const p = { strength: 0, wet: 100, attack_ms: 50, release_ms: 300, speech_protect: 50, ...params };
+  const base = { strength: 0, wet: 100, attack_ms: 50, release_ms: 300, speech_protect: 50, ...params };
   // 알고리즘을 지정하지 않은 예전 프로젝트는 v1 그대로(재현성)
-  const algorithm = p.algorithm || AUDIO_ALGORITHM;
-  const filters = preFilters(p, sr);
+  const algorithm = base.algorithm || AUDIO_ALGORITHM;
   const toSample = (sec) => Math.round((sec - clipStartSec) * sr);
-  const noiseRange = p.noise_profile ? [toSample(p.noise_profile.start_sec), toSample(p.noise_profile.end_sec)] : null;
-  if (noiseRange && (noiseRange[0] < 0 || noiseRange[1] > channels[0].length)) throw new EngineError('BAD_PARAM', '잡음 샘플 구간이 클립 범위를 벗어났습니다.', 2);
-  const wet = p.wet / 100;
   const xfade = Math.round(0.01 * sr); // 바이패스 경계 10ms 크로스페이드
-  const bypass = (p.bypass_ranges || []).map((r) => [toSample(r.start_sec), toSample(r.end_sec)]);
   const outputs = [];
   let stats;
+  const channelStats = [], channelPipelines = [];
   let clipIn = 0, clipOut = 0;
   // channels: 처리할 채널 번호(0부터). 없으면 전부. 빠진 채널은 원본 그대로(샘플 동일)
-  const only = Array.isArray(p.channels) ? new Set(p.channels) : null;
+  const only = Array.isArray(base.channels) ? new Set(base.channels) : null;
+  const perChannel = Array.isArray(base.channel_params) && base.channel_params.some(Boolean);
   for (const [ci, x] of channels.entries()) {
     if (only && !only.has(ci)) {
       outputs.push(x);
       continue;
     }
+    // 이 채널의 값 = 공통 값 + 채널별 값(channel_params[ci])
+    const p = channelParams(base, ci);
+    const filters = preFilters(p, sr);
+    const noiseRange = p.noise_profile ? [toSample(p.noise_profile.start_sec), toSample(p.noise_profile.end_sec)] : null;
+    if (noiseRange && (noiseRange[0] < 0 || noiseRange[1] > x.length)) throw new EngineError('BAD_PARAM', `잡음 샘플 구간이 클립 범위를 벗어났습니다(CH${ci + 1}).`, 2);
+    const wet = p.wet / 100;
+    const bypass = (p.bypass_ranges || []).map((r) => [toSample(r.start_sec), toSample(r.end_sec)]);
     let y = x;
     for (const f of filters) y = applyBiquad(y, f.k, sr);
     const r = (algorithm === AUDIO_ALGORITHM_V2 ? spectralAttenuateV2 : spectralAttenuate)(y, sr, { strength: p.strength, attackMs: p.attack_ms, releaseMs: p.release_ms, speechProtect: p.speech_protect / 100, noiseRange });
     stats = r.stats;
+    channelStats[ci] = r.stats;
+    channelPipelines.push(`CH${ci + 1}: ${[...filters.filter((f) => f.name).map((f) => f.name), p.strength > 0 ? `strength=${p.strength} (${r.stats.mode}, max ${r.stats.att_db.toFixed(1)}dB)` : 'strength=0', p.bypass_ranges?.length ? `bypass ×${p.bypass_ranges.length}` : null, `wet=${p.wet}%`].filter(Boolean).join(' · ')}`);
     y = r.y;
     const o = new Float32Array(x.length);
     for (let i = 0; i < x.length; i++) {
@@ -492,9 +514,12 @@ export function processAudio(channels, sr, params, { clipStartSec = 0 } = {}) {
     }
     outputs.push(o);
   }
-  const pipeline = [
+  // 채널별 값이 있으면 채널마다 한 줄, 없으면 예전과 같은 한 줄(보고서 호환)
+  const p = base;
+  const filters = preFilters(p, sr);
+  const pipeline = perChannel ? [`${algorithm} 채널별`, ...channelPipelines] : [
     ...filters.filter((f) => f.name).map((f) => f.name),
-    p.strength > 0 ? `${algorithm} strength=${p.strength} (${stats.mode}, max ${stats.att_db.toFixed(1)}dB)` : null,
+    p.strength > 0 && stats ? `${algorithm} strength=${p.strength} (${stats.mode}, max ${stats.att_db.toFixed(1)}dB)` : null,
     p.bypass_ranges?.length ? `bypass ranges ×${p.bypass_ranges.length}` : null,
     `wet=${p.wet}%`,
   ].filter(Boolean);
@@ -502,7 +527,7 @@ export function processAudio(channels, sr, params, { clipStartSec = 0 } = {}) {
   if (clipOut > 0) warnings.push({ code: 'OUTPUT_CLIPPING', message: `출력에 클리핑 샘플 ${clipOut}개(0dBFS 이상)가 있습니다. EQ 부스트를 줄이세요.` });
   if ((p.notch_hz || 0) > 0 && (p.notch_harmonics || 0) >= 1) warnings.push({ code: 'NOTCH_SPEECH_OVERLAP', message: `노치 고조파(${p.notch_hz * 2}Hz 이상)는 남성 목소리 기본음(약 85~180Hz)과 겹쳐 음성 성분도 깎을 수 있습니다. 험이 실제로 있을 때만 쓰세요.` });
   if (clipIn > 0) warnings.push({ code: 'SOURCE_CLIPPING', message: `원본에 이미 클리핑된 샘플 ${clipIn}개가 있습니다. 잘린 파형은 복구할 수 없습니다.` });
-  return { channels: outputs, pipeline, warnings, stats: { ...stats, algorithm, clip_in: clipIn, clip_out: clipOut } };
+  return { channels: outputs, pipeline, warnings, stats: { ...stats, algorithm, clip_in: clipIn, clip_out: clipOut, ...(perChannel && { channels: channelStats.map((s, ci) => s && { channel: ci + 1, mode: s.mode, att_db: s.att_db, max_gain: s.max_gain }).filter(Boolean) }) } };
 }
 
 // 제거된 성분(원본 − 결과): 무엇을 덜어냈는지 따로 듣기

@@ -61,6 +61,17 @@ async function variablePacketTiming(file, stream) {
 
 // 같은 파일(경로·크기·수정시각)을 다시 검사하지 않는다 — 파일 추가·전환·렌더마다 불린다(ffprobe 2회, 약 0.15초)
 const inspectCache = new Map();
+// 원본 항목이 영상과 음성을 다른 파일로 가질 수 있다(P2: 영상 = 카드의 원본 MXF, 음성 = 채널을 합친 작업용 WAV — src.audio).
+// 음성을 읽는 곳은 이 경로를, 영상을 읽는 곳은 src.path를 쓴다.
+export const sourceAudioPath = (src) => src.audio?.path || src.path;
+// 원본 항목의 미디어 정보: 영상은 src.path, 음성은 src.audio(있으면)
+export async function inspectSource(src) {
+  const info = await inspect(src.path);
+  if (!src.audio) return info;
+  const a = await inspect(src.audio.path);
+  return { ...info, audio: a.audio, warnings: [...info.warnings, ...a.warnings] };
+}
+
 export async function inspect(input) {
   const file = path.resolve(input);
   let stat;

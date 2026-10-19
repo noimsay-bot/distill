@@ -7,6 +7,7 @@ import { Worker } from 'node:worker_threads';
 import { isAudioActive, processAudio, removedComponent, waveformPeaks } from './audio.mjs';
 import { measureLoudness } from './loudness.mjs';
 import { decodePcm } from './pcm.mjs';
+import { sourceAudioPath } from './media_io.mjs';
 import { EngineError } from './tools.mjs';
 
 export const PREVIEW_MAX_SEC = 60;
@@ -48,15 +49,18 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
   const end = Math.min(total, start + duration);
   const filter = clip.filters.find((f) => f.id === 'audio_restore');
   const params = filter.params || {};
-  const np = params.noise_profile;
-  // 잡음 샘플이 구간 밖이면 둘을 포함하는 범위를 처리한 뒤 구간만 잘라 낸다(렌더와 같은 잡음 프로파일)
+  // 잡음 샘플(공통 + 채널별)이 구간 밖이면 모두 포함하는 범위를 처리한 뒤 구간만 잘라 낸다(렌더와 같은 잡음 프로파일)
+  const nps = [params.noise_profile, ...(params.channel_params || []).map((c) => c?.noise_profile)].filter(Boolean);
   let ds = start, de = end;
-  if (isAudioActive(filter) && np && (np.start_sec < start || np.end_sec > end)) {
-    ds = Math.min(start, np.start_sec);
-    de = Math.max(end, np.end_sec);
-    if (de - ds > PREVIEW_SPAN_MAX) throw new EngineError('BAD_PARAM', `잡음 샘플 구간(${np.start_sec}~${np.end_sec}초)이 미리듣기 구간에서 너무 멉니다(${PREVIEW_SPAN_MAX}초 이내). 잡음 샘플을 가까운 곳에서 다시 고르세요.`, 2);
+  if (isAudioActive(filter)) {
+    for (const np of nps) {
+      if (np.start_sec >= start && np.end_sec <= end) continue;
+      ds = Math.min(ds, np.start_sec);
+      de = Math.max(de, np.end_sec);
+      if (de - ds > PREVIEW_SPAN_MAX) throw new EngineError('BAD_PARAM', `잡음 샘플 구간(${np.start_sec}~${np.end_sec}초)이 미리듣기 구간에서 너무 멉니다(${PREVIEW_SPAN_MAX}초 이내). 잡음 샘플을 가까운 곳에서 다시 고르세요.`, 2);
+    }
   }
-  const all = await decodePcm(src.path, { start: ds, end: de, signal });
+  const all = await decodePcm(sourceAudioPath(src), { start: ds, end: de, signal });
   // 효과가 꺼져 있으면 처리하지 않는다(결과 = 원음, 샘플 동일)
   const full = isAudioActive(filter)
     ? processAudio(all.channels, all.sampleRate, params, { clipStartSec: ds })

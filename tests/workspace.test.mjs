@@ -106,3 +106,44 @@ test('WS 없는 파일은 실패 목록으로 알리고 나머지는 더한다',
   await a.call('/api/restore/exit', { save: false });
   a.close();
 });
+
+test('WS 목록에서 파일 빼기: 다른 파일·열린 파일·마지막 파일, 설정 유지, 저장본에 반영, 원본 그대로', async () => {
+  const { video, stereo, noisy } = ctx.files;
+  const before = await Promise.all([video, stereo, noisy].map(sha256File));
+  const a = await start();
+  await a.call('/api/restore/add', { paths: [stereo, noisy, video] });
+  await a.call('/api/restore/select', { index: 2 });
+  await a.call('/api/restore/filter', { id: 'audio_restore', enabled: true, params: { strength: 30 } });
+
+  // 열려 있지 않은 앞 파일을 빼면 열린 파일(video)은 그대로, 번호만 당겨진다
+  const r1 = await a.call('/api/restore/remove', { index: 0 });
+  assert.equal(r1.status, 200, JSON.stringify(r1.body));
+  assert.deepEqual(names(r1.body), [noisy, video].map((x) => path.basename(x)));
+  assert.equal(r1.body.workspace.active, 1);
+  assert.equal(path.basename(r1.body.project.sources[0].path), path.basename(video));
+  assert.equal(r1.body.project.clips[0].filters.find((f) => f.id === 'audio_restore').params.strength, 30, '열린 파일 설정이 사라짐');
+  assert.equal(r1.body.workspace.dirty, true);
+
+  // 열린 파일을 빼면 남은 파일(앞)을 연다
+  const r2 = await a.call('/api/restore/remove', { index: 1 });
+  assert.deepEqual(names(r2.body), [path.basename(noisy)]);
+  assert.equal(r2.body.workspace.active, 0);
+  assert.equal(path.basename(r2.body.project.sources[0].path), path.basename(noisy));
+  assert.equal((await a.call('/api/restore/remove', { index: 5 })).body.code, 'BAD_PARAM');
+
+  // 저장하면 뺀 파일은 다음 실행에 없다
+  await a.call('/api/restore/session/save', {});
+  a.close();
+  const b = await start();
+  const st = (await b.call('/api/restore/state')).body;
+  assert.deepEqual(names(st), [path.basename(noisy)]);
+  // 마지막 파일을 빼면 빈 목록, 열린 파일 없음
+  const r3 = await b.call('/api/restore/remove', { index: 0 });
+  assert.equal(r3.body.workspace.items.length, 0);
+  assert.equal(r3.body.workspace.active, -1);
+  assert.equal(r3.body.project, null);
+  assert.equal((await b.call('/api/restore/filter', { id: 'audio_restore', enabled: true })).body.code, 'NO_PROJECT');
+  await b.call('/api/restore/exit', { save: false });
+  b.close();
+  assert.deepEqual(await Promise.all([video, stereo, noisy].map(sha256File)), before, '원본이 바뀜');
+});

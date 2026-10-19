@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { waveformPeaks } from './audio.mjs';
 import { requireTool, run } from './tools.mjs';
+import { sourceAudioPath } from './media_io.mjs';
 
 export async function buildOverview(src, info, outDir, { thumbs = 12, buckets = 2000, signal } = {}) {
   const ffmpeg = requireTool('ffmpeg');
@@ -15,7 +16,7 @@ export async function buildOverview(src, info, outDir, { thumbs = 12, buckets = 
     if (info.audio.length) {
       // 4kHz로 줄여 채널별 파형만 얻는다(채널 수는 그대로 — P2 4채널이면 4개)
       const ch = info.audio[0].channels || 1;
-      const r = await run(ffmpeg, ['-v', 'error', '-nostdin', '-i', src.path, '-map', '0:a:0', '-ar', '4000', '-f', 'f32le', '-c:a', 'pcm_f32le', '-'], { binary: true, signal });
+      const r = await run(ffmpeg, ['-v', 'error', '-nostdin', '-i', sourceAudioPath(src), '-map', '0:a:0', '-ar', '4000', '-f', 'f32le', '-c:a', 'pcm_f32le', '-'], { binary: true, signal });
       if (r.code === 0) {
         const all = new Float32Array(r.stdout.buffer.slice(r.stdout.byteOffset, r.stdout.byteOffset + r.stdout.length));
         const n = Math.floor(all.length / ch);

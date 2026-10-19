@@ -1,11 +1,21 @@
 // 브라우저 미리보기용 프록시. 크롬은 ProRes·DNxHD·MPEG-2·10비트/4:2:2 H.264(AVC-Intra) 등을 재생하지 못한다.
 // 그런 파일이면 저해상도 H.264(8비트 4:2:0) + AAC 스테레오 MP4를 한 번 만들어 캐시한다. 표시 전용 — 출력에는 원본을 쓴다.
 // 프레임 수·시간은 원본과 같게(-fps_mode passthrough) 만들어 타임라인 위치가 어긋나지 않게 한다.
+//
+// 만드는 동안에도 앞부분부터 볼 수 있게 한다(serveProxy): 조각(fragmented) MP4로 쓰고, 다 만들어지기 전 요청에는
+// 지금까지 쓴 부분부터 이어서 흘려보낸다(길이·Range 없이 — 브라우저는 받은 데까지 재생·이동). 다 만들어진 뒤에는 보통 파일(Range 지원).
+// 예전에는 클립 전체를 다 바꾼 뒤에야 보였다(55초 MPEG-2 MXF 12초, 30분이면 몇 분).
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
-const pending = new Map();
+const pending = new Map(); // 출력 경로 → { tmp, job }
+const running = []; // 지금 만드는 ffmpeg(오래된 순)
+const MAX_RUNNING = 2;
+// 미리보기 변환은 CPU의 절반까지만 — 복구 미리보기·프레임 처리와 같이 돌 때 화면이 느려지지 않게
+const THREADS = Math.max(2, Math.floor(os.cpus().length / 2));
 function run(bin, args) {
   return new Promise((resolve) => {
     const p = spawn(bin, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -16,32 +26,84 @@ function run(bin, args) {
   });
 }
 
+const playableCache = new Map(); // 경로|크기|수정 시각 → bool
 export async function browserPlayable(ffprobe, file) {
+  const st = fs.statSync(file), k = `${file}|${st.size}|${st.mtimeMs}`;
+  if (playableCache.has(k)) return playableCache.get(k);
   const r = await run(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,pix_fmt', '-of', 'json', file]);
   const s = JSON.parse(r.out || '{}').streams?.[0];
-  if (!s) return false;
-  return ['h264', 'vp8', 'vp9', 'av1'].includes(s.codec_name) && ['yuv420p', 'yuvj420p'].includes(s.pix_fmt);
+  const ok = !!s && ['h264', 'vp8', 'vp9', 'av1'].includes(s.codec_name) && ['yuv420p', 'yuvj420p'].includes(s.pix_fmt);
+  playableCache.set(k, ok);
+  return ok;
 }
 
-// 반환: 재생할 파일 경로(원래 프록시 그대로이거나 만든 MP4)
-export async function browserProxy(shot, cacheDir, { ffmpeg, ffprobe }) {
+// 캐시 이름에 원본 경로를 넣는다 — 샷 이름(id)만 쓰면 다른 폴더의 같은 이름 파일(A001 등)이 서로의 미리보기를 썼다
+// shot.audio: 영상 파일에 음성이 없을 때(P2 영상 MXF) 함께 넣을 음성 파일 — 미리보기를 틀면 바로 원래 소리가 나게
+const outPath = (shot, cacheDir) => path.join(cacheDir, `${shot.id}_${crypto.createHash('sha1').update(path.resolve(shot.proxy) + (shot.audio ? `|${path.resolve(shot.audio)}` : '')).digest('hex').slice(0, 10)}_preview.mp4`);
+
+// 상태: { file } = 바로 재생할 파일 | { tmp, job } = 만드는 중 | null = 원본 없음
+export async function proxyState(shot, cacheDir, { ffmpeg, ffprobe }) {
   const src = shot.proxy;
   if (!src || !fs.existsSync(src)) return null;
-  if (await browserPlayable(ffprobe, src)) return src;
-  const out = path.join(cacheDir, `${shot.id}_preview.mp4`);
-  if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(src).mtimeMs) return out;
+  if (await browserPlayable(ffprobe, src)) return { file: src };
+  const out = outPath(shot, cacheDir);
+  if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(src).mtimeMs) return { file: out };
   if (pending.has(out)) return pending.get(out);
-  const job = (async () => {
-    fs.mkdirSync(cacheDir, { recursive: true });
-    const tmp = out.replace(/\.mp4$/, `.part${process.pid}.mp4`);
-    const r = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-i', src, '-map', '0:v:0', '-map', '0:a:0?', '-vf', 'scale=-2:540,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', '15', '-fps_mode', 'passthrough', '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-movflags', '+faststart', tmp]);
-    if (r.code !== 0) {
-      fs.rmSync(tmp, { force: true });
-      return null;
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const tmp = out.replace(/\.mp4$/, `.part${process.pid}.mp4`);
+  fs.rmSync(tmp, { force: true });
+  // 동시에 만드는 것은 2개까지: 클립을 연달아 누르면 가장 오래된 것을 멈춘다(다시 누르면 처음부터 다시 만든다)
+  while (running.length >= MAX_RUNNING) running.shift().kill();
+  const state = { tmp };
+  state.job = new Promise((resolve) => {
+    // ultrafast + 조각 MP4: 쓰는 동안 앞부분부터 재생 가능. GOP 15 = 0.5초마다 키프레임(이동이 정확하게)
+    const p = spawn(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-i', src, ...(shot.audio ? ['-i', shot.audio, '-map', '0:v:0', '-map', '1:a:0'] : ['-map', '0:v:0', '-map', '0:a:0?']), '-vf', 'scale=-2:540:flags=fast_bilinear,format=yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', String(THREADS), '-crf', '24', '-g', '15', '-fps_mode', 'passthrough', '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '500000', '-f', 'mp4', tmp], { windowsHide: true, stdio: 'ignore' });
+    running.push(p);
+    p.on('close', (code) => {
+      const i = running.indexOf(p);
+      if (i >= 0) running.splice(i, 1);
+      if (code !== 0) { fs.rmSync(tmp, { force: true }); return resolve(null); }
+      fs.renameSync(tmp, out);
+      resolve(out);
+    });
+    p.on('error', () => resolve(null));
+  }).finally(() => pending.delete(out));
+  pending.set(out, state);
+  return state;
+}
+
+function sendRange(req, res, file) {
+  const size = fs.statSync(file).size;
+  const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/);
+  const start = range?.[1] ? Number(range[1]) : 0, end = range?.[2] ? Number(range[2]) : size - 1;
+  res.writeHead(range ? 206 : 200, { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, 'Cache-Control': 'no-store', ...(range && { 'Content-Range': `bytes ${start}-${end}/${size}` }) });
+  fs.createReadStream(file, { start, end }).pipe(res);
+}
+
+// HTTP로 보내기: 다 만든 파일이면 Range, 만드는 중이면 지금까지 쓴 부분부터 이어서 흘려보낸다
+export async function serveProxy(req, res, shot, cacheDir, tools) {
+  const st = shot && (await proxyState(shot, cacheDir, tools));
+  if (!st) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '재생할 영상을 준비하지 못했습니다.', code: 'NO_VIDEO' })); return; }
+  if (st.file) return sendRange(req, res, st.file);
+  let done = false, closed = false;
+  st.job.then(() => (done = true), () => (done = true));
+  res.on('close', () => (closed = true));
+  res.writeHead(200, { 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store' });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let fd = null, pos = 0;
+  try {
+    for (let i = 0; !fd && !closed && i < 200; i++) { try { fd = await fs.promises.open(st.tmp, 'r'); } catch { if (done) break; await wait(100); } }
+    const buf = Buffer.alloc(1 << 20);
+    while (fd && !closed) {
+      const { bytesRead } = await fd.read(buf, 0, buf.length, pos);
+      if (bytesRead) {
+        pos += bytesRead;
+        if (!res.write(Buffer.from(buf.subarray(0, bytesRead)))) await new Promise((r) => res.once('drain', r));
+      } else if (done) break;
+      else await wait(150);
     }
-    fs.renameSync(tmp, out);
-    return out;
-  })().finally(() => pending.delete(out));
-  pending.set(out, job);
-  return job;
+  } finally {
+    await fd?.close().catch(() => {});
+    res.end();
+  }
 }

@@ -62,11 +62,14 @@ function sourceMetadata(info) {
 }
 
 // 원본 추가: 실제 SHA-256 계산값을 기록한다(자리표시자 금지 — §5.4)
-export async function addSource(project, file) {
-  const info = await inspect(file);
-  const sha256 = await sha256File(info.path);
+// known: 호출한 쪽이 이미 읽은 미디어 정보·SHA-256(같은 파일을 다시 통째로 읽지 않게 — 복구 작업용 묶음 파일 등)
+export async function addSource(project, file, known = {}) {
+  const info = known.info || (await inspect(file));
+  const sha256 = known.sha256 || (await sha256File(info.path));
   const id = `src${project.sources.length + 1}`;
   const src = { id, path: info.path, sha256, size: info.size, mtime_ms: info.mtime_ms, metadata: sourceMetadata(info), warnings: info.warnings };
+  // 음성이 다른 파일이면(P2: 채널을 합친 작업용 WAV) 그 경로·크기·SHA-256. known.info는 영상 + 이 음성을 합친 정보여야 한다
+  if (known.audio) src.audio = { path: known.audio.path, sha256: known.audio.sha256, size: fs.statSync(known.audio.path).size };
   project.sources.push(src);
   // 원본 전체를 하나의 클립으로 (in/out은 영상이면 프레임, 음성만 있으면 샘플)
   const m = src.metadata;
@@ -148,6 +151,11 @@ export async function validateProject(project, { deep = true } = {}) {
     if (deep) {
       const h = await sha256File(s.path);
       if (h !== s.sha256) issues.push({ code: 'SOURCE_CHANGED', source_id: s.id, message: `원본 SHA-256이 다릅니다: ${s.path}` });
+    }
+    if (s.audio) {
+      let ast;
+      try { ast = fs.statSync(s.audio.path); } catch { issues.push({ code: 'SOURCE_MISSING', source_id: s.id, message: `원본 음성(작업용 파일)을 찾을 수 없습니다: ${s.audio.path}` }); continue; }
+      if (ast.size !== s.audio.size || (deep && (await sha256File(s.audio.path)) !== s.audio.sha256)) issues.push({ code: 'SOURCE_CHANGED', source_id: s.id, message: `원본 음성(작업용 파일)이 바뀌었습니다: ${s.audio.path}` });
     }
   }
   return { ok: issues.length === 0, issues };

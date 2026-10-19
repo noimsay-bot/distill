@@ -4,15 +4,16 @@
 // - 원본 파일 목록과 SHA-256은 프로젝트 원본 항목의 origin에 기록한다(묶음 파일은 작업용 사본 — 원본이 아님).
 // 일반 카메라 파일이 한 조각이면 묶지 않고 원본 파일을 그대로 쓴다.
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sha256File } from '../../engine/hash.mjs';
 
-function run(bin, args) {
+function run(bin, args, onOut) {
   return new Promise((resolve) => {
     const p = spawn(bin, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
-    p.stdout.on('data', (d) => (out += d));
+    p.stdout.on('data', (d) => { out += d; try { onOut?.(String(d)); } catch {} }); // 진행 알림의 오류로 서버가 꺼지지 않게
     p.stderr.on('data', (d) => (err = (err + d).slice(-4000)));
     p.on('close', (code) => resolve({ code, out, err }));
   });
@@ -25,7 +26,25 @@ const concatList = (dir, name, files) => {
 };
 async function countVideoPackets(ffprobe, file) {
   const r = await run(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file]);
-  return Number(r.out.trim()) || 0;
+  return parseInt(r.out, 10) || 0; // mov는 "4938," 처럼 끝에 쉼표가 붙는다(Number면 0이 되어 실제 P2 묶음이 늘 실패했다)
+}
+// 진행률을 알리며 SHA-256(큰 작업 파일 확인 — 화면에 "확인 중 n%")
+function sha256WithProgress(file, onFraction) {
+  const size = fs.statSync(file).size || 1;
+  let done = 0;
+  return new Promise((resolve, reject) => {
+    const h = crypto.createHash('sha256');
+    fs.createReadStream(file, { highWaterMark: 1 << 22 })
+      .on('data', (d) => { h.update(d); done += d.length; onFraction(done / size); })
+      .on('error', reject)
+      .on('end', () => resolve(h.digest('hex')));
+  });
+}
+
+// MOV 헤더에 적힌 영상 프레임 수(파일 전체를 읽지 않음 — 묶음 파일은 우리가 방금 만든 MOV)
+async function headerFrames(ffprobe, file) {
+  const r = await run(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=nb_frames', '-of', 'csv=p=0', file]);
+  return parseInt(r.out, 10) || 0;
 }
 async function audioCodec(ffprobe, file) {
   const r = await run(ffprobe, ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=sample_fmt,bits_per_raw_sample,bits_per_sample', '-of', 'json', file]);
@@ -35,17 +54,89 @@ async function audioCodec(ffprobe, file) {
   return 'pcm_s16le';
 }
 
-// 반환: { file, origin: [{ path, sha256 }], wrapped, note }
-export async function shotWorkingSource(shot, workDir, { ffmpeg, ffprobe }) {
+// 원본 SHA-256: 같은 경로·크기·수정 시각이면 이 실행 동안 다시 읽지 않는다(카드에서 큰 파일을 여러 번 읽지 않게)
+const shaCache = new Map();
+const statKey = (f) => { const st = fs.statSync(f); return `${path.resolve(f)}|${st.size}|${Math.round(st.mtimeMs)}`; };
+async function originSha(f, onFraction = () => {}) {
+  const k = statKey(f);
+  if (!shaCache.has(k)) shaCache.set(k, sha256WithProgress(f, onFraction).catch((e) => { shaCache.delete(k); throw e; }));
+  else onFraction(1);
+  return shaCache.get(k);
+}
+
+// P2 한 조각 클립: 영상은 카드의 원본 MXF를 그대로 쓰고(복사 없음), 음성 채널만 작업용 WAV 하나로 합친다(엔진 src.audio).
+// 예전에는 영상까지 MOV로 복사해(2분45초 = 1.2GB) 카드 읽기·쓰기·해시에 큰 시간이 들었다. 음성은 4채널 24bit 48kHz면 1분에 약 35MB.
+// 같은 원본(경로·크기·수정 시각)으로 이미 만든 WAV가 있으면 다시 쓴다(옆 .json 기록).
+async function p2Direct(shot, workDir, { ffmpeg, ffprobe }, hashing, originFiles, onProgress, reportHash) {
+  const video = shot.video[0].file;
+  const chans = shot.channels.filter((c) => c.inputs.length);
+  const done = async (audio, note) => {
+    reportHash();
+    const origin = await hashing;
+    return { file: video, sha256: origin[0].sha256, audio, origin, wrapped: false, note };
+  };
+  if (!chans.length) return done(null, 'P2: 영상 원본 그대로(음성 채널 없음)');
+  fs.mkdirSync(workDir, { recursive: true });
+  const out = path.join(workDir, `${shot.id}.audio.wav`);
+  const side = `${out}.json`;
+  const stamp = originFiles.map(statKey);
+  try {
+    const prev = JSON.parse(fs.readFileSync(side, 'utf8'));
+    const st = fs.statSync(out);
+    if (prev.sha256 && JSON.stringify(prev.stamp) === JSON.stringify(stamp) && prev.out_size === st.size && Math.round(st.mtimeMs) === prev.out_mtime) {
+      return done({ path: out, sha256: prev.sha256 }, `${prev.note} (이전에 만든 음성 파일 다시 씀)`);
+    }
+  } catch {}
+  fs.rmSync(side, { force: true });
+  fs.rmSync(out, { force: true });
+  const tmp = path.join(workDir, `.${shot.id}.part${process.pid}.wav`);
+  const codec = await audioCodec(ffprobe, chans[0].inputs[0]);
+  const args = ['-v', 'error', '-nostdin', '-y', '-progress', 'pipe:1', ...chans.flatMap((c) => ['-i', c.inputs[0]])];
+  if (chans.length > 1) args.push('-filter_complex', `${chans.map((_, i) => `[${i}:a]`).join('')}amerge=inputs=${chans.length}[a]`, '-map', '[a]');
+  else args.push('-map', '0:a');
+  args.push('-c:a', codec, '-rf64', 'auto', tmp);
+  onProgress('음성 채널 합치는 중', 0);
+  const total = shot.frames / (30000 / 1001);
+  const r = await run(ffmpeg, args, (s) => { const m = [...s.matchAll(/out_time_us=(\d+)/g)].at(-1); if (m && total > 0) onProgress('음성 채널 합치는 중', Math.min(1, Number(m[1]) / 1e6 / total)); });
+  if (r.code !== 0) { fs.rmSync(tmp, { force: true }); throw Object.assign(new Error(`음성 채널을 합치지 못했습니다: ${r.err.trim().slice(-400)}`), { code: 'WRAP_FAILED' }); }
+  fs.renameSync(tmp, out);
+  const sha256 = await sha256File(out);
+  const st = fs.statSync(out);
+  const note = `P2: 영상 원본 그대로(복사 없음) + 음성 ${chans.length}채널(${chans.map((c) => c.role).join('/')})을 작업용 WAV ${codec}로`;
+  fs.writeFileSync(side, JSON.stringify({ stamp, out_size: st.size, out_mtime: Math.round(st.mtimeMs), sha256, note }));
+  return done({ path: out, sha256 }, note);
+}
+
+// 반환: { file, sha256(file의), audio?: { path, sha256 }(음성이 다른 파일일 때), origin: [{ path, sha256 }], wrapped, note }
+// onProgress(단계, 0~1): 화면에 "묶는 중 43%" 등을 보이게(큰 클립은 수십 초 걸린다)
+export async function shotWorkingSource(shot, workDir, { ffmpeg, ffprobe }, onProgress = () => {}) {
   const originFiles = [...shot.video.map((v) => v.file), ...(shot.source === 'p2' ? shot.channels.flatMap((c) => c.inputs) : [])];
   for (const f of originFiles) if (!fs.existsSync(f)) throw Object.assign(new Error(`원본 파일이 없습니다: ${f}`), { code: 'SOURCE_MISSING' });
-  const origin = [];
-  for (const f of originFiles) origin.push({ path: f, sha256: await sha256File(f) });
+  // 원본 해시는 묶음 파일 만들기와 동시에 읽는다(같은 파일을 두 번 따로 읽지 않게 — 운영체제 캐시를 같이 씀)
+  // 원본 확인 진행률(읽은 바이트 비율) — 묶기·음성 합치기가 끝난 뒤 화면에 보인다
+  const sizes = originFiles.map((f) => fs.statSync(f).size), totalBytes = sizes.reduce((a, b) => a + b, 0) || 1, fracs = sizes.map(() => 0);
+  let showHash = false;
+  const hashFrac = () => fracs.reduce((a, x, i) => a + x * sizes[i], 0) / totalBytes;
+  const hashing = Promise.all(originFiles.map(async (f, i) => ({ path: f, sha256: await originSha(f, (x) => { fracs[i] = x; if (showHash) onProgress('원본 확인 중', hashFrac()); }) })));
+  const reportHash = () => { showHash = true; onProgress('원본 확인 중', hashFrac()); };
+  hashing.catch(() => {}); // 아래에서 기다린다 — 그 전에 다른 단계가 실패해도 처리되지 않은 거부로 서버가 꺼지지 않게
 
-  if (shot.source !== 'p2' && shot.video.length === 1) return { file: shot.video[0].file, origin, wrapped: false, note: '원본 파일 그대로' };
+  if (shot.source !== 'p2' && shot.video.length === 1) { const origin = await hashing; return { file: shot.video[0].file, sha256: origin[0].sha256, origin, wrapped: false, note: '원본 파일 그대로' }; }
+  if (shot.source === 'p2' && shot.video.length === 1) return p2Direct(shot, workDir, { ffmpeg, ffprobe }, hashing, originFiles, onProgress, reportHash);
 
   fs.mkdirSync(workDir, { recursive: true });
   const out = path.join(workDir, `${shot.id}.mov`);
+  // 같은 원본(경로·크기·수정 시각)으로 이미 만든 묶음 파일이 있으면 다시 만들지 않는다(기록: 묶음 파일 옆 .json)
+  const side = `${out}.json`;
+  const stamp = originFiles.map(statKey);
+  try {
+    const prev = JSON.parse(fs.readFileSync(side, 'utf8'));
+    const st = fs.statSync(out);
+    if (prev.sha256 && JSON.stringify(prev.stamp) === JSON.stringify(stamp) && prev.out_size === st.size && Math.round(st.mtimeMs) === prev.out_mtime) {
+      return { file: out, sha256: prev.sha256, origin: await hashing, wrapped: true, note: `${prev.note} (이전에 만든 묶음 파일 다시 씀)` };
+    }
+  } catch {}
+  fs.rmSync(side, { force: true });
   if (fs.existsSync(out)) fs.rmSync(out);
   const tmp = path.join(workDir, `.${shot.id}.part${process.pid}.mov`);
   const args = ['-v', 'error', '-nostdin', '-y'];
@@ -70,19 +161,31 @@ export async function shotWorkingSource(shot, workDir, { ffmpeg, ffprobe }) {
   }
   args.push('-c:v', 'copy', '-map_metadata', '0', tmp);
   if (shot.source !== 'p2') args.splice(args.indexOf('-c:v'), 2, '-c', 'copy');
-  const r = await run(ffmpeg, args);
+  // 묶는 진행률: ffmpeg -progress의 out_time(초) / 샷 길이
+  args.splice(args.indexOf('-nostdin') + 1, 0, '-progress', 'pipe:1');
+  onProgress('묶는 중', 0);
+  const total = shot.frames / (30000 / 1001);
+  const r = await run(ffmpeg, args, (s) => { const m = [...s.matchAll(/out_time_us=(\d+)/g)].at(-1); if (m && total > 0) onProgress('묶는 중', Math.min(1, Number(m[1]) / 1e6 / total)); });
+  reportHash();
+  const origin = await hashing.catch((e) => { fs.rmSync(tmp, { force: true }); throw e; });
   if (r.code !== 0) {
     fs.rmSync(tmp, { force: true });
     throw Object.assign(new Error(`작업용 묶음 파일을 만들지 못했습니다: ${r.err.trim().slice(-400)}`), { code: 'WRAP_FAILED' });
   }
-  // 스트림 복사 검증: 영상 패킷 수 = 원본 조각 패킷 수 합
+  // 스트림 복사 검증: 영상 패킷 수 = 원본 프레임 수 합. P2는 클립 XML의 Duration(= 영상 패킷 수, 실제 카드로 확인)으로 대조해
+  // 카드의 큰 원본을 한 번 더 읽지 않는다. 일반 분할 파일은 원본 패킷을 센다
   let want = 0;
-  for (const v of shot.video) want += await countVideoPackets(ffprobe, v.file);
-  const got = await countVideoPackets(ffprobe, tmp);
+  if (shot.source === 'p2') want = shot.video.reduce((n, v) => n + v.frames, 0);
+  else for (const v of shot.video) want += await countVideoPackets(ffprobe, v.file);
+  const got = await headerFrames(ffprobe, tmp);
   if (got !== want) {
     fs.rmSync(tmp, { force: true });
     throw Object.assign(new Error(`묶음 파일 영상 패킷 수(${got})가 원본(${want})과 다릅니다.`), { code: 'WRAP_MISMATCH' });
   }
   fs.renameSync(tmp, out);
-  return { file: out, origin, wrapped: true, note: `${note} · 영상 패킷 ${got} = ${want}` };
+  const sha256 = await sha256WithProgress(out, (x) => onProgress('작업 파일 확인 중', x)); // 작업용 파일 해시는 만들 때 한 번만(다시 열 때는 기록을 쓴다)
+  const st = fs.statSync(out);
+  const done = `${note} · 영상 패킷 ${got} = ${want}`;
+  fs.writeFileSync(side, JSON.stringify({ stamp, out_size: st.size, out_mtime: Math.round(st.mtimeMs), sha256, note: done }));
+  return { file: out, sha256, origin, wrapped: true, note: done };
 }

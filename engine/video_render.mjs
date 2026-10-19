@@ -464,7 +464,9 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
   }
   encArgs.push('-i', src.path);
   const srcIdx = next;
-  if (!audio) audioMap = ['-map', `${srcIdx}:a?`, '-c:a', 'copy'];
+  // 음성이 다른 파일인 원본(P2)은 그 파일의 음성을 복사한다
+  if (!audio && src.audio) { encArgs.push('-i', src.audio.path); audioMap = ['-map', `${srcIdx + 1}:a?`, '-c:a', 'copy']; }
+  else if (!audio) audioMap = ['-map', `${srcIdx}:a?`, '-c:a', 'copy'];
   const field = chain.il.interlaced ? (chain.il.top_field_first ? 'tff' : 'bff') : 'prog';
   let filters = setparamsFilter(v, field);
   if (pts) {

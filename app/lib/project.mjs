@@ -136,18 +136,18 @@ export function buildProject(items, opts) {
   return { xml: x.join('\n'), total, syncCount: sync.length, sketchCount: sketch.length };
 }
 
-// EDIUS JTBC 프리셋(EDIUS9_JTBC_XDCAM_MPEG2 MXF_50M.tpd)과 같은 규격.
-// Shotcut 내장 consumer/avformat/XDCAM-HD422 + 1080i TFF + PCM 16bit 2ch.
+// 실제 인제스트된 JTBC 정제본(EDIUS 출력)과 같은 영상 인코드 값(D-031): XDCAM HD422 + 1080i TFF + GOP 15(B 2) + VBV 17,825,792bit.
+// melt 단계는 PCM 16bit 스테레오 한 트랙으로 쓰고, 모노 트랙 2개·타임코드는 export_preset.mjs finalizeMxf가 마무리한다.
 export const XDCAM_ARGS = [
   'f=mxf', 'vcodec=mpeg2video', 'top_field_first=1', 'progressive=0', 'pix_fmt=yuv422p',
   'minrate=50M', 'maxrate=50M', 'vb=50M', 'dc=10', 'intra_vlc=1', 'non_linear_quant=1',
   'lmin=1*QP2LAMBDA', 'rc_max_vbv_use=1', 'rc_min_vbv_use=1', 'qmin=1', 'qmax=12',
-  'bufsize=36408333', 'g=12', 'bf=2', 'vtag=xd5e',
+  'bufsize=17825792', 'g=15', 'bf=2', 'vtag=xd5e',
   'acodec=pcm_s16le', 'channels=2', 'ar=48000',
   // width/height를 지정하면 melt가 끝에서 멈춘다(실측). 해상도는 프로젝트 프로파일(1920x1080)을 따른다.
 ];
 
-// melt로 출력. onProgress(percent) 호출, 완료 시 { ok, log } 반환.
+// melt로 출력. onProgress(percent) 호출, 완료 시 { ok, log } 반환. opts.args = 프리셋 인수(export_preset.mjs presetArgs, 없으면 XDCAM_ARGS)
 export function exportXdcam(projectPath, target, onProgress, opts = {}) {
   return new Promise((resolve) => {
     const args = [
@@ -156,7 +156,7 @@ export function exportXdcam(projectPath, target, onProgress, opts = {}) {
       ...(opts.out != null ? [`out=${opts.out}`] : []),
       '-progress',
       // terminate_on_pause: 타임라인 끝(일시정지)에서 melt가 끝나도록 (없으면 마지막에 멈춤)
-      '-consumer', `avformat:${target}`, ...XDCAM_ARGS, 'real_time=-3', 'threads=0', 'terminate_on_pause=1',
+      '-consumer', `avformat:${target}`, ...(opts.args || XDCAM_ARGS), 'real_time=-3', 'threads=0', 'terminate_on_pause=1',
     ];
     // stdin을 닫아야 한다: melt는 stdin에서 조작 키를 읽어서, 열려 있으면 끝에서 멈춘다.
     const p = spawn(MELT, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });

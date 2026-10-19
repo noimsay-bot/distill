@@ -8,7 +8,7 @@ import { AUDIO_ALGORITHM, isAudioActive, processAudio, removedComponent } from '
 import { measureLoudness } from './loudness.mjs';
 import { decodePcm, writeRawF32 } from './pcm.mjs';
 import { sha256File } from './hash.mjs';
-import { inspect, videoTimestamps } from './media_io.mjs';
+import { inspect, inspectSource, sourceAudioPath, videoTimestamps } from './media_io.mjs';
 import { validateProject } from './project_store.mjs';
 import { EngineError, requireTool, run } from './tools.mjs';
 import { ENGINE_VERSION, ffmpegVersion } from './version.mjs';
@@ -67,7 +67,7 @@ export async function renderProject(project, output, { reportPath, overwrite = f
   const audioActive = isAudioActive(audioFilter);
   const videoActive = isVideoChainActive(clip); // 노이즈·화이트밸런스·인물 노출 중 하나라도 처리
 
-  const info = await inspect(src.path);
+  const info = await inspectSource(src);
   const range = clipRange(clip, src);
   if (videoActive && info.video[0]?.vfr) {
     const pts = await videoTimestamps(src.path, { signal });
@@ -98,7 +98,7 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     if (ext !== '.wav' && !range.full) throw new EngineError('NOT_IMPLEMENTED', '부분 구간 영상 렌더는 M4(재인코딩 출력)에서 지원합니다. 음성만 .wav로 렌더하세요.', 2);
     if (ext !== '.wav' && !['.mov', '.mkv', '.mxf'].includes(ext)) throw new EngineError('UNSUPPORTED_OUTPUT', '음성 처리 결과를 영상과 결합하려면 출력 확장자를 .mov, .mkv, .mxf 중 하나로 지정하세요.', 3);
     onProgress?.(0.02);
-    const pcm = await decodePcm(src.path, range.full ? { signal } : { start: range.start, end: range.end, signal });
+    const pcm = await decodePcm(sourceAudioPath(src), range.full ? { signal } : { start: range.start, end: range.end, signal });
     onProgress?.(0.2);
     const res = processAudio(pcm.channels, pcm.sampleRate, audioFilter.params, { clipStartSec: range.full ? 0 : range.start });
     onProgress?.(0.7);
@@ -134,11 +134,12 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     // 음성은 원본 스트림 복사(renderVideoChain)
   } else if (ext === '.wav') {
     if (!info.audio.length) throw new EngineError('NO_AUDIO', '원본에 음성 스트림이 없습니다.', 3);
-    args.push(...trim, '-i', src.path, '-map', '0:a:0', '-vn', '-c:a', pcmCodecFor(info.audio[0]));
+    args.push(...trim, '-i', sourceAudioPath(src), '-map', '0:a:0', '-vn', '-c:a', pcmCodecFor(info.audio[0]));
     pipeline.push('bypass:pcm-copy');
   } else {
     if (!range.full) throw new EngineError('NOT_IMPLEMENTED', '부분 구간의 원본 복사는 프레임 정확도를 보장할 수 없어 M4(재인코딩 출력)에서 지원합니다.', 2);
-    args.push('-i', src.path, '-map', '0', '-c', 'copy', '-map_metadata', '0');
+    if (src.audio) args.push('-i', src.path, '-i', src.audio.path, '-map', '0:v', '-map', '1:a', '-c', 'copy', '-map_metadata', '0');
+    else args.push('-i', src.path, '-map', '0', '-c', 'copy', '-map_metadata', '0');
     pipeline.push('bypass:stream-copy');
   }
 
@@ -223,6 +224,8 @@ export async function renderProject(project, output, { reportPath, overwrite = f
   // 원본 무결성 사후 확인 (T-11)
   const after = {};
   for (const s of project.sources) after[s.id] = await sha256File(s.path);
+  // 음성이 다른 파일인 원본: 그 파일도 그대로인지
+  for (const s of project.sources) if (s.audio && (await sha256File(s.audio.path)) !== s.audio.sha256) after[s.id] = `${after[s.id]} (음성 파일 바뀜)`;
   const report = {
     tool: 'News Restoration Studio engine',
     engine_version: ENGINE_VERSION,

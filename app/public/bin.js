@@ -125,6 +125,7 @@
     $('arrangeBtn').disabled = false;
     renderRows();
     window.seqOnCard?.();
+    window.binOnTimeline?.(); // 폴더 보기의 '타임라인에 있음' 표시
     const analyzed = card.shots.filter((s) => s.analysis?.done).length;
     if (analyzed) status($('anStatus'), `이전 분석 결과 ${analyzed}개를 불러왔습니다.`);
   }
@@ -140,6 +141,282 @@
   }
   $('loadBtn').onclick = () => loadSource(false);
   $('addBtn').onclick = () => loadSource(true);
+
+  // ---------------- 빈 '폴더' 보기(EDIUS 소스 브라우저식): 왼쪽 폴더 트리 → 오른쪽 그 폴더의 영상 미리보기
+  // 클릭 = 고르고 모니터에서 보기, Shift+Enter·더블클릭·끌어 놓기 = 타임라인에 내리기.
+  // 미리보기(/api/browse)는 빈 목록을 바꾸지 않고, 고르거나 내릴 때 그 클립만 빈 목록에 등록한다(/api/sources only) — 모니터·타임라인·출력이 빈 목록의 샷을 쓰기 때문
+  const TR = { sel: null, open: new Set(), kids: new Map(), info: new Map(), view: null, picked: new Set(), anchor: null, seq: 0, chain: Promise.resolve() };
+  const tagsOf = (n) => `${n.p2 ? '<span class="tag p2">P2</span>' : ''}${n.videos ? `<span class="tag">${n.videos}</span>` : ''}`;
+  const keyOf = (p) => p.toLowerCase().replace(/[\\/]+$/, '');
+  const remember = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+  const recall = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+
+  // [폴더 | 목록] 보기 전환
+  function setBinView(v) {
+    [...$('binView').children].forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+    $('binFolder').style.display = v === 'folder' ? 'flex' : 'none';
+    $('binList').style.display = v === 'list' ? 'flex' : 'none';
+    $('filter').style.visibility = v === 'list' ? '' : 'hidden';
+    remember('nrs.binView', v);
+    if (v === 'folder' && !TR.roots) initTree();
+  }
+  $('binView').onclick = (e) => { const v = e.target.dataset.v; if (v) setBinView(v); };
+
+  function nodeHtml(n, depth) {
+    TR.info.set(keyOf(n.path), n);
+    const open = TR.open.has(keyOf(n.path));
+    const tw = n.readable === false ? '' : n.hasChildren ? (open ? '▾' : '▸') : '';
+    let h = `<div class="node${TR.sel && keyOf(TR.sel) === keyOf(n.path) ? ' sel' : ''}${n.readable === false ? ' dim' : ''}" data-path="${esc(n.path)}" style="padding-left:${4 + depth * 12}px" title="${esc(n.path)}"><span class="tw">${tw}</span><span>${n.p2 ? '💾' : '📁'}</span><span class="name">${esc(n.name)}</span>${tagsOf(n)}</div>`;
+    if (open) {
+      const kids = TR.kids.get(keyOf(n.path));
+      if (!kids) h += `<div class="grp" style="padding-left:${22 + depth * 12}px">읽는 중…</div>`;
+      else if (kids.error) h += `<div class="grp" style="padding-left:${22 + depth * 12}px">${esc(kids.error)}</div>`;
+      else for (const k of kids) h += nodeHtml(k, depth + 1);
+    }
+    return h;
+  }
+  function drawTree() {
+    const r = TR.roots;
+    if (!r) { $('tree').innerHTML = '<div class="grp">드라이브를 읽는 중…</div>'; return; }
+    const top = $('tree').scrollTop;
+    $('tree').innerHTML = `<div class="grp">바로 가기</div>${r.places.map((n) => nodeHtml(n, 0)).join('')}<div class="grp">드라이브</div>${r.drives.map((n) => nodeHtml(n, 0)).join('')}`;
+    $('tree').scrollTop = top;
+  }
+  async function expand(p) {
+    const k = keyOf(p);
+    TR.open.add(k);
+    drawTree();
+    if (TR.kids.has(k) && !TR.kids.get(k).error) return;
+    try { TR.kids.set(k, (await api(`/api/folders/list?dir=${encodeURIComponent(p)}`)).folders); }
+    catch (e) { TR.kids.set(k, { error: e.message }); }
+    drawTree();
+  }
+  // 경로까지 펼쳐서 그 폴더를 연다(있는 데까지)
+  async function revealPath(p) {
+    if (!p) return;
+    const parts = p.replace(/\//g, '\\').split('\\').filter(Boolean);
+    let cur = '';
+    for (let i = 0; i < parts.length; i++) {
+      cur = i === 0 ? parts[0] + '\\' : (cur.endsWith('\\') ? cur : cur + '\\') + parts[i];
+      if (i < parts.length - 1) await expand(cur);
+    }
+    await selectFolder(cur.replace(/\\$/, '') === parts[0] ? parts[0] + '\\' : cur);
+    $('tree').querySelector('.node.sel')?.scrollIntoView({ block: 'center' });
+  }
+  async function initTree() {
+    drawTree();
+    try { TR.roots = await api('/api/folders/roots'); } catch (e) { status($('treeStatus'), e.message, 'err'); return; }
+    drawTree();
+    await revealPath(recall('nrs.browseDir') || B.settings.contentsDir || '').catch(() => {});
+  }
+
+  // 타임코드(29.97): 드롭프레임으로 센다 — 파일 TC가 ';'이거나 P2 카드일 때. P2 클립 XML은 ':'로 적지만 카메라는 드롭프레임으로 센다
+  // (실제 카드: 앞 클립 시작 + 길이를 드롭프레임으로 센 값 = 다음 클립 시작 TC). 표기 구분자는 원래 TC 그대로 둔다.
+  // 끝 TC = 시작 + 길이(마지막 프레임의 다음 — EDIUS 소스 브라우저와 같은 표기)
+  const countsDf = (c) => String(c.startTc).includes(';') || c.source === 'p2';
+  function tcToFrames(tc, df) {
+    const m = String(tc || '').match(/^(\d+):(\d+):(\d+)([:;.])(\d+)$/);
+    if (!m) return null;
+    const [h, mi, s, f] = [m[1], m[2], m[3], m[5]].map(Number);
+    const tm = h * 60 + mi;
+    return (tm * 60 + s) * 30 + f - (df ? 2 * (tm - Math.floor(tm / 10)) : 0);
+  }
+  function framesToTc(n, df, sep = df ? ';' : ':') {
+    const p = (x) => String(x).padStart(2, '0');
+    if (df) { const d = Math.floor(n / 17982), r = n % 17982; n += 18 * d + (r > 1 ? 2 * Math.floor((r - 2) / 1798) : 0); }
+    return `${p(Math.floor(n / 108000) % 24)}:${p(Math.floor(n / 1800) % 60)}:${p(Math.floor(n / 30) % 60)}${sep}${p(n % 30)}`;
+  }
+  const sepOf = (c) => (String(c.startTc).match(/[:;.](\d+)$/) ? String(c.startTc).slice(-3, -2) : ':');
+  const endTc = (c) => { const df = countsDf(c), f = tcToFrames(c.startTc, df); return f == null ? null : framesToTc(f + c.frames, df, sepOf(c)); };
+  const dur = (c) => framesToTc(c.frames, countsDf(c), sepOf(c));
+
+  async function selectFolder(p) {
+    TR.sel = p;
+    TR.picked.clear();
+    TR.anchor = null;
+    $('treeStatus').textContent = '';
+    $('browseDir').value = p;
+    remember('nrs.browseDir', p);
+    drawTree();
+    const seq = ++TR.seq;
+    TR.view = null;
+    $('clipGrid').innerHTML = '<div class="grp faint">영상을 읽는 중…</div>';
+    drawLine();
+    try {
+      const v = await api('/api/browse', { dir: p });
+      if (seq !== TR.seq) return; // 그사이 다른 폴더를 골랐다
+      TR.view = v;
+      drawClips();
+    } catch (e) { if (seq === TR.seq) $('clipGrid').innerHTML = `<div class="grp">${esc(e.message)}</div>`; }
+  }
+  const binNameOf = (key) => B.card?.shots.find((s) => s.key === key)?.name || null;
+  const onTimeline = (key) => { const n = binNameOf(key); return !!n && !!window.seqHasShot?.(n); };
+  function drawClips() {
+    const v = TR.view;
+    if (!v) return;
+    if (!v.clips.length) {
+      $('clipGrid').innerHTML = `<div class="grp faint">${v.unsupported.length ? v.unsupported.map((u) => `${esc(u.file)} — ${esc(u.reason)}`).join('<br>') : '이 폴더 바로 안에는 영상이 없습니다. 하위 폴더를 고르세요.'}</div>`;
+    } else {
+      $('clipGrid').innerHTML = v.clips.map((c, i) => {
+        const e = endTc(c);
+        return `<div class="clip${TR.picked.has(c.key) ? ' sel' : ''}${onTimeline(c.key) ? ' tl' : ''}" data-i="${i}" draggable="true" title="${esc(c.label)}${onTimeline(c.key) ? ' · 타임라인에 있음' : ''}">
+          <div class="cthumb"><img src="/api/browse/thumb?dir=${encodeURIComponent(v.dir)}&id=${encodeURIComponent(c.id)}" alt="">
+            <div class="badges">${c.parts > 1 ? `<span class="tag">${c.parts}조각</span>` : ''}${c.vfr ? '<span class="tag">VFR</span>' : ''}</div>
+            <div class="tc">${esc(c.startTc || '')}<br>${e || dur(c)}</div></div>
+          <div class="nm">${esc(c.label)}</div></div>`;
+      }).join('');
+    }
+    $('binCount').textContent = `${v.p2 ? 'P2 카드 · ' : ''}${v.clips.length}개${TR.picked.size ? ` · ${TR.picked.size}개 고름` : ''}`;
+    drawLine();
+  }
+  function drawLine() {
+    const v = TR.view, keys = [...TR.picked];
+    const c = v && keys.length === 1 ? v.clips.find((x) => x.key === keys[0]) : null;
+    $('clipLine').textContent = c ? `${c.label} · ${c.startTc} ~ ${endTc(c) || ''} · ${dur(c)} · ${c.device || ''} ${c.codec || ''} · ${c.source === 'p2' ? `${c.channels}ch` : c.audioDesc || '무음'}` : keys.length > 1 ? `${keys.length}개 고름 — Shift+Enter로 타임라인에 내리기` : '';
+  }
+  // 고른 클립(key)을 빈 목록에 등록하고 빈 샷으로 돌려준다(이미 있으면 그대로). 요청은 차례로
+  function binEnsure(keys, dir = TR.view?.dir) {
+    const run = async () => {
+      const missing = keys.filter((k) => !binNameOf(k));
+      if (missing.length) {
+        if (!B.card) { B.override = {}; B.include = {}; }
+        // 항상 더하기: 다른 창(같은 서버)이 이미 넣은 클립을 지우지 않는다. 빈 목록이 없으면 서버가 새로 만든다
+        showCard(await api('/api/sources', { dir, append: true, only: missing }));
+      }
+      return keys.map((k) => B.card.shots.find((s) => s.key === k)).filter(Boolean);
+    };
+    const p = TR.chain.then(run, run);
+    TR.chain = p.catch(() => {});
+    return p;
+  }
+  window.binEnsure = (keys) => binEnsure(keys);
+  // 화면 순서대로
+  const pickedInOrder = () => TR.view ? TR.view.clips.filter((c) => TR.picked.has(c.key)).map((c) => c.key) : [];
+  // 고른 클립 보내기: 편집 모드 = 타임라인(끝 또는 index 자리), 복구 모드 = 복구 작업 목록에 넣고 연다
+  const restoring = () => window.getMode?.() === 'restore';
+  async function deliver(shots, index) {
+    if (!shots.length) return;
+    if (restoring()) {
+      status($('treeStatus'), `복구로 여는 중… (${shots.length}개)`);
+      await window.restoreOpenShots(shots.map((s) => s.name));
+      status($('treeStatus'), `복구로 열었습니다(${shots.length}개 — 파일 탭의 복구 목록).`, 'ok');
+    } else {
+      window.seqAddClips?.(shots, index);
+      status($('treeStatus'), `타임라인에 ${shots.length}개를 내렸습니다.`, 'ok');
+    }
+    drawClips();
+  }
+  window.binDeliver = deliver;
+  async function sendToTimeline(keys = pickedInOrder(), index) {
+    if (!keys.length) return;
+    try {
+      status($('treeStatus'), restoring() ? '복구 목록에 넣는 중…' : '타임라인에 내리는 중…');
+      await deliver(await binEnsure(keys), index);
+    } catch (e) { status($('treeStatus'), e.message, 'err'); }
+  }
+  // 클릭 = 고르기(Ctrl 더하기/빼기, Shift 범위). 하나만 고르면 모니터에서 바로 본다
+  $('clipGrid').addEventListener('click', async (e) => {
+    const el = e.target.closest('.clip');
+    if (!el || !TR.view) return;
+    const i = Number(el.dataset.i), key = TR.view.clips[i].key;
+    if (e.shiftKey && TR.anchor != null) {
+      const [a, b] = [Math.min(TR.anchor, i), Math.max(TR.anchor, i)];
+      if (!e.ctrlKey) TR.picked.clear();
+      for (let k = a; k <= b; k++) TR.picked.add(TR.view.clips[k].key);
+    } else if (e.ctrlKey) { TR.picked.has(key) ? TR.picked.delete(key) : TR.picked.add(key); TR.anchor = i; }
+    else { TR.picked = new Set([key]); TR.anchor = i; }
+    drawClips();
+    $('clipGrid').focus({ preventScroll: true });
+    if (TR.picked.size === 1 && !e.shiftKey && !e.ctrlKey) {
+      try { const [s] = await binEnsure([key]); if (s && TR.picked.has(key)) { B.selected = s.name; shotInfo(s); window.onBinSelect?.(s); } }
+      catch (er) { status($('treeStatus'), er.message, 'err'); }
+    }
+  });
+  $('clipGrid').addEventListener('dblclick', (e) => {
+    const el = e.target.closest('.clip');
+    if (!el || !TR.view) return;
+    sendToTimeline([TR.view.clips[Number(el.dataset.i)].key]);
+  });
+  $('clipGrid').addEventListener('dragstart', (e) => {
+    const el = e.target.closest('.clip');
+    if (!el || !TR.view) return;
+    const key = TR.view.clips[Number(el.dataset.i)].key;
+    const keys = TR.picked.has(key) ? pickedInOrder() : [key];
+    e.dataTransfer.setData('text/shotkeys', JSON.stringify(keys));
+    e.dataTransfer.effectAllowed = 'copy';
+  });
+  // 키보드(폴더 보기): Shift+Enter = 타임라인에 내리기, Ctrl+A = 전부, ←→↑↓ = 고른 클립 이동
+  document.addEventListener('keydown', (e) => {
+    if (!['edit', 'restore'].includes(window.getMode?.()) || $('binFolder').style.display === 'none') return;
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+    if (e.key === 'Enter' && e.shiftKey && TR.picked.size) { e.preventDefault(); e.stopImmediatePropagation(); sendToTimeline(); }
+  }, true);
+  $('clipGrid').addEventListener('keydown', (e) => {
+    if (!TR.view?.clips.length) return;
+    if (e.ctrlKey && e.key.toLowerCase() === 'a') { e.preventDefault(); e.stopPropagation(); TR.picked = new Set(TR.view.clips.map((c) => c.key)); drawClips(); return; }
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: Math.max(1, Math.floor($('clipGrid').clientWidth / 110)), ArrowUp: -Math.max(1, Math.floor($('clipGrid').clientWidth / 110)) }[e.key];
+    if (step) {
+      e.preventDefault(); e.stopPropagation();
+      const i = Math.max(0, Math.min(TR.view.clips.length - 1, (TR.anchor ?? -1) + step));
+      $('clipGrid').querySelectorAll('.clip')[i]?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: e.shiftKey }));
+      $('clipGrid').querySelectorAll('.clip')[i]?.scrollIntoView({ block: 'nearest' });
+    }
+  });
+
+  $('treeRefresh').onclick = async () => { TR.roots = null; TR.kids.clear(); TR.open.clear(); drawTree(); try { TR.roots = await api('/api/folders/roots'); } catch (e) { status($('treeStatus'), e.message, 'err'); } drawTree(); if (TR.sel) revealPath(TR.sel); };
+  $('browseDir').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); revealPath($('browseDir').value.trim()); } });
+  $('tree').addEventListener('click', (e) => {
+    const n = e.target.closest('.node');
+    if (!n) return;
+    const p = n.dataset.path;
+    if (e.target.classList.contains('tw')) { TR.open.has(keyOf(p)) ? (TR.open.delete(keyOf(p)), drawTree()) : expand(p); return; }
+    if (!TR.sel || keyOf(TR.sel) !== keyOf(p)) selectFolder(p);
+  });
+  // 폴더 더블클릭 = 펼치기/접기(EDIUS와 같게)
+  $('tree').addEventListener('dblclick', (e) => { const n = e.target.closest('.node'); if (!n || e.target.classList.contains('tw')) return; const p = n.dataset.path; TR.open.has(keyOf(p)) ? (TR.open.delete(keyOf(p)), drawTree()) : expand(p); });
+  $('tree').addEventListener('keydown', (e) => {
+    if (!TR.sel) return;
+    if (e.key === 'ArrowRight') { e.preventDefault(); expand(TR.sel); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); TR.open.delete(keyOf(TR.sel)); drawTree(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const nodes = [...$('tree').querySelectorAll('.node')], i = nodes.findIndex((x) => keyOf(x.dataset.path) === keyOf(TR.sel));
+      const nx = nodes[Math.max(0, Math.min(nodes.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+      if (nx) { selectFolder(nx.dataset.path); $('tree').querySelector('.node.sel')?.scrollIntoView({ block: 'nearest' }); }
+    }
+  });
+  // 타임라인이 바뀌면(내리기·지우기) 미리보기의 '타임라인에 있음' 표시를 다시 그린다
+  window.binOnTimeline = () => { if (TR.view) drawClips(); };
+  // 복구 모드: 원본 플레이어·복구 레코더·복구 타임라인에 끌어 놓으면 복구 목록에 넣고 연다
+  for (const id of ['pPlayer', 'pRecorder', 'pTimeline']) {
+    const el = $(id);
+    const ok = (e) => restoring() && (e.dataTransfer.types.includes('text/shotkeys') || e.dataTransfer.types.includes('text/shot'));
+    el.addEventListener('dragover', (e) => { if (!ok(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; el.classList.add('drop'); });
+    el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop'); });
+    el.addEventListener('drop', async (e) => {
+      if (!ok(e)) return;
+      e.preventDefault();
+      el.classList.remove('drop');
+      const keys = e.dataTransfer.getData('text/shotkeys');
+      try {
+        if (keys) await sendToTimeline(JSON.parse(keys));
+        else { const s = B.card?.shots.find((x) => x.name === e.dataTransfer.getData('text/shot')); if (s) await deliver([s]); }
+      } catch (er) { status($('treeStatus'), er.message, 'err'); }
+    });
+  }
+  // 파일…: Windows 파일 선택창에서 영상을 골라(여러 개) 빈에 넣고 타임라인 끝에 고른 순서대로 얹는다
+  $('pickFiles').onclick = async () => {
+    try {
+      status($('treeStatus'), '파일 선택창을 여는 중…');
+      const { paths } = await api('/api/file-dialog', { kind: 'media', multiple: true });
+      if (!paths?.length) { $('treeStatus').textContent = ''; return; }
+      status($('treeStatus'), '빈에 넣는 중…');
+      if (!B.card) { B.override = {}; B.include = {}; }
+      const v = await api('/api/files', { paths });
+      showCard(v);
+      await deliver(v.picked.map((n) => B.card.shots.find((s) => s.name === n)).filter(Boolean));
+    } catch (e) { status($('treeStatus'), e.message, 'err'); }
+  };
 
   $('analyzeBtn').onclick = async () => {
     try {
@@ -268,12 +545,43 @@
     });
   }
 
+  // ---------------- 출력 프리셋(기본 = EDIUS JTBC 값, 사용자 프리셋은 설정에 저장)
+  const P = { list: [], selected: null };
+  const curPreset = () => P.list.find((p) => p.id === P.selected) || P.list[0];
+  function showPresets(v) {
+    P.list = v.presets;
+    P.selected = v.selected;
+    $('presetSel').innerHTML = P.list.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+    $('presetSel').value = P.selected;
+    const p = curPreset();
+    $('presetDesc').textContent = p ? p.desc : '';
+    fillPresetForm(p);
+  }
+  function fillPresetForm(p) {
+    if (!p) return;
+    $('pfName').value = p.builtin ? `${p.name.replace(/ \(기본\)$/, '')} 사본` : p.name;
+    $('pfRate').value = p.video_bitrate_mbps; $('pfGop').value = p.gop; $('pfB').value = p.b_frames;
+    $('pfScan').value = p.scan; $('pfPix').value = p.pix_fmt; $('pfAudio').value = p.audio_codec;
+    $('pfLayout').value = p.audio_layout || 'stereo'; $('pfTc').value = p.drop_frame ? 'df' : 'ndf';
+    $('pfUpdate').disabled = $('pfDelete').disabled = !!p.builtin;
+  }
+  const formPreset = (id) => ({ id, name: $('pfName').value, video_bitrate_mbps: Number($('pfRate').value), gop: Number($('pfGop').value), b_frames: Number($('pfB').value), scan: $('pfScan').value, pix_fmt: $('pfPix').value, audio_codec: $('pfAudio').value, audio_layout: $('pfLayout').value, drop_frame: $('pfTc').value === 'df', audio_channels: 2, sample_rate: 48000 });
+  const presetAction = async (fn, msg) => { try { showPresets(await fn()); status($('pfStatus'), msg, 'ok'); } catch (e) { status($('pfStatus'), e.message, 'err'); } };
+  $('presetSel').onchange = () => presetAction(() => api('/api/presets/select', { id: $('presetSel').value }), '');
+  $('presetEditBtn').onclick = () => { const o = $('presetForm').style.display === 'none'; $('presetForm').style.display = o ? '' : 'none'; if (o) fillPresetForm(curPreset()); };
+  $('pfClose').onclick = () => ($('presetForm').style.display = 'none');
+  $('pfSave').onclick = () => presetAction(() => api('/api/presets/save', { preset: formPreset(null) }), '새 프리셋으로 저장하고 골랐습니다.');
+  $('pfUpdate').onclick = () => presetAction(() => api('/api/presets/save', { preset: formPreset(curPreset().id) }), '프리셋을 고쳤습니다.');
+  $('pfDelete').onclick = () => { const p = curPreset(); if (p && !p.builtin && confirm(`프리셋 '${p.name}'을 지울까요?`)) presetAction(() => api('/api/presets/delete', { id: p.id }), '지웠습니다. 기본 프리셋을 씁니다.'); };
+  api('/api/presets').then(showPresets).catch((e) => ($('presetDesc').textContent = e.message));
+
   // ---------------- 타임라인 MPEG-2 출력 (Shotcut 정렬본)
   async function doExport(overwrite) {
     try {
       // 지금 화면 타임라인으로 MLT를 만든 뒤 출력(원본 해상도·채널 배치는 샷별 규칙)
     if (window.seqHasClips?.()) await window.seqBuild();
-    const r = await api('/api/export', { filename: fileBase(), outDir: $('outDir').value, overwrite });
+    $('exVerify').innerHTML = '';
+    const r = await api('/api/export', { filename: fileBase(), outDir: $('outDir').value, overwrite, presetId: P.selected });
       $('exportBtn').disabled = true;
       $('xCancelBtn').style.display = '';
       $('exProgress').style.display = '';
@@ -294,7 +602,7 @@
   }
   function updateExport(ex) {
     $('exProgress').firstElementChild.style.width = `${ex.percent}%`;
-    if (!ex.finished) { status($('exStatus'), `출력 중… ${ex.percent}%`); return; }
+    if (!ex.finished) { status($('exStatus'), ex.phase === 'verify' ? '출력 파일 검증 중(ffprobe)…' : ex.phase === 'finalize' ? '마무리 중(오디오 트랙·타임코드)…' : `출력 중… ${ex.percent}%`); return; }
     $('exportBtn').disabled = !window.seqHasClips?.();
     $('xCancelBtn').style.display = 'none';
     $('exProgress').style.display = 'none';
@@ -305,7 +613,19 @@
       $('exStatus').className = 'status ok';
       $('exStatus').innerHTML = `완료 (${Math.round(ex.seconds)}초) · <span class="mono">${esc(ex.target)}</span> <a href="#" id="openOut" style="color:var(--hot-text)">폴더 열기</a>`;
       $('openOut').onclick = (e) => { e.preventDefault(); api('/api/reveal', { path: ex.target }); };
+      showVerify(ex);
     } else status($('exStatus'), '출력 실패 또는 중지됨. 로그는 서버 창을 확인하세요.', 'err');
+  }
+
+  // 출력 검증 결과: 프리셋과 다른 항목은 빨간색, 읽지 못한 항목은 흐리게
+  function showVerify(ex) {
+    const v = ex.verify;
+    if (!v) { $('exVerify').innerHTML = ''; return; }
+    if (v.error) { $('exVerify').innerHTML = `<div class="status err">출력 검증을 하지 못했습니다: ${esc(v.error)}</div>`; return; }
+    const head = v.ok ? `<div class="status ok">검증 통과 · ${v.checks.length}개 항목이 프리셋(${esc(ex.preset?.name)})과 일치</div>`
+      : `<div class="status err">검증 결과 프리셋과 다른 항목 ${v.fails}개${v.unknown ? ` · 확인 못 한 항목 ${v.unknown}개` : ''} — 파일은 남겨 두었습니다. 아래를 확인하세요.</div>`;
+    const rows = v.checks.map((c) => `<div class="${c.status}">${c.status === 'ok' ? '✓' : c.status === 'fail' ? '✕' : '?'} ${esc(c.label)}</div><div class="${c.status}">${esc(c.actual ?? '—')}</div><div class="faint">기대 ${esc(c.expected)}</div>`).join('');
+    $('exVerify').innerHTML = `${head}<details${v.ok ? '' : ' open'}><summary class="small muted">검증 항목 · 보고서 ${esc(ex.reportPath || '')}</summary><div class="verify">${rows}</div></details>`;
   }
 
   // ---------------- 시작
@@ -317,6 +637,7 @@
     $('engine').innerHTML = `<span class="dot ${st.engine.ok ? '' : 'bad'}"></span>${st.engine.ok ? 'Shotcut 엔진' : 'Shotcut 없음'}`;
     $('engine').title = st.engine.shotcutDir;
     $('cardDir').value = st.settings.contentsDir || 'E:\\CONTENTS';
+    setBinView(recall('nrs.binView') || 'folder');
     $('phrase').value = st.settings.phrase || '';
     $('dateOn').checked = st.settings.dateOn !== false;
     $('outDir').value = st.settings.outDir || '';

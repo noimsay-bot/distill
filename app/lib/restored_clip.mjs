@@ -1,0 +1,114 @@
+// 복구 결과를 편집 타임라인 클립에 다시 넣는다(원본 대신 복구 렌더 파일을 쓰는 연결).
+// - 복구 렌더는 샷 전체(작업용 묶음 파일 또는 원본 파일)를 프레임 그대로 처리한다 → 클립의 in/out(샷 기준 프레임)을 그대로 쓴다.
+// - 연결할 때: 렌더 보고서(같은 이름 .restoration_report.json)의 출력 SHA-256 = 파일, 원본 불변, 보고서 원본 = 이 샷,
+//   영상 패킷 수·음성 길이 = 복구한 원본, 음성 채널 수 = 샷인지 확인한다. 하나라도 다르면 연결하지 않는다.
+// - 출력할 때: 연결 당시 크기·수정 시각이 다르면 SHA-256을 다시 계산해 바뀐 파일은 거부한다.
+// - 타임라인용 샷 사본: 영상 = 복구 파일(음성만 복구한 .wav면 원본 영상), 채널 = 복구 파일 음성을 채널별 WAV로(32비트 부동소수점, 샘플 그대로).
+//   원본 샷과 같은 배치 규칙(shotxml.mjs)을 그대로 쓴다. 원본 파일은 읽지도 바꾸지도 않는다.
+import fs from 'node:fs';
+import path from 'node:path';
+import { sha256File } from '../../engine/hash.mjs';
+import { inspect } from '../../engine/media_io.mjs';
+import { EngineError, run } from '../../engine/tools.mjs';
+import { FPS } from './p2.mjs';
+
+const sameFile = (a, b) => (process.platform === 'win32' ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b));
+export const reportPathFor = (file) => file.slice(0, file.length - path.extname(file).length) + '.restoration_report.json';
+// 복구 파일 음성 채널 k → 샷 채널 번호. P2 묶음은 입력이 있는 채널만 순서대로 합쳤다(restore_source.mjs)
+const usedChannels = (shot) => shot.channels.map((c, i) => (c.inputs.length || shot.source === 'file' ? i : -1)).filter((i) => i >= 0);
+
+async function countVideoPackets(ffprobe, file) {
+  const r = await run(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file]);
+  return parseInt(String(r.stdout), 10) || 0; // mov는 "299," 처럼 끝에 쉼표가 붙는다
+}
+// 음성 길이(초) = 패킷 시각으로 잰다. 컨테이너마다 스트림 길이 표기가 달라서(mkv는 스트림 길이가 없고 전체 길이만 있음) 표기값끼리 비교하지 않는다
+async function audioSeconds(ffprobe, file) {
+  const r = await run(ffprobe, ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', file]);
+  const rows = String(r.stdout).split(/\r?\n/).map((l) => l.split(',').map(Number)).filter((x) => Number.isFinite(x[0]));
+  if (!rows.length) return null;
+  const last = rows.reduce((m, x) => (x[0] > m[0] ? x : m), rows[0]);
+  return last[0] + (Number.isFinite(last[1]) ? last[1] : 0) - Math.min(...rows.map((x) => x[0]));
+}
+
+// 반환: 클립에 붙일 연결 정보 { file, sha256, size, mtime_ms, report, has_video, frames, effects, linked_at }
+export async function linkRestored(shot, file, { ffprobe, restoreSrcDir }) {
+  const fail = (code, msg) => { throw new EngineError(code, msg, 4); };
+  if (typeof file !== 'string' || !path.isAbsolute(file)) fail('BAD_PARAM', '복구 결과 파일 경로가 올바르지 않습니다.');
+  file = path.resolve(file);
+  if (!fs.existsSync(file)) fail('RESTORED_MISSING', `복구 결과 파일이 없습니다: ${file}`);
+  const origin = [...shot.video.map((v) => v.file), ...shot.channels.flatMap((c) => c.inputs)];
+  if (origin.some((f) => sameFile(f, file))) fail('RESTORED_IS_SOURCE', '원본 파일은 복구 결과로 연결할 수 없습니다.');
+  const reportPath = reportPathFor(file);
+  let report;
+  try { report = JSON.parse(fs.readFileSync(reportPath, 'utf8')); } catch { fail('RESTORED_NO_REPORT', '복구 렌더 보고서(.restoration_report.json)가 없어 연결하지 않습니다. 복구 화면에서 렌더한 파일만 넣을 수 있습니다.'); }
+  if (report.no_generation !== true) fail('RESTORED_BAD_REPORT', '보고서에 비생성형 처리 표시가 없습니다.');
+  if (!report.sources?.length || !report.sources.every((s) => s.unchanged)) fail('RESTORED_BAD_REPORT', '보고서에 원본이 바뀌었다고 기록되어 있습니다.');
+  // 보고서의 원본이 이 샷이어야 한다: 작업용 묶음 파일(restore-src/<샷>.mov) 또는 한 조각 원본 파일 그대로
+  const expected = [path.join(restoreSrcDir, `${shot.id}.mov`), ...(shot.video.length === 1 ? [shot.video[0].file] : [])];
+  if (!expected.some((f) => sameFile(f, report.sources[0].path))) fail('RESTORED_OTHER_SHOT', '이 복구 결과는 이 샷에서 만든 것이 아닙니다.');
+  const sha256 = await sha256File(file);
+  if (report.output?.sha256 !== sha256) fail('RESTORED_CHANGED', '복구 결과 파일이 보고서와 다릅니다(렌더 뒤에 바뀜).');
+
+  // 기준 = 복구한 원본(작업용 묶음 파일 또는 원본 파일). 샷 프레임 수는 타임라인(29.97) 시간 기준이라 30fps 등 원본의 실제 프레임 수와 다를 수 있다
+  const srcPath = report.sources[0].path;
+  if (!fs.existsSync(srcPath)) fail('RESTORED_SOURCE_MISSING', `복구한 원본(작업용 파일)이 없어 대조할 수 없습니다: ${srcPath}`);
+  const info = await inspect(file);
+  const hasVideo = info.video.length > 0;
+  if (hasVideo) {
+    const [n, m] = [await countVideoPackets(ffprobe, file), await countVideoPackets(ffprobe, srcPath)];
+    if (n !== m) fail('RESTORED_FRAMES', `복구 결과 영상 프레임 수(${n})가 복구한 원본(${m})과 다릅니다. 샷 전체를 렌더한 결과만 넣을 수 있습니다.`);
+  }
+  const want = usedChannels(shot).length;
+  if (want) {
+    const a = info.audio[0];
+    if (!a) fail('RESTORED_NO_AUDIO', '복구 결과에 음성이 없습니다.');
+    if (shot.source !== 'file' && a.channels !== want) fail('RESTORED_CHANNELS', `복구 결과 음성 채널 수(${a.channels})가 샷(${want})과 다릅니다.`);
+    // 원본 음성이 영상보다 짧을 수 있다(타임라인에서는 모자란 부분을 무음으로 채움)
+    const ref = (await audioSeconds(ffprobe, srcPath)) ?? shot.frames / FPS;
+    const dur = (await audioSeconds(ffprobe, file)) ?? 0;
+    if (Math.abs(dur - ref) > 1 / FPS + 1e-3) fail('RESTORED_DURATION', `복구 결과 음성 길이(${dur.toFixed(3)}초)가 복구한 원본(${ref.toFixed(3)}초)과 1프레임 넘게 다릅니다.`);
+  } else if (!hasVideo) fail('RESTORED_NO_VIDEO', '복구 결과에 영상도 음성도 없습니다.');
+  const st = fs.statSync(file);
+  return {
+    file, sha256, size: st.size, mtime_ms: Math.round(st.mtimeMs), report: reportPath, has_video: hasVideo, frames: shot.frames,
+    effects: (report.filters || []).filter((f) => f.enabled).map((f) => f.id), linked_at: new Date().toISOString(),
+  };
+}
+
+// 출력 직전 확인: 크기·수정 시각이 같으면 그대로, 다르면 SHA-256을 다시 계산한다
+export async function verifyLink(link) {
+  if (!link?.file || !fs.existsSync(link.file)) throw new EngineError('RESTORED_MISSING', `복구 결과 파일이 없습니다: ${link?.file}`, 4);
+  const st = fs.statSync(link.file);
+  if (st.size === link.size && Math.round(st.mtimeMs) === link.mtime_ms) return;
+  if ((await sha256File(link.file)) !== link.sha256) throw new EngineError('RESTORED_CHANGED', `복구 결과 파일이 연결한 뒤 바뀌었습니다: ${link.file}`, 4);
+}
+
+// 타임라인용 샷 사본(shotxml.mjs가 그대로 쓰는 모양). dir = 이 샷의 작업 폴더
+export async function restoredShot(shot, link, dir, { ffmpeg }) {
+  await verifyLink(link);
+  const tag = link.sha256.slice(0, 16);
+  const out = path.join(dir, 'restored', tag);
+  fs.mkdirSync(out, { recursive: true });
+  const used = usedChannels(shot);
+  const sec = (shot.frames / FPS).toFixed(6);
+  const inputs = [];
+  for (const [k, ch] of used.entries()) {
+    const wav = path.join(out, `ch${ch + 1}.wav`);
+    if (!fs.existsSync(wav)) {
+      const tmp = `${wav}.part.wav`;
+      // P2: 복구 파일 채널 k만(샘플 그대로). 일반 카메라: 원본 경로(prepareFileAudio)와 같이 모노로 합침
+      const af = shot.source === 'file' ? ['-af', 'apad', '-ac', '1'] : ['-af', `pan=mono|c0=c${k},apad`];
+      const r = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-i', link.file, '-map', '0:a:0', ...af, '-t', sec, '-ar', '48000', '-c:a', 'pcm_f32le', tmp]);
+      if (r.code !== 0) { fs.rmSync(tmp, { force: true }); throw new EngineError('RESTORED_AUDIO_FAILED', `복구 결과 음성을 채널로 나누지 못했습니다: ${r.stderr.slice(-300)}`, 5); }
+      fs.renameSync(tmp, wav);
+    }
+    inputs[ch] = wav;
+  }
+  return {
+    ...shot,
+    restored: { sha256: link.sha256, file: link.file },
+    video: link.has_video ? [{ file: link.file, frames: shot.frames }] : shot.video,
+    channels: shot.channels.map((c, i) => ({ ...c, inputs: inputs[i] ? [inputs[i]] : [] })),
+    mltDir: out,
+  };
+}
