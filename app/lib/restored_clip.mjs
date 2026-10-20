@@ -30,6 +30,14 @@ async function audioSeconds(ffprobe, file) {
   return last[0] + (Number.isFinite(last[1]) ? last[1] : 0) - Math.min(...rows.map((x) => x[0]));
 }
 
+// '파일 불러오기'로 연 복구 작업(샷 id가 없음)의 원본 파일 → 그 파일 하나로 된 빈 샷들.
+// 복구 렌더는 그 파일 전체를 처리하므로, 샷 영상이 그 파일 한 조각일 때만 샷 전체 = 복구 원본이다(연결 클립·분할 파일은 아님).
+// 연결 자체의 검사는 linkRestored가 그대로 한다(보고서 원본 = shot.video[0].file 규칙).
+export function shotsForSource(shots, file) {
+  if (typeof file !== 'string' || !file) return [];
+  return shots.filter((s) => s.video?.length === 1 && sameFile(s.video[0].file, file));
+}
+
 // 반환: 클립에 붙일 연결 정보 { file, sha256, size, mtime_ms, report, has_video, frames, effects, linked_at }
 export async function linkRestored(shot, file, { ffprobe, restoreSrcDir }) {
   const fail = (code, msg) => { throw new EngineError(code, msg, 4); };
@@ -81,6 +89,19 @@ export async function verifyLink(link) {
   const st = fs.statSync(link.file);
   if (st.size === link.size && Math.round(st.mtimeMs) === link.mtime_ms) return;
   if ((await sha256File(link.file)) !== link.sha256) throw new EngineError('RESTORED_CHANGED', `복구 결과 파일이 연결한 뒤 바뀌었습니다: ${link.file}`, 4);
+}
+
+// 편집 모드 재생(표시 전용, browser_proxy.mjs serveProxy에 넘기는 모양). 원본 프록시와 같은 2채널 배치로 듣게 한다:
+// 미리보기 채널 c = 샷 채널 c(P2 카드 프록시는 CH1·CH2). 영상이 있는 결과는 그 파일 그대로, 음성만(.wav)이면 영상 = 샷 프록시, 음성 = 복구 파일
+export function restoredPreview(shot, file, hasVideo, key) {
+  if (hasVideo) return { id: `restored_${key}`, proxy: file };
+  if (!shot.proxy) return null;
+  let audioFilter;
+  if (shot.source !== 'file') {
+    const used = usedChannels(shot);
+    audioFilter = 'pan=stereo|' + [0, 1].map((c) => (used.includes(c) ? `c${c}=c${used.indexOf(c)}` : `c${c}=0*c0`)).join('|');
+  }
+  return { id: `restored_${key}`, proxy: shot.proxy, audio: file, audioFilter };
 }
 
 // 타임라인용 샷 사본(shotxml.mjs가 그대로 쓰는 모양). dir = 이 샷의 작업 폴더

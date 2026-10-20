@@ -54,6 +54,43 @@ async function audioCodec(ffprobe, file) {
   return 'pcm_s16le';
 }
 
+// 음성 헤더: 채널 수·샘플레이트·길이(샘플). 파일 전체를 읽지 않는다(스트림 길이, 없으면 컨테이너 길이)
+async function audioHeader(ffprobe, file) {
+  const r = await run(ffprobe, ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=channels,sample_rate,duration:format=duration', '-of', 'json', file]);
+  const j = JSON.parse(r.out || '{}'), s = j.streams?.[0];
+  if (!s) return null;
+  const sr = Number(s.sample_rate), sec = Number(s.duration) || Number(j.format?.duration);
+  return { channels: Number(s.channels), sampleRate: sr, samples: Number.isFinite(sec) && sec > 0 ? Math.round(sec * sr) : null };
+}
+// 합친 음성 검증: amerge는 가장 짧은 입력에서 끝나므로, 채널 하나가 짧으면 다른 채널 소리가 잘려도 영상 패킷 수로는 모른다.
+// 채널 수 = 합친 채널 수, 샘플레이트 같음, 길이 = 채널마다 조각 길이 합(1프레임 이내). 헤더에 길이가 없으면 확인하지 못했다고 적는다(거부하지 않음)
+async function checkMergedAudio(ffprobe, file, chans) {
+  const fail = (msg) => { throw Object.assign(new Error(msg), { code: 'WRAP_MISMATCH' }); };
+  const out = await audioHeader(ffprobe, file);
+  if (!out) fail('묶음 파일에 음성이 없습니다.');
+  if (out.channels !== chans.length) fail(`묶음 파일 음성 채널 수(${out.channels})가 원본 채널 수(${chans.length})와 다릅니다.`);
+  const totals = [];
+  for (const c of chans) {
+    let n = 0;
+    for (const f of c.inputs) {
+      const h = await audioHeader(ffprobe, f);
+      if (!h) fail(`원본 음성 파일에 음성이 없습니다: ${f}`);
+      if (h.sampleRate !== out.sampleRate) fail(`원본 음성 샘플레이트(${h.sampleRate})가 묶음 파일(${out.sampleRate})과 다릅니다: ${f}`);
+      n = h.samples == null || n == null ? null : n + h.samples;
+    }
+    totals.push(n);
+  }
+  if (out.samples == null || totals.includes(null)) return `음성 ${out.channels}채널 · 길이는 헤더에 없어 확인 못 함`;
+  const tol = Math.ceil(out.sampleRate * 1001 / 30000); // 1프레임
+  if (totals.some((n) => Math.abs(out.samples - n) > tol)) {
+    const sec = (n) => `${(n / out.sampleRate).toFixed(3)}초`;
+    const shortest = totals.indexOf(Math.min(...totals));
+    const uneven = Math.max(...totals) - totals[shortest] > tol;
+    fail(`묶음 파일 음성 길이(${sec(out.samples)})가 원본 채널 길이(${chans.map((c, i) => `${c.role} ${sec(totals[i])}`).join(' · ')})와 1프레임 넘게 다릅니다.${uneven ? ` 채널 길이가 서로 달라 가장 짧은 ${chans[shortest].role} 채널에 맞춰 잘렸습니다.` : ''}`);
+  }
+  return `음성 ${out.channels}채널 ${out.samples}샘플 = 원본 채널 길이(1프레임 이내)`;
+}
+
 // 원본 SHA-256: 같은 경로·크기·수정 시각이면 이 실행 동안 다시 읽지 않는다(카드에서 큰 파일을 여러 번 읽지 않게)
 const shaCache = new Map();
 const statKey = (f) => { const st = fs.statSync(f); return `${path.resolve(f)}|${st.size}|${Math.round(st.mtimeMs)}`; };
@@ -99,10 +136,11 @@ async function p2Direct(shot, workDir, { ffmpeg, ffprobe }, hashing, originFiles
   const total = shot.frames / (30000 / 1001);
   const r = await run(ffmpeg, args, (s) => { const m = [...s.matchAll(/out_time_us=(\d+)/g)].at(-1); if (m && total > 0) onProgress('음성 채널 합치는 중', Math.min(1, Number(m[1]) / 1e6 / total)); });
   if (r.code !== 0) { fs.rmSync(tmp, { force: true }); throw Object.assign(new Error(`음성 채널을 합치지 못했습니다: ${r.err.trim().slice(-400)}`), { code: 'WRAP_FAILED' }); }
+  const audioNote = await checkMergedAudio(ffprobe, tmp, chans).catch((e) => { fs.rmSync(tmp, { force: true }); throw e; });
   fs.renameSync(tmp, out);
   const sha256 = await sha256File(out);
   const st = fs.statSync(out);
-  const note = `P2: 영상 원본 그대로(복사 없음) + 음성 ${chans.length}채널(${chans.map((c) => c.role).join('/')})을 작업용 WAV ${codec}로`;
+  const note = `P2: 영상 원본 그대로(복사 없음) + 음성 ${chans.length}채널(${chans.map((c) => c.role).join('/')})을 작업용 WAV ${codec}로 · ${audioNote}`;
   fs.writeFileSync(side, JSON.stringify({ stamp, out_size: st.size, out_mtime: Math.round(st.mtimeMs), sha256, note }));
   return done({ path: out, sha256 }, note);
 }
@@ -182,10 +220,12 @@ export async function shotWorkingSource(shot, workDir, { ffmpeg, ffprobe }, onPr
     fs.rmSync(tmp, { force: true });
     throw Object.assign(new Error(`묶음 파일 영상 패킷 수(${got})가 원본(${want})과 다릅니다.`), { code: 'WRAP_MISMATCH' });
   }
+  const chans = shot.source === 'p2' ? shot.channels.filter((c) => c.inputs.length) : [];
+  const audioNote = chans.length ? await checkMergedAudio(ffprobe, tmp, chans).catch((e) => { fs.rmSync(tmp, { force: true }); throw e; }) : null;
   fs.renameSync(tmp, out);
   const sha256 = await sha256WithProgress(out, (x) => onProgress('작업 파일 확인 중', x)); // 작업용 파일 해시는 만들 때 한 번만(다시 열 때는 기록을 쓴다)
   const st = fs.statSync(out);
-  const done = `${note} · 영상 패킷 ${got} = ${want}`;
+  const done = `${note} · 영상 패킷 ${got} = ${want}${audioNote ? ` · ${audioNote}` : ''}`;
   fs.writeFileSync(side, JSON.stringify({ stamp, out_size: st.size, out_mtime: Math.round(st.mtimeMs), sha256, note: done }));
   return { file: out, sha256, origin, wrapped: true, note: done };
 }

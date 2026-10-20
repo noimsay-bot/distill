@@ -13,7 +13,7 @@ import { computeScopes } from './scopes.mjs';
 import { videoTimestamps } from './media_io.mjs';
 import { STAB_ALGORITHM, STAB_ANALYSIS_VERSION, isStabActive, planStabilization, validateStabParams, warpFrame } from './stabilize.mjs';
 import { EngineError, requireTool, run } from './tools.mjs';
-import { applyWbStep, isWbActive, neutralFromRgb, newWbStats, resolveColor, sampleLinearRgb, WB_ALGORITHM, wbSteps, wbWarnings } from './whitebalance.mjs';
+import { applyWbStep, isWbActive, neutralFromRgb, newWbStats, resolveColor, sampleLinearRgb, wbSteps, wbWarnings } from './whitebalance.mjs';
 
 
 // 색·필드 정보는 setparams로 프레임에 기록해야 FFV1/MKV에 남는다(-color_trc 등 출력 옵션은 FFV1에서 빠짐 — 실측 D-009)
@@ -244,7 +244,7 @@ export function chainPipeline(chain) {
     const p = s.denoise.params;
     out.push(`${DENOISE_ALGORITHM} luma=${p.strength} chroma=${p.chroma} spatial=${p.spatial || 0} temporal_radius=${p.temporal_radius} mix=${p.mix ?? 100}%${chain.il.interlaced ? ' (필드 단위 공간 이웃)' : ''}`);
   }
-  if (s.wb) for (const it of s.wb.items) out.push(`${WB_ALGORITHM} ${it.kind === 'global' ? 'global' : `region=${it.mask_id}(${it.mask.type}, 키프레임 ${it.mask.keyframes.length}) feather=${it.feather}px expand=${it.expand}px mix=${it.mix}%`} temperature=${it.temperature} tint=${it.tint} matrix=${s.wb.color.matrix}${s.wb.color.assumed ? '(사용자 지정)' : ''}`);
+  if (s.wb) for (const it of s.wb.items) out.push(`${s.wb.color.algorithm} ${it.kind === 'global' ? 'global' : `region=${it.mask_id}(${it.mask.type}, 키프레임 ${it.mask.keyframes.length}) feather=${it.feather}px expand=${it.expand}px mix=${it.mix}%`} temperature=${it.temperature} tint=${it.tint} matrix=${s.wb.color.matrix}${s.wb.color.assumed ? '(사용자 지정)' : ''}${s.wb.color.curve ? ` transfer=${s.wb.color.curve}` : ''}`);
   if (s.exposure) {
     const p = s.exposure.params, m = s.exposure.mask, t = s.exposure.transfer;
     out.push(`${EXPOSURE_ALGORITHM} ev=${p.ev} shadows=${p.shadows} midtones=${p.midtones} contrast=${p.contrast} saturation=${p.saturation} feather=${p.feather}px expand=${p.expand || 0}px mix=${p.mix ?? 100}% mask=${m.id}(${m.type}, 키프레임 ${m.keyframes.length}) transfer=${t.transfer}${t.assumed ? '(사용자 지정)' : ''}`);

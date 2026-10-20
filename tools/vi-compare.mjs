@@ -3,8 +3,9 @@
 // 구간 판정(편향 방지): 모든 기준 신호에서 20ms 프레임 RMS가 -42dB 이상이면 음성, 모두 -65dB 이하면 비음성.
 // 지연: 원본과 후보의 상호상관으로 ±100ms 안에서 시간 어긋남을 잰다(립싱크 확인).
 import { execFileSync } from 'node:child_process';
+import { requireTool } from '../engine/tools.mjs';
 
-const FFMPEG = 'C:/Program Files/Shotcut/ffmpeg.exe';
+const FFMPEG = requireTool('ffmpeg');
 const FRAME = 960; // 20ms @ 48kHz
 
 function pcm(file) {

@@ -53,14 +53,14 @@ import { serveProxy } from './browser_proxy.mjs';
 
 const IMPLEMENTED = new Set(['audio_restore', 'masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
 const VIDEO_FILTERS = new Set(['masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
-const AUDIO_KEYS = ['algorithm', 'strength', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'attack_ms', 'release_ms', 'speech_protect', 'eq', 'noise_profile', 'bypass_ranges', 'channels', 'channel_params'];
+const AUDIO_KEYS = ['algorithm', 'strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'attack_ms', 'release_ms', 'speech_protect', 'eq', 'noise_profile', 'bypass_ranges', 'channels', 'channel_params'];
 const EXPOSURE_KEYS = ['ev', 'shadows', 'midtones', 'contrast', 'saturation', 'feather', 'expand', 'mix', 'assume_transfer'];
 const MASK_IDS = new Set(['face1', 'wb1', 'wb2']);
 // 효과별로 화면에서 바꿀 수 있는 값과 검사
 const PARAM_RULES = {
   audio_restore: [AUDIO_KEYS, validateAudioParams],
   masked_exposure: [EXPOSURE_KEYS, validateExposureParams],
-  white_balance: [['temperature', 'tint', 'assume_color', 'regions'], validateWbParams],
+  white_balance: [['algorithm', 'temperature', 'tint', 'assume_color', 'regions'], validateWbParams],
   video_denoise: [['strength', 'chroma', 'spatial', 'temporal_radius', 'mix'], validateDenoiseParams],
   stabilize: [['mode', 'smoothing', 'max_crop'], validateStabParams],
 };

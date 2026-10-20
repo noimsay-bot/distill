@@ -47,6 +47,8 @@ before(async () => {
   server = http.createServer(async (req, res) => {
     if (!(await handle(req, res, new URL(req.url, 'http://localhost')))) res.writeHead(404).end();
   });
+  // 쉬는 연결을 기본 5초에 닫으면 전체 시험 부하에서 fetch가 막 닫힌 연결을 다시 써 ECONNRESET이 난다(시험 서버만)
+  server.keepAliveTimeout = 120000;
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -444,4 +446,29 @@ test('M1-gui 설정 → 미리듣기(A/B 3종) → 렌더 → 원본 불변', as
   assert.equal(again.ok, false);
   assert.equal(again.error.code, 'OUTPUT_EXISTS');
   t.diagnostic(JSON.stringify({ pipeline: job.report.pipeline, output: path.basename(out) }));
+});
+
+// 구간별 강도 키프레임: 화면 API로 저장·검사 → 미리듣기·렌더 보고서에 반영, 자동 복구 값은 강도 하나(키프레임 지움은 화면이 함께 보냄)
+test('SKF-gui 강도 키프레임 저장 → 미리듣기 → 렌더 보고서, 잘못된 값 거부', async () => {
+  const src = ctx.files.noisy;
+  const before = await sha256File(src);
+  await call('/api/restore/new', { path: src });
+  assert.equal((await call('/api/restore/filter', { id: 'audio_restore', params: { strength_keyframes: [{ time_sec: 1, strength: 120 }] } })).body.code, 'BAD_PARAM');
+  const kf = [{ time_sec: 2, strength: 0 }, { time_sec: 4, strength: 70 }];
+  const set = await call('/api/restore/filter', { id: 'audio_restore', enabled: true, params: { strength: 0, strength_keyframes: kf, noise_profile: { start_sec: 0.2, end_sec: 1.3 } } });
+  assert.equal(set.status, 200, JSON.stringify(set.body));
+  assert.deepEqual(set.body.project.clips[0].filters[0].params.strength_keyframes, kf);
+  // 강도 슬라이더가 0이어도 키프레임이 있으면 켜진 효과
+  const pv = await call('/api/restore/preview', { start: 3, duration: 3 });
+  assert.equal(pv.status, 200, JSON.stringify(pv.body));
+  assert.equal(pv.body.preview.active, true);
+  const out = path.join(ctx.dir, 'skf_out.wav');
+  assert.equal((await call('/api/restore/render', { output: out })).status, 200);
+  const job = await waitJob();
+  assert.equal(job.ok, true, JSON.stringify(job.error));
+  assert.match(job.report.pipeline.join(' | '), /strength 키프레임 ×2 \(2s:0 4s:70/);
+  assert.equal(await sha256File(src), before);
+  // 지우기
+  const clr = await call('/api/restore/filter', { id: 'audio_restore', params: { strength_keyframes: [] } });
+  assert.deepEqual(clr.body.project.clips[0].filters[0].params.strength_keyframes, []);
 });

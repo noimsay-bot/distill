@@ -18,7 +18,7 @@ import { listDir, listRoots } from './lib/folder_tree.mjs';
 import { DATA_DIR, FFMPEG, FFPROBE, MELT, SETTINGS_FILE, SHOTCUT, SHOTCUT_DIR } from './lib/paths.mjs';
 import { buildProject, exportXdcam } from './lib/project.mjs';
 import { createRestoreService } from './lib/restore_api.mjs';
-import { linkRestored, restoredShot } from './lib/restored_clip.mjs';
+import { linkRestored, restoredPreview, restoredShot, shotsForSource } from './lib/restored_clip.mjs';
 import { DEFAULT_PRESET, checkSupported, describePreset, ffmpegCaps, finalizeArgs, finalizeMxf, presetArgs, validatePreset, verifyExport } from './lib/export_preset.mjs';
 import { sha256File } from '../engine/hash.mjs';
 import { applyChannelState, basePlan, writeShotMlt } from './lib/shotxml.mjs';
@@ -601,6 +601,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/arrange' && req.method === 'POST') return send(res, 200, await arrange(await readBody(req)));
     if (p === '/api/sequence/build' && req.method === 'POST') return send(res, 200, await buildSequence(await readBody(req)));
     if (p === '/api/sequence/restored' && req.method === 'POST') return send(res, 200, await linkRestoredClip(await readBody(req)));
+    // 파일로 연 복구 작업의 원본 → 그 파일 하나로 된 빈 샷 이름들(타임라인 클립에 넣을 대상 찾기)
+    if (p === '/api/sequence/shots-for-file' && req.method === 'POST') return send(res, 200, { names: shotsForSource(state.lib?.shots || [], (await readBody(req)).file).map((s) => s.id) });
     if (p === '/api/open-project' && req.method === 'POST') {
       if (!state.project) throw new Error('타임라인이 없습니다.');
       launchShotcut(state.project.path);
@@ -681,11 +683,13 @@ const server = http.createServer(async (req, res) => {
       const f = shot && (await thumbnail(shot));
       return sendFileRange(req, res, f, f?.toLowerCase().endsWith('.bmp') ? 'image/bmp' : 'image/jpeg');
     }
-    // 복구 결과가 연결된 클립의 재생(표시 전용 프록시 규칙은 원본과 같다)
+    // 복구 결과가 연결된 클립의 재생(표시 전용 프록시 규칙은 원본과 같다). ?shot=<샷> = 음성만 복구한 결과: 영상은 그 샷 프록시, 음성은 복구 파일
     const rproxy = p.match(/^\/api\/restored-proxy\/([0-9a-f]{16})$/);
     if (rproxy) {
-      const f = restoredFiles[rproxy[1]];
-      return serveProxy(req, res, f && fs.existsSync(f) ? { id: `restored_${rproxy[1]}`, proxy: f } : null, path.join(DATA_DIR, 'preview'), { ffmpeg: FFMPEG, ffprobe: FFPROBE });
+      const f = restoredFiles[rproxy[1]], audioOnly = url.searchParams.get('shot');
+      const shot = audioOnly ? state.lib?.shot(audioOnly) : null;
+      const disp = f && fs.existsSync(f) && (audioOnly ? shot && restoredPreview(shot, f, false, rproxy[1]) : restoredPreview(null, f, true, rproxy[1]));
+      return serveProxy(req, res, disp || null, path.join(DATA_DIR, 'preview'), { ffmpeg: FFMPEG, ffprobe: FFPROBE });
     }
     const proxy = p.match(/^\/api\/proxy\/([A-Za-z0-9]+)$/);
     // 브라우저가 못 여는 형식(ProRes·10bit 4:2:2 등)이면 미리보기용 H.264를 만들어 보낸다(표시 전용)

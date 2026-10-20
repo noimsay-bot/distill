@@ -23,10 +23,11 @@
     return `${p2(Math.floor(s / 3600))}:${p2(Math.floor(s / 60) % 60)}:${p2(s % 60)}:${p2(Math.min(fps - 1, ff))}`;
   };
   const shotOf = (name) => window.binShots?.().find((s) => s.name === name);
-  // 클립이 재생할 미디어: 영상이 있는 복구 결과가 연결되면 그 파일의 프록시, 아니면 샷 프록시
+  // 클립이 재생할 미디어: 복구 결과가 연결되면 그 파일의 프록시(음성만 복구한 결과는 샷 영상 + 복구 음성), 아니면 샷 프록시
   const media = (c) => {
-    const k = c.restored?.has_video && c.restored.sha256.slice(0, 16);
-    return k ? { key: 'r' + k, url: `/api/restored-proxy/${k}` } : { key: c.name, url: `/api/proxy/${c.name}` };
+    const k = c.restored?.sha256.slice(0, 16);
+    if (!k) return { key: c.name, url: `/api/proxy/${c.name}` };
+    return c.restored.has_video ? { key: 'r' + k, url: `/api/restored-proxy/${k}` } : { key: `r${k}_${c.name}`, url: `/api/restored-proxy/${k}?shot=${encodeURIComponent(c.name)}` };
   };
 
   // ---------------------------------------------------------------- 시퀀스 상태 + 되돌리기
@@ -252,23 +253,51 @@
     if (gen !== playGen) return;
     await video.play().catch(() => {});
     prepareAfter(h);
+    // 경계 판정(D-052): requestVideoFrameCallback으로 실제 화면에 나간 프레임의 시각을 보고, 클립 끝 시각((out+1)/FPS)이 되는 순간에
+    // 타이머로 바로 넘긴다 — 예전(화면 갱신마다 currentTime)은 out 다음 프레임이 한 장 더 보였다. 소스 fps(25·30 등)와 무관.
+    // 이 기능이 없는 브라우저는 예전 판정 그대로
+    const rvfc = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+    let due = false, switching = false;
+    const watchEnd = () => {
+      if (!rvfc) return;
+      const v = video, mine = h;
+      let lastMt = null;
+      const cb = (now, md) => {
+        if (!Q.playing || gen !== playGen || h !== mine || v !== video) return;
+        const end = (mine.clip.out + 1) / FPS, dur = lastMt != null && md.mediaTime > lastMt ? md.mediaTime - lastMt : 1 / FPS;
+        lastMt = md.mediaTime;
+        // 다음 프레임이 클립 끝을 넘으면: 끝 시각(지금 프레임이 화면에 나가는 시각 기준)에 넘긴다
+        if (md.mediaTime + dur * 1.5 >= end) {
+          const delay = Math.max(0, (end - md.mediaTime) * 1000 + (md.expectedDisplayTime - performance.now()));
+          setTimeout(() => { if (gen === playGen && h === mine) { due = true; loop(); } }, delay);
+        } else v.requestVideoFrameCallback(cb);
+      };
+      v.requestVideoFrameCallback(cb);
+    };
+    watchEnd();
     const loop = async () => {
-      if (!Q.playing || gen !== playGen) return;
+      if (!Q.playing || gen !== playGen || switching) return;
       const f = video.currentTime * FPS;
-      if (f >= h.clip.out + 0.5 || video.ended) {
+      if (due || (!rvfc && f >= h.clip.out + 0.5) || f >= h.clip.out + 1.5 || video.ended) {
+        // 마지막 조건(1.5프레임 넘음)은 프레임 콜백이 오지 않을 때(탭이 숨겨짐 등)의 안전장치
+        due = false;
+        switching = true;
+        cancelAnimationFrame(raf);
         const cur = h.clip, next = Q.clips[h.i + 1];
-        if (!next) { Q.t = total() - 1; stopPlay(); showTimelineFrame(); return; }
+        if (!next) { switching = false; Q.t = total() - 1; stopPlay(); showTimelineFrame(); return; }
         h = { i: h.i + 1, clip: next, local: 0, start: startOf(h.i + 1) };
         if (!joins(cur, next) || video.ended) {
           const p = prepare(next);
           prep = null;
           await p.ready; // 보통은 이미 끝나 있다
-          if (gen !== playGen) return;
-          const pl = p.v.play().catch(() => {});
-          showVid(p.v);
-          await pl;
+          if (gen !== playGen) { switching = false; return; }
+          showVid(p.v); // 찾아 둔 첫 프레임(in)을 바로 보이고 재생
+          await p.v.play().catch(() => {});
         }
+        switching = false;
+        if (gen !== playGen) return;
         prepareAfter(h);
+        watchEnd();
       } else {
         Q.t = Math.min(total() - 1, h.start + Math.max(0, Math.round(f) - h.clip.in));
         $('monTc').textContent = tc(Q.t);

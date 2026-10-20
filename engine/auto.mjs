@@ -2,7 +2,7 @@
 // 결과는 제안일 뿐이다: 화면에서 사용자가 보고 적용·조정한다(명세 §4 "사용자가 승인하지 않은 자동 보정 금지").
 // 값을 만드는 데 생성형 모델을 쓰지 않는다 — 신호 통계(RMS·분위수·MAD·무채색 평균)만 쓴다.
 import { AUDIO_ALGORITHM_V2 } from './audio.mjs';
-import { neutralFromRgb, resolveColor } from './whitebalance.mjs';
+import { neutralFromRgb, resolveColor, toLinear } from './whitebalance.mjs';
 import { maskShapeAt, pixelFormat, planesOf, rasterizeMask, resolveTransfer, TRANSFER_CURVES } from './exposure.mjs';
 import { decodePcm } from './pcm.mjs';
 import { sourceAudioPath } from './media_io.mjs';
@@ -181,7 +181,8 @@ export async function autoWb(project, info, n, wbParams = {}) {
       const cb = (p.u[ci] - f.cZero) / f.cScale, cr = (p.v[ci] - f.cZero) / f.cScale;
       if (!pred(Y, cb, cr)) continue;
       const Rp = Y + 2 * (1 - kr) * cr, Bp = Y + 2 * (1 - kb) * cb, Gp = (Y - kr * Rp - kb * Bp) / kg;
-      R += Math.max(0, Rp) ** (1 / 0.45); G += Math.max(0, Gp) ** (1 / 0.45); B += Math.max(0, Bp) ** (1 / 0.45);
+      if (color.curve) { R += toLinear(Rp, color); G += toLinear(Gp, color); B += toLinear(Bp, color); } // v2: 원본 전송 특성의 정확한 곡선
+      else { R += Math.max(0, Rp) ** (1 / 0.45); G += Math.max(0, Gp) ** (1 / 0.45); B += Math.max(0, Bp) ** (1 / 0.45); }
       cnt++;
     }
     return { r: R / cnt, g: G / cnt, b: B / cnt, cnt };

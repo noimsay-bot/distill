@@ -297,8 +297,8 @@ const PARAMS = [
 let audioBuilt = false;
 function renderAudioPanel() {
   const f = audioFilter();
-  for (const id of ['aEnabled', 'aAlgo', 'setNp', 'addBp', 'addEq', 'resetAudio']) $(id).disabled = !f;
-  if (!f) { for (const id of ['npBox', 'bpBox', 'eqBox']) setHtml($(id), '<div class="hint">—</div>'); return; }
+  for (const id of ['aEnabled', 'aAlgo', 'setNp', 'addBp', 'addEq', 'resetAudio', 'addSk', 'clearSk']) $(id).disabled = !f;
+  if (!f) { for (const id of ['npBox', 'bpBox', 'eqBox', 'skBox']) setHtml($(id), '<div class="hint">—</div>'); return; }
   const p = effP();
   $('aEnabled').checked = f.enabled;
   $('aAlgo').value = p.algorithm || 'nrs-spectral-attenuation-1'; // 값이 없으면 예전 프로젝트(v1)
@@ -321,6 +321,11 @@ function renderAudioPanel() {
   setHtml($('npBox'), np ? `<div><span class="mono">${tcOf(np.start_sec)} ~ ${tcOf(np.end_sec)}</span> (${(np.end_sec - np.start_sec).toFixed(2)}초)<button class="x" data-np>✕</button></div>` : `<div class="hint">없음 → 자동 추정(${p.algorithm === 'nrs-spectral-attenuation-2' ? 'MCRA: 1.5초 창 최소값으로 말소리 판단, 쉼에서 잡음 갱신' : '1.5초 창 최소값 추적'})</div>`);
   const bp = p.bypass_ranges || [];
   setHtml($('bpBox'), bp.length ? bp.map((r, i) => `<div><span class="mono">${tcOf(r.start_sec)} ~ ${tcOf(r.end_sec)}</span><button class="x" data-bp="${i}">✕</button></div>`).join('') : '<div class="hint">없음</div>');
+  // 구간별 강도: 키프레임이 있으면 강도 슬라이더 값은 쓰지 않는다(엔진 규칙)
+  const sk = sortedSk(p);
+  setHtml($('skBox'), sk.length ? sk.map((k) => `<div><span class="mono">${tcOf(k.time_sec)}</span> 강도 <input type="number" data-sk="${k.time_sec}" value="${k.strength}" min="0" max="100" step="1" style="width:54px"><button class="x" data-skx="${k.time_sec}">✕</button></div>`).join('') : '<div class="hint">없음 → 위 강도 슬라이더 값 하나를 클립 전체에</div>');
+  $('clearSk').disabled = !sk.length;
+  for (const id of ['ar_strength', 'an_strength']) { $(id).disabled = sk.length > 0; $(id).title = sk.length ? '구간별 강도 키프레임이 있어 이 값은 쓰지 않습니다.' : ''; }
   const eq = p.eq || [];
   setHtml($('eqBox'), eq.length ? eq.map((b, i) => `<div>
     <input type="number" data-eq="${i}" data-f="freq_hz" value="${b.freq_hz}" min="20" max="20000" step="10" title="주파수 Hz">Hz
@@ -339,8 +344,37 @@ $('eqBox').onchange = (e) => {
   eq[Number(i)][e.target.dataset.f] = Number(e.target.value);
   setParams({ eq });
 };
+// ---- 구간별 강도 키프레임 (strength_keyframes, 원본 시각 초)
+const sortedSk = (p) => [...(p?.strength_keyframes || [])].sort((a, b) => a.time_sec - b.time_sec);
+// 그 시각의 강도(엔진 strengthCurve와 같은 규칙: 직선 보간, 처음 앞·마지막 뒤는 그 값). 키프레임이 없으면 강도 슬라이더 값
+function strengthAtSec(p, t) {
+  const ks = sortedSk(p);
+  if (!ks.length) return p?.strength || 0;
+  if (t <= ks[0].time_sec) return ks[0].strength;
+  if (t >= ks.at(-1).time_sec) return ks.at(-1).strength;
+  const j = ks.findIndex((k, i) => ks[i + 1].time_sec >= t);
+  const a = ks[j], b = ks[j + 1];
+  return a.strength + ((b.strength - a.strength) * (t - a.time_sec)) / (b.time_sec - a.time_sec);
+}
+const playSec = () => (S.preview ? S.preview.start + (buffers ? position() : 0) : null);
+$('addSk').onclick = () => {
+  const t = playSec();
+  if (t == null) return status($('fxStatus'), '레코더에서 미리듣기를 만든 뒤, 키프레임을 둘 위치로 재생 헤드를 옮기세요.', 'err');
+  const p = effP(), at = round3(t);
+  const ks = sortedSk(p).filter((k) => k.time_sec !== at);
+  setParams({ strength_keyframes: [...ks, { time_sec: at, strength: Math.round(strengthAtSec(p, at)) }] });
+  status($('fxStatus'), `${tcOf(at)}에 강도 키프레임을 두었습니다. 목록에서 값을 바꾸세요.`, 'ok');
+};
+$('clearSk').onclick = () => setParams({ strength_keyframes: [] });
+$('skBox').onclick = (e) => { const t = e.target.dataset.skx; if (t !== undefined) setParams({ strength_keyframes: sortedSk(effP()).filter((k) => k.time_sec !== Number(t)) }); };
+$('skBox').onchange = (e) => {
+  const t = e.target.dataset.sk;
+  if (t === undefined) return;
+  const v = Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0)));
+  setParams({ strength_keyframes: sortedSk(effP()).map((k) => (k.time_sec === Number(t) ? { ...k, strength: v } : k)) });
+};
 $('addEq').onclick = () => setParams({ eq: [...(effP().eq || []), { freq_hz: 3000, gain_db: 0, q: 1 }] });
-$('resetAudio').onclick = () => setParams({ algorithm: 'nrs-spectral-attenuation-2', strength: 0, wet: 100, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, bypass_ranges: [], attack_ms: 50, release_ms: 300, speech_protect: 50 });
+$('resetAudio').onclick = () => setParams({ algorithm: 'nrs-spectral-attenuation-2', strength: 0, strength_keyframes: [], wet: 100, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, bypass_ranges: [], attack_ms: 50, release_ms: 300, speech_protect: 50 });
 $('aEnabled').onchange = () => sendFilter({ enabled: $('aEnabled').checked });
 $('aAlgo').onchange = () => setParams({ algorithm: $('aAlgo').value });
 $('setNp').onclick = () => {
@@ -358,7 +392,7 @@ function flushParams() { clearTimeout(timer); const p = pending; pending = {}; r
 function setParams(p) { sendFilter({ params: routeParams(p) }); }
 // 음성 채널별 설정: 채널이 둘 이상이면 강도·잡음 샘플 등은 지금 고른 채널(waveCh)에만 쓴다(channel_params[채널]).
 // 알고리즘·처리할 채널은 공통. 채널마다 다른 목소리가 들어 있는 P2 4채널을 채널별로 복구하기 위해(사용자 요청)
-const CH_KEYS = ['strength', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'eq', 'noise_profile', 'bypass_ranges', 'attack_ms', 'release_ms', 'speech_protect'];
+const CH_KEYS = ['strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'eq', 'noise_profile', 'bypass_ranges', 'attack_ms', 'release_ms', 'speech_protect'];
 const chParams = (ch) => { const b = audioFilter()?.params || {}; return { ...b, ...(b.channel_params?.[ch] || {}) }; };
 const effP = () => (nChannels() > 1 ? chParams(waveCh) : audioFilter()?.params || {});
 function routeParams(p) {
@@ -698,7 +732,7 @@ function drawSpec() {
 function drawOverlays() {
   const pv = S.preview, p = effP();
   document.querySelectorAll('.wave').forEach((w) => {
-    w.querySelectorAll('.np,.bp').forEach((e) => e.remove());
+    w.querySelectorAll('.np,.bp,.kf').forEach((e) => e.remove());
     const s = w.querySelector('.sel');
     if (!pv) { s.style.display = 'none'; return; }
     const span = pv.end - pv.start;
@@ -709,6 +743,11 @@ function drawOverlays() {
     };
     if (p?.noise_profile) place('np', p.noise_profile.start_sec, p.noise_profile.end_sec);
     for (const r of p?.bypass_ranges || []) place('bp', r.start_sec, r.end_sec);
+    for (const k of p?.strength_keyframes || []) {
+      const l = (k.time_sec - pv.start) / span;
+      if (l < 0 || l > 1) continue;
+      const d = document.createElement('div'); d.className = 'kf'; d.style.left = l * 100 + '%'; d.innerHTML = `<span>${k.strength}</span>`; w.appendChild(d);
+    }
     if (sel) { s.style.display = 'block'; s.style.left = ((sel.a - pv.start) / span) * 100 + '%'; s.style.width = ((sel.b - sel.a) / span) * 100 + '%'; } else s.style.display = 'none';
   });
   $('selInfo').textContent = sel ? `선택 ${tcOf(sel.a)} ~ ${tcOf(sel.b)} (${(sel.b - sel.a).toFixed(2)}초)` : '';
@@ -910,6 +949,7 @@ function renderExpoPanel() {
   const needAssume = !v0.color_transfer || v0.color_transfer === 'unknown' || !v0.color_space || v0.color_space === 'unknown';
   $('wAssumeBox').style.display = needAssume ? '' : 'none';
   $('wAssume').checked = wb.params.assume_color === 'bt709';
+  $('wAlgo').value = wb.params.algorithm || 'nrs-white-balance-1'; // 값이 없으면 예전 프로젝트(v1)
   fillParams('wg', WPARAMS, wb.params);
   for (const b of ['wb1', 'wb2']) {
     const r = (wb.params.regions || []).find((x) => x.mask_id === b);
@@ -925,6 +965,8 @@ function renderExpoPanel() {
   [...$('mTarget').children].forEach((b) => b.classList.toggle('on', b.dataset.id === F.target));
   [...$('mType').children].forEach((b) => b.classList.toggle('on', b.dataset.m === F.mtype));
   $('wandBox').style.display = F.mtype === 'wand' ? '' : 'none';
+  $('angBox').style.display = F.mtype === 'ellipse' && m?.type === 'ellipse' ? '' : 'none';
+  if (m?.type === 'ellipse' && document.activeElement !== $('mAngle')) $('mAngle').value = MaskGeom.normalize(Math.round((shapeAt(m, F.frame).angle || 0) * 10) / 10);
   $('kfDel').disabled = !m || !m.keyframes.some((k) => k.frame === F.frame);
   $('pickInfo').textContent = F.pick ? `${F.pick.type === 'key' ? '색 고르기' : F.pick.type === 'face' ? '따라갈 얼굴' : '회색 지점'}: ${F.pick.owner === 'global' ? '전역' : MASK_LABEL[F.pick.owner]} — 소스 모니터를 클릭 (Esc 취소)` : '';
   $('fNum').max = Math.max(0, totalFrames() - 1);
@@ -978,7 +1020,7 @@ async function runAuto(tool) {
     }
     const { suggestion: s } = answer;
     if (tool === 'audio') {
-      await sendFilter({ enabled: true, params: s.params });
+      await sendFilter({ enabled: true, params: { ...s.params, strength_keyframes: [] } }); // 자동 값은 강도 하나 — 구간별 강도는 지운다
     } else {
       const id = { expo: 'masked_exposure', dn: 'video_denoise', wb: 'white_balance', stab: 'stabilize' }[tool];
       if (tool === 'expo' && s.proposed_mask) {
@@ -1223,6 +1265,7 @@ $('sMode').onchange = () => sendFx('stabilize', { params: { mode: $('sMode').val
 $('stabCancel').onclick = () => api('/api/restore/stab/cancel', {}).then((v) => apply(v, { meta: false }));
 $('wEnabled').onchange = () => sendFx('white_balance', { enabled: $('wEnabled').checked });
 $('wAssume').onchange = () => sendFx('white_balance', { params: { assume_color: $('wAssume').checked ? 'bt709' : null } });
+$('wAlgo').onchange = () => sendFx('white_balance', { params: { algorithm: $('wAlgo').value } });
 $('wbBlocks').onclick = (e) => {
   const pick = e.target.dataset.pick, edit = e.target.dataset.edit;
   if (pick) { F.pick = F.pick?.owner === pick && F.pick.type === 'neutral' ? null : { type: 'neutral', owner: pick }; renderExpoPanel(); }
@@ -1280,7 +1323,7 @@ function drawMask() {
   const add = (tag, attrs) => { const el = document.createElementNS(svgNS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); svg.appendChild(el); return el; };
   const style = (id, active, dashed) => ({ fill: active ? 'rgba(88,149,236,0.08)' : 'none', stroke: active ? MASK_COLOR[id] : 'rgba(200,200,200,0.5)', 'stroke-width': active ? 1.5 : 1, 'vector-effect': 'non-scaling-stroke', ...(dashed ? { 'stroke-dasharray': '5 4' } : {}) });
   const handle = (x, y) => add('rect', { x: x - 0.006, y: y - 0.01, width: 0.012, height: 0.02, fill: MASK_COLOR[F.target] });
-  const shapeEl = (type, shape, st) => (type === 'ellipse' ? add('ellipse', { ...st, cx: shape.cx, cy: shape.cy, rx: shape.rx, ry: shape.ry }) : add('polygon', { ...st, points: shape.points.map((p) => p.join(',')).join(' ') }));
+  const shapeEl = (type, shape, st) => (type === 'ellipse' ? ellipseEl(add, shape, st) : add('polygon', { ...st, points: shape.points.map((p) => p.join(',')).join(' ') }));
   for (const m of S.project?.masks || []) if (m.id !== F.target) shapeEl(m.type, shapeAt(m, F.frame), style(m.id, false, false));
   if (F.building) {
     add('polyline', { ...style(F.target, true, true), fill: 'none', points: F.building.map((p) => p.join(',')).join(' ') });
@@ -1294,6 +1337,20 @@ function drawMask() {
   featherBand(type, shape, add);
   shapeEl(type, shape, style(F.target, true, !m?.keyframes.some((k) => k.frame === F.frame))); // 보간된 모양은 점선
   if (type === 'polygon') shape.points.forEach((p) => handle(...p));
+  const box = svg.getBoundingClientRect();
+  if (type === 'ellipse' && box.width > 0 && box.height > 0) { // 회전 손잡이: 위쪽 축 끝에서 바깥으로(화면이 아직 배치되지 않았으면 건너뜀)
+    const [W, H] = frameSize(), [hx, hy] = MaskGeom.handle(shape, W, H, ROT_GAP * W / box.width);
+    const [tx, ty] = MaskGeom.handle(shape, W, H, 0);
+    add('line', { x1: tx, y1: ty, x2: hx, y2: hy, stroke: MASK_COLOR[F.target], 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' });
+    add('ellipse', { cx: hx, cy: hy, rx: 5 / box.width, ry: 5 / box.height, fill: MASK_COLOR[F.target], stroke: '#000', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', class: 'rot' });
+  }
+}
+// 회전한 타원: 픽셀 단위로 그리고 transform으로 회전·정규화(엔진과 같은 픽셀 공간 회전)
+const ROT_GAP = 22; // 회전 손잡이까지 화면 픽셀
+const frameSize = () => { const v = S.info?.video?.[0]; return [v?.width || 1920, v?.height || 1080]; };
+function ellipseEl(add, s, st) {
+  const [W, H] = frameSize();
+  return add('ellipse', { ...st, cx: 0, cy: 0, rx: s.rx * W, ry: s.ry * H, transform: MaskGeom.transform(s, W, H) });
 }
 // Feather 범위 표시: 경계가 섞이기 시작하는 안쪽 선과 끝나는 바깥 선(확대/축소 포함). 다각형은 중심 기준 근사
 function featherBand(type, shape, add) {
@@ -1304,7 +1361,7 @@ function featherBand(type, shape, add) {
   for (const d of [(p.expand || 0) - (p.feather || 0) / 2, (p.expand || 0) + (p.feather || 0) / 2]) {
     const dx = d / v.width, dy = d / v.height;
     if (type === 'ellipse') {
-      if (shape.rx + dx > 0 && shape.ry + dy > 0) add('ellipse', { ...st, cx: shape.cx, cy: shape.cy, rx: shape.rx + dx, ry: shape.ry + dy });
+      if (shape.rx + dx > 0 && shape.ry + dy > 0) ellipseEl(add, { ...shape, rx: shape.rx + dx, ry: shape.ry + dy }, st);
     } else {
       const xs = shape.points.map((q) => q[0]), ys = shape.points.map((q) => q[1]);
       const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
@@ -1318,7 +1375,23 @@ function svgPoint(e) {
   const r = $('maskSvg').getBoundingClientRect();
   return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
 }
-function insideEllipse(s, [x, y]) { return ((x - s.cx) / s.rx) ** 2 + ((y - s.cy) / s.ry) ** 2 <= 1; }
+function insideEllipse(s, p) { const [W, H] = frameSize(); return MaskGeom.inside(s, p, W, H); }
+// 회전 손잡이 근처(화면 9픽셀 이내)인지
+function onRotHandle(s, [x, y]) {
+  const r = $('maskSvg').getBoundingClientRect(), [W, H] = frameSize();
+  if (!(r.width > 0)) return false;
+  const [hx, hy] = MaskGeom.handle(s, W, H, ROT_GAP * W / r.width);
+  return Math.hypot((x - hx) * r.width, (y - hy) * r.height) <= 9;
+}
+// 회전 각도 정하기: 지금 프레임의 모양(보간된 모양이면 그 모양)에 키프레임으로 저장. 보간이 먼 쪽으로 돌지 않게 지금 각도에 이어지는 값으로
+function setAngle(deg) {
+  const m = maskObj();
+  if (!m || m.type !== 'ellipse' || !Number.isFinite(deg)) return;
+  const cur = shapeAt(m, F.frame);
+  commitShape('ellipse', { cx: cur.cx, cy: cur.cy, rx: cur.rx, ry: cur.ry, angle: Math.round(MaskGeom.unwrap(cur.angle || 0, deg) * 10) / 10 });
+}
+$('mAngle').onchange = () => setAngle(Number($('mAngle').value));
+$('mAngle0').onclick = () => setAngle(0);
 function insidePoly(pts, [x, y]) {
   let ins = false;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) if (pts[i][1] > y !== pts[j][1] > y && x < ((pts[j][0] - pts[i][0]) * (y - pts[i][1])) / (pts[j][1] - pts[i][1]) + pts[i][0]) ins = !ins;
@@ -1355,7 +1428,17 @@ $('maskSvg').addEventListener('pointerdown', (e) => {
   const cur = m && shapeAt(m, F.frame);
   let onMove, onUp;
   if (F.mtype === 'ellipse') {
-    if (cur && m.type === 'ellipse' && insideEllipse(cur, p0)) onMove = (p) => (F.drag = { type: 'ellipse', shape: { ...cur, cx: cur.cx + p[0] - p0[0], cy: cur.cy + p[1] - p0[1] } });
+    if (cur && m.type === 'ellipse' && onRotHandle(cur, p0)) {
+      const [W, H] = frameSize(), a0 = MaskGeom.angleTo(cur, p0, W, H), base = cur.angle || 0;
+      let prev = base; // 한 바퀴 넘게 돌려도 이어지게(±180에서 튀지 않게)
+      onMove = (p, ev) => {
+        prev = MaskGeom.unwrap(prev, base + MaskGeom.angleTo(cur, p, W, H) - a0); // 끈 만큼(손잡이 위치 기준)
+        let a = prev;
+        a = ev?.shiftKey ? Math.round(a / 15) * 15 : Math.round(a * 10) / 10;
+        F.drag = { type: 'ellipse', shape: { ...cur, angle: a } };
+        status($('frStatus'), `회전 ${MaskGeom.normalize(a)}°${ev?.shiftKey ? ' (15° 단위)' : ' · Shift: 15° 단위'}`);
+      };
+    } else if (cur && m.type === 'ellipse' && insideEllipse(cur, p0)) onMove = (p) => (F.drag = { type: 'ellipse', shape: { ...cur, cx: cur.cx + p[0] - p0[0], cy: cur.cy + p[1] - p0[1] } });
     else onMove = (p) => (F.drag = { type: 'ellipse', shape: { cx: (p0[0] + p[0]) / 2, cy: (p0[1] + p[1]) / 2, rx: Math.abs(p[0] - p0[0]) / 2, ry: Math.abs(p[1] - p0[1]) / 2, angle: 0 } });
     onUp = () => { const s = F.drag?.shape; F.drag = null; if (s && s.rx > 0.004 && s.ry > 0.004) commitShape('ellipse', s); else drawMask(); };
   } else {
@@ -1378,7 +1461,7 @@ $('maskSvg').addEventListener('pointerdown', (e) => {
       return;
     }
   }
-  const mv = (ev) => { onMove(svgPoint(ev)); drawMask(); };
+  const mv = (ev) => { onMove(svgPoint(ev), ev); drawMask(); };
   const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); onUp(); };
   addEventListener('pointermove', mv);
   addEventListener('pointerup', up);
@@ -1614,17 +1697,33 @@ $('renderBtn').onclick = () => guarded($('rStatus'), async () => {
   remember();
   pollJob();
 });
-// 복구 결과를 편집 타임라인에 다시 넣기: 빈의 샷에서 연 작업이고, 렌더가 성공했고, 타임라인에 그 샷 클립이 있을 때
+// 복구 결과를 편집 타임라인에 다시 넣기: 렌더가 성공했고, 타임라인에 그 샷 클립이 있을 때.
+// 빈의 샷에서 연 작업은 그 샷, '파일 불러오기'로 연 작업은 그 파일 하나로 된 빈 샷(서버가 경로로 찾음)
+const fileShots = { path: null, names: [] };
 function toSeqTarget() {
-  const j = S.job, shot = S.project?.sources[0]?.shot;
-  if (!j?.finished || !j.ok || !shot || j.report?.sources[0]?.path !== S.project.sources[0].path) return null;
-  const n = window.seqClipCount?.(shot) || 0;
-  return n ? { shot, n, file: j.report.output.path } : null;
+  const j = S.job, src = S.project?.sources[0];
+  if (!j?.finished || !j.ok || !src || j.report?.sources[0]?.path !== src.path) return null;
+  const names = src.shot ? [src.shot] : fileShots.path === src.path ? fileShots.names : [];
+  for (const shot of names) {
+    const n = window.seqClipCount?.(shot) || 0;
+    if (n) return { shot, n, file: j.report.output.path, byFile: !src.shot };
+  }
+  return null;
+}
+async function findFileShots() {
+  const src = S.project?.sources[0];
+  if (!src || src.shot || !S.job?.ok || fileShots.path === src.path) return;
+  fileShots.path = src.path;
+  fileShots.names = [];
+  try { fileShots.names = (await api('/api/sequence/shots-for-file', { file: src.path })).names; } catch { return; }
+  if (S.project?.sources[0]?.path === src.path) renderToSeq();
 }
 function renderToSeq() {
+  findFileShots();
   const t = toSeqTarget();
   $('toSeqRow').style.display = t ? '' : 'none';
   if (t) $('toSeqBtn').textContent = `편집 타임라인 클립에 넣기 (${t.n}개)`;
+  if (t) $('toSeqBtn').title = t.byFile ? `빈의 샷 ${t.shot}과 같은 원본 파일이라 그 샷의 클립에 넣습니다.` : '';
 }
 $('toSeqBtn').onclick = () => guarded($('toSeqStatus'), async () => {
   const t = toSeqTarget();

@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { buildProject } from '../app/lib/project.mjs';
-import { linkRestored, reportPathFor, restoredShot, verifyLink } from '../app/lib/restored_clip.mjs';
+import { proxyState } from '../app/lib/browser_proxy.mjs';
+import { linkRestored, reportPathFor, restoredPreview, restoredShot, shotsForSource, verifyLink } from '../app/lib/restored_clip.mjs';
 import { shotWorkingSource } from '../app/lib/restore_source.mjs';
 import { basePlan, shotXml } from '../app/lib/shotxml.mjs';
 import { cleanupContext, makeContext } from '../engine/checks.mjs';
@@ -25,12 +26,12 @@ after(() => ctx && cleanupContext(ctx));
 
 const packets = async (file) => parseInt((await run(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file])).stdout, 10);
 // 복구 화면과 같은 엔진 렌더: 음성 복구만 켜고 영상은 스트림 복사(.mov) + 보고서
-async function renderAudioRestore(src, out) {
+async function renderAudioRestore(src, out, channels) {
   const p = createProject('t');
   await addSource(p, src);
   const f = p.clips[0].filters.find((x) => x.id === 'audio_restore');
   f.enabled = true;
-  f.params = { ...f.params, strength: 50, noise_profile: { start_sec: 0.2, end_sec: 1.3 } };
+  f.params = { ...f.params, strength: 50, noise_profile: { start_sec: 0.2, end_sec: 1.3 }, ...(channels && { channels }) };
   await renderProject(p, out, { reportPath: reportPathFor(out) });
   return out;
 }
@@ -146,4 +147,89 @@ test('RESTORED-reject 보고서 없음·바뀐 파일·다른 샷·프레임 수
   fs.appendFileSync(later, Buffer.from([1]));
   await assert.rejects(verifyLink(link), (e) => e.code === 'RESTORED_CHANGED');
   await assert.rejects(restoredShot(shot, link, path.join(ctx.dir, 'x'), tools), (e) => e.code === 'RESTORED_CHANGED');
+});
+
+// 음성만 복구한 결과(.wav): 편집 모드 재생 = 샷 프록시 영상(다시 인코딩 없이 복사) + 복구 음성, 미리보기 채널 c = 샷 채널 c
+test('RESTORED-wav 음성만 복구한 결과: 연결 → 출력은 원본 영상, 재생 프록시는 샷 영상 + 복구 음성', async () => {
+  const dir = path.join(ctx.dir, 'p2wav');
+  fs.mkdirSync(dir, { recursive: true });
+  // 연결 클립(두 조각) → 작업용 묶음 파일로 복구
+  const parts = [];
+  for (const i of [0, 1]) {
+    const v = path.join(dir, `V${i}.mxf`);
+    await run(tools.ffmpeg, ['-v', 'error', '-y', '-ss', String(i), '-t', '1', '-i', ctx.files.video422, '-map', '0:v', '-c:v', 'copy', v]);
+    const a = [0, 1].map((ch) => path.join(dir, `A${i}${ch}.wav`));
+    for (const [ch, af] of a.entries()) await run(tools.ffmpeg, ['-v', 'error', '-y', '-ss', String(i), '-t', '1', '-i', ctx.files.stereo, '-af', `pan=mono|c0=c${ch}`, '-c:a', 'pcm_s16le', af]);
+    parts.push({ v, a });
+  }
+  const v = path.join(dir, 'V.mov'), a = [0, 1].map((ch) => path.join(dir, `A${ch}.wav`)); // 프록시 만들기용 전체 길이
+  await run(tools.ffmpeg, ['-v', 'error', '-y', '-t', '2', '-i', ctx.files.video422, '-map', '0:v', '-c:v', 'copy', v]);
+  for (const [ch, af] of a.entries()) await run(tools.ffmpeg, ['-v', 'error', '-y', '-t', '2', '-i', ctx.files.stereo, '-af', `pan=mono|c0=c${ch}`, '-c:a', 'pcm_s16le', af]);
+  // 카드 프록시처럼 브라우저가 바로 여는 H.264 + AAC 2채널(원래 소리)
+  const proxy = path.join(dir, 'PROXY.MP4');
+  await run(tools.ffmpeg, ['-v', 'error', '-y', '-i', v, '-i', a[0], '-i', a[1], '-filter_complex', '[1:a][2:a]amerge=inputs=2[a]', '-map', '0:v', '-map', '[a]', '-vf', 'format=yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-ac', '2', proxy]);
+  const video = [];
+  for (const p of parts) video.push({ file: p.v, frames: await packets(p.v) });
+  const frames = video.reduce((n, x) => n + x.frames, 0);
+  const shot = { id: 'p2wav', label: 'P2WAV', source: 'p2', frames, proxy, video, channels: [0, 1].map((ch) => ({ role: ch ? 'ambient' : 'voice', inputs: parts.map((p) => p.a[ch]) })) };
+  const origin = [proxy, ...parts.flatMap((p) => [p.v, ...p.a])];
+  const before = await Promise.all(origin.map(sha256File));
+
+  const wsrc = await shotWorkingSource(shot, restoreSrcDir, tools);
+  const out = await renderAudioRestore(wsrc.file, path.join(dir, 'p2_restored.wav'), [0]); // CH1만 복구, CH2는 원본 샘플 그대로
+  const link = await linkRestored(shot, out, { ffprobe: tools.ffprobe, restoreSrcDir });
+  assert.equal(link.has_video, false);
+  const rs = await restoredShot(shot, link, path.join(ctx.dir, 'p2wavdir'), tools);
+  assert.deepEqual(rs.video, shot.video, '출력 영상은 원본 그대로');
+
+  const disp = restoredPreview(shot, out, false, link.sha256.slice(0, 16));
+  assert.equal(disp.proxy, proxy);
+  assert.equal(disp.audio, out);
+  let st = await proxyState(disp, path.join(ctx.dir, 'preview'), tools);
+  if (!st.file) st = { file: await st.job };
+  assert.ok(st.file && st.file !== proxy, '복구 음성을 넣은 미리보기가 만들어지지 않음');
+  const vs = JSON.parse((await run(tools.ffprobe, ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,channels', '-of', 'json', st.file])).stdout).streams;
+  assert.equal(vs.find((x) => x.codec_type === 'video').codec_name, 'h264');
+  assert.equal(vs.find((x) => x.codec_type === 'audio').channels, 2);
+  assert.equal(await packets(st.file), await packets(proxy), '영상 프레임 수가 프록시와 다름');
+
+  // 미리보기 CH1은 원래 소리가 아니라 복구 음성에 가깝고, CH2는 원래 소리 그대로(AAC 손실·지연은 맞춰서 잰다)
+  const pv = await decodePcm(st.file), ro = await decodePcm(out), og = await decodePcm(a[0]);
+  const err = (x, y) => {
+    let best = Infinity;
+    for (let lag = -2048; lag <= 2048; lag += 1) {
+      let e = 0, p = 0;
+      for (let i = 4096; i < 48000; i += 4) { const d = x[i + lag] - y[i]; e += d * d; p += y[i] * y[i]; }
+      best = Math.min(best, e / p);
+    }
+    return best;
+  };
+  const toRestored = err(pv.channels[0], ro.channels[0]), toOrig = err(pv.channels[0], og.channels[0]);
+  assert.ok(toRestored < toOrig / 4, `미리보기 CH1이 복구 음성(${toRestored.toFixed(4)})보다 원래 소리(${toOrig.toFixed(4)})에 가까움`);
+  const ch2 = err(pv.channels[1], ro.channels[1]);
+  assert.ok(ch2 < 0.2 && ch2 < err(pv.channels[1], ro.channels[0]) / 4, `미리보기 CH2가 복구 결과 CH2와 다름(${ch2.toFixed(4)})`);
+  // 두 번째 요청은 만든 파일을 그대로 쓴다
+  assert.equal((await proxyState(disp, path.join(ctx.dir, 'preview'), tools)).file, st.file);
+  assert.deepEqual(await Promise.all(origin.map(sha256File)), before, '원본이 바뀜');
+});
+
+// '파일 불러오기'로 연 복구 작업: 원본 파일 하나로 된 빈 샷만 대상(연결 클립·분할 파일·다른 파일은 아님), 그 샷에 연결 검사 통과
+test('RESTORED-byfile 파일로 연 작업의 원본 → 같은 파일 한 조각 샷, 연결까지', async () => {
+  const frames = await packets(ctx.files.video);
+  const one = { id: 'one', source: 'file', frames, video: [{ file: ctx.files.video, frames }], channels: [{ role: 'mixed', inputs: [] }] };
+  const split = { id: 'split', source: 'file', frames: frames * 2, video: [{ file: ctx.files.video, frames }, { file: ctx.files.video422, frames }], channels: [] };
+  const other = { id: 'other', source: 'file', frames, video: [{ file: ctx.files.video422, frames }], channels: [] };
+  const shots = [split, other, one];
+  assert.deepEqual(shotsForSource(shots, ctx.files.video).map((s) => s.id), ['one']);
+  if (process.platform === 'win32') assert.deepEqual(shotsForSource(shots, ctx.files.video.toUpperCase()).map((s) => s.id), ['one'], '대소문자만 다른 경로');
+  assert.deepEqual(shotsForSource(shots, path.join(ctx.dir, 'none.mov')), []);
+  assert.deepEqual(shotsForSource(shots, ''), []);
+  assert.deepEqual(shotsForSource(shots, undefined), []);
+  // 복구 화면 '파일 불러오기'와 같이 원본 파일로 렌더 → 찾은 샷에 연결
+  const out = path.join(ctx.dir, 'byfile_restored.mov');
+  await renderAudioRestore(ctx.files.video, out);
+  const link = await linkRestored(shotsForSource(shots, ctx.files.video)[0], out, { ffprobe: tools.ffprobe, restoreSrcDir });
+  assert.equal(link.frames, frames);
+  // 같은 결과를 다른 샷에 넣으려 하면 거부(보고서 원본이 그 샷이 아님)
+  await assert.rejects(linkRestored(other, out, { ffprobe: tools.ffprobe, restoreSrcDir }), (e) => e.code === 'RESTORED_OTHER_SHOT');
 });

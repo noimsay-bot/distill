@@ -4,8 +4,9 @@
 //   (후보마다 ±100ms 지연을 맞춘 뒤 SI-SDR 계산, 지연은 따로 표시)
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { requireTool } from '../engine/tools.mjs';
 
-const FFMPEG = 'C:/Program Files/Shotcut/ffmpeg.exe';
+const FFMPEG = requireTool('ffmpeg');
 const read = (f) => {
   const b = execFileSync(FFMPEG, ['-v', 'error', '-i', f, '-ac', '1', '-ar', '48000', '-f', 'f32le', '-'], { maxBuffer: 1 << 30 });
   return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));

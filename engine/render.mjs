@@ -4,9 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { AUDIO_ALGORITHM, isAudioActive, processAudio, removedComponent } from './audio.mjs';
-import { measureLoudness } from './loudness.mjs';
-import { decodePcm, writeRawF32 } from './pcm.mjs';
+import { AUDIO_ALGORITHM, audioProcessor, isAudioActive } from './audio.mjs';
+import { loudnessMeter } from './loudness.mjs';
+import { decodePcmToFile, interleaveF32Files, readChannelF32, writeMonoF32 } from './pcm.mjs';
 import { sha256File } from './hash.mjs';
 import { inspect, inspectSource, sourceAudioPath, videoTimestamps } from './media_io.mjs';
 import { validateProject } from './project_store.mjs';
@@ -98,21 +98,47 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     if (ext !== '.wav' && !range.full) throw new EngineError('NOT_IMPLEMENTED', '부분 구간 영상 렌더는 M4(재인코딩 출력)에서 지원합니다. 음성만 .wav로 렌더하세요.', 2);
     if (ext !== '.wav' && !['.mov', '.mkv', '.mxf'].includes(ext)) throw new EngineError('UNSUPPORTED_OUTPUT', '음성 처리 결과를 영상과 결합하려면 출력 확장자를 .mov, .mkv, .mxf 중 하나로 지정하세요.', 3);
     onProgress?.(0.02);
-    const pcm = await decodePcm(sourceAudioPath(src), range.full ? { signal } : { start: range.start, end: range.end, signal });
+    // 긴 파일(D-049): 디코드 결과는 작업 파일로, 채널을 하나씩 읽고 처리하고 채널 파일로 쓴 뒤 인터리브한다.
+    // 메모리는 채널 하나 분량. 처리·측정 순서와 바이트는 예전(전체 채널을 메모리에)과 같다
+    const raw = path.join(path.dirname(out), `.${path.basename(out, ext)}.audio${process.pid}.f32`);
+    const dec = `${raw}.in`;
+    tempFiles.push(raw, dec);
+    const pcm = await decodePcmToFile(sourceAudioPath(src), dec, range.full ? { signal } : { start: range.start, end: range.end, signal }).catch((e) => { cleanup(); throw e; });
     onProgress?.(0.2);
-    const res = processAudio(pcm.channels, pcm.sampleRate, audioFilter.params, { clipStartSec: range.full ? 0 : range.start });
-    onProgress?.(0.7);
+    const proc = audioProcessor(pcm.sampleRate, audioFilter.params, { clipStartSec: range.full ? 0 : range.start });
+    const lin = loudnessMeter(pcm.channels, pcm.sampleRate), lout = loudnessMeter(pcm.channels, pcm.sampleRate);
+    const chFiles = [], remFiles = [];
+    try {
+      for (let c = 0; c < pcm.channels; c++) {
+        if (signal?.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다. 부분 파일은 삭제했습니다.', 130);
+        const x = readChannelF32(dec, c, pcm.channels, pcm.frames);
+        const o = proc.channel(c, x);
+        lin.add(c, x);
+        lout.add(c, o);
+        const cf = `${raw}.ch${c}`;
+        tempFiles.push(cf); chFiles.push(cf);
+        writeMonoF32(cf, o);
+        if (removedOutput) {
+          // 제거된 성분(원본 − 결과) — removedComponent와 같은 식
+          const rf = `${raw}.rem${c}`;
+          tempFiles.push(rf); remFiles.push(rf);
+          writeMonoF32(rf, Float32Array.from(x, (v, i) => v - o[i]));
+        }
+        onProgress?.(0.2 + (0.5 * (c + 1)) / pcm.channels);
+      }
+      fs.rmSync(dec, { force: true });
+      interleaveF32Files(chFiles, raw, pcm.frames);
+      chFiles.forEach((cf) => fs.rmSync(cf, { force: true })); // 디스크도 바로 비운다
+    } catch (e) { cleanup(); throw e; }
+    const res = proc.finish();
     pipeline.push(...res.pipeline);
     warnings.push(...res.warnings);
     audioStats = res.stats;
-    loudness = { source: measureLoudness(pcm.channels, pcm.sampleRate), output: measureLoudness(res.channels, pcm.sampleRate) };
-    const raw = path.join(path.dirname(out), `.${path.basename(out, ext)}.audio${process.pid}.f32`);
-    tempFiles.push(raw);
-    writeRawF32(raw, res.channels);
-    const rawIn = ['-f', 'f32le', '-ar', String(pcm.sampleRate), '-ac', String(pcm.channels.length), '-i', raw];
+    loudness = { source: lin.result(), output: lout.result() };
+    const rawIn = ['-f', 'f32le', '-ar', String(pcm.sampleRate), '-ac', String(pcm.channels), '-i', raw];
     if (videoActive) {
       // 영상 프레임 처리 인코더가 이 음성을 함께 넣는다
-      processedAudio = { raw, sampleRate: pcm.sampleRate, channels: pcm.channels.length };
+      processedAudio = { raw, sampleRate: pcm.sampleRate, channels: pcm.channels };
     } else if (ext === '.wav') {
       // 처리 결과는 32비트 부동소수점 WAV(클리핑을 숨기지 않음)
       args.push(...rawIn, '-c:a', 'pcm_f32le');
@@ -123,11 +149,11 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     }
     if (removedOutput) {
       // 제거된 성분(원본 − 결과) 따로 듣기
-      const rem = removedComponent(pcm.channels, res.channels);
       const remRaw = raw + '.removed';
       tempFiles.push(remRaw);
-      writeRawF32(remRaw, rem);
-      const rr = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-f', 'f32le', '-ar', String(pcm.sampleRate), '-ac', String(rem.length), '-i', remRaw, '-c:a', 'pcm_f32le', path.resolve(removedOutput)]);
+      interleaveF32Files(remFiles, remRaw, pcm.frames);
+      remFiles.forEach((rf) => fs.rmSync(rf, { force: true }));
+      const rr = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-f', 'f32le', '-ar', String(pcm.sampleRate), '-ac', String(pcm.channels), '-i', remRaw, '-c:a', 'pcm_f32le', path.resolve(removedOutput)]);
       if (rr.code !== 0) warnings.push({ code: 'REMOVED_RENDER_FAILED', message: '제거된 성분 파일을 만들지 못했습니다.' });
     }
   } else if (videoActive) {

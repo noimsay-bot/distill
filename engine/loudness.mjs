@@ -23,15 +23,6 @@ function kRlb(sr) {
   const a0 = 1 + k / q + k * k;
   return { b0: 1, b1: -2, b2: 1, a1: (2 * (k * k - 1)) / a0, a2: (1 - k / q + k * k) / a0 };
 }
-function filter(x, c) {
-  const y = new Float64Array(x.length);
-  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-  for (let i = 0; i < x.length; i++) {
-    const v = c.b0 * x[i] + c.b1 * x1 + c.b2 * x2 - c.a1 * y1 - c.a2 * y2;
-    x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v;
-  }
-  return y;
-}
 
 export function channelWeights(n) {
   if (n === 6) return [1, 1, 1, 0, 1.41, 1.41];
@@ -73,25 +64,44 @@ function truePeak(x) {
 
 // channels: Float32Array[] (채널별), sr: 샘플레이트
 export function measureLoudness(channels, sr) {
-  const n = channels[0]?.length || 0;
-  const w = channelWeights(channels.length);
+  const m = loudnessMeter(channels.length, sr);
+  channels.forEach((x, c) => m.add(c, x));
+  return m.result();
+}
+
+// 채널을 하나씩 넣는 측정기(긴 파일 렌더는 채널을 하나씩 처리한다, D-049). add(c, x)는 채널 번호 순서대로. measureLoudness와 같은 계산
+export function loudnessMeter(nChannels, sr) {
+  const w = channelWeights(nChannels);
   const pre = kPrefilter(sr), rlb = kRlb(sr);
   const step = Math.round(sr * 0.1); // 100ms
-  const nSub = Math.floor(n / step);
-  // 채널 가중 K-가중 제곱합을 100ms 하위 블록별로
-  const sub = new Float64Array(nSub);
+  let n = 0, nSub = 0, sub = new Float64Array(0), started = false;
   let samplePeak = 0, tp = 0;
-  channels.forEach((x, c) => {
+  // 채널 가중 K-가중 제곱합을 100ms 하위 블록별로
+  const add = (c, x) => {
+    if (!started) { started = true; n = x.length; nSub = Math.floor(n / step); sub = new Float64Array(nSub); }
     for (let i = 0; i < n; i++) if (Math.abs(x[i]) > samplePeak) samplePeak = Math.abs(x[i]);
     tp = Math.max(tp, truePeak(x));
     if (!w[c]) return;
-    const y = filter(filter(x, pre), rlb);
+    // K-가중 = 앞단 필터 → RLB 필터. 인과 바이쿼드 두 단을 샘플 하나씩 이어서 계산한다(배열 전체를 두 번 만든 예전과 같은 값 —
+    // 긴 파일에서 Float64 전체 길이 배열 두 개를 만들지 않는다, D-049)
+    let px1 = 0, px2 = 0, py1 = 0, py2 = 0, rx1 = 0, rx2 = 0, ry1 = 0, ry2 = 0;
     for (let b = 0; b < nSub; b++) {
       let s = 0;
-      for (let i = b * step; i < (b + 1) * step; i++) s += y[i] * y[i];
+      for (let i = b * step; i < (b + 1) * step; i++) {
+        const xi = x[i];
+        const u = pre.b0 * xi + pre.b1 * px1 + pre.b2 * px2 - pre.a1 * py1 - pre.a2 * py2;
+        px2 = px1; px1 = xi; py2 = py1; py1 = u;
+        const y = rlb.b0 * u + rlb.b1 * rx1 + rlb.b2 * rx2 - rlb.a1 * ry1 - rlb.a2 * ry2;
+        rx2 = rx1; rx1 = u; ry2 = ry1; ry1 = y;
+        s += y * y;
+      }
       sub[b] += w[c] * s;
     }
-  });
+  };
+  return { add, result: () => loudnessResult(n, nSub, sub, step, sr, samplePeak, tp) };
+}
+
+function loudnessResult(n, nSub, sub, step, sr, samplePeak, tp) {
   const windowEnergy = (len) => {
     const out = [];
     for (let b = len - 1; b < nSub; b++) {

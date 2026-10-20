@@ -38,16 +38,21 @@ export async function browserPlayable(ffprobe, file) {
 }
 
 // 캐시 이름에 원본 경로를 넣는다 — 샷 이름(id)만 쓰면 다른 폴더의 같은 이름 파일(A001 등)이 서로의 미리보기를 썼다
-// shot.audio: 영상 파일에 음성이 없을 때(P2 영상 MXF) 함께 넣을 음성 파일 — 미리보기를 틀면 바로 원래 소리가 나게
-const outPath = (shot, cacheDir) => path.join(cacheDir, `${shot.id}_${crypto.createHash('sha1').update(path.resolve(shot.proxy) + (shot.audio ? `|${path.resolve(shot.audio)}` : '')).digest('hex').slice(0, 10)}_preview.mp4`);
+// shot.audio: 영상 파일 대신 쓸 음성 파일 — 영상에 음성이 없을 때(P2 영상 MXF) 원래 소리, 또는 음성만 복구한 결과(.wav)
+// shot.audioFilter: 그 음성을 미리보기 2채널로 옮기는 ffmpeg 필터(없으면 -ac 2)
+const outPath = (shot, cacheDir) => path.join(cacheDir, `${shot.id}_${crypto.createHash('sha1').update(path.resolve(shot.proxy) + (shot.audio ? `|${path.resolve(shot.audio)}` : '') + (shot.audioFilter ? `|${shot.audioFilter}` : '')).digest('hex').slice(0, 10)}_preview.mp4`);
 
 // 상태: { file } = 바로 재생할 파일 | { tmp, job } = 만드는 중 | null = 원본 없음
 export async function proxyState(shot, cacheDir, { ffmpeg, ffprobe }) {
   const src = shot.proxy;
   if (!src || !fs.existsSync(src)) return null;
-  if (await browserPlayable(ffprobe, src)) return { file: src };
+  if (shot.audio && !fs.existsSync(shot.audio)) return null;
+  // 재생되는 영상이라도 다른 음성을 넣어야 하면 영상은 그대로 복사하고 음성만 바꿔 묶는다
+  const playable = await browserPlayable(ffprobe, src);
+  if (playable && !shot.audio) return { file: src };
   const out = outPath(shot, cacheDir);
-  if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(src).mtimeMs) return { file: out };
+  const newest = Math.max(fs.statSync(src).mtimeMs, shot.audio ? fs.statSync(shot.audio).mtimeMs : 0);
+  if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= newest) return { file: out };
   if (pending.has(out)) return pending.get(out);
   fs.mkdirSync(cacheDir, { recursive: true });
   const tmp = out.replace(/\.mp4$/, `.part${process.pid}.mp4`);
@@ -57,7 +62,7 @@ export async function proxyState(shot, cacheDir, { ffmpeg, ffprobe }) {
   const state = { tmp };
   state.job = new Promise((resolve) => {
     // ultrafast + 조각 MP4: 쓰는 동안 앞부분부터 재생 가능. GOP 15 = 0.5초마다 키프레임(이동이 정확하게)
-    const p = spawn(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-i', src, ...(shot.audio ? ['-i', shot.audio, '-map', '0:v:0', '-map', '1:a:0'] : ['-map', '0:v:0', '-map', '0:a:0?']), '-vf', 'scale=-2:540:flags=fast_bilinear,format=yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', String(THREADS), '-crf', '24', '-g', '15', '-fps_mode', 'passthrough', '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '500000', '-f', 'mp4', tmp], { windowsHide: true, stdio: 'ignore' });
+    const p = spawn(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-i', src, ...(shot.audio ? ['-i', shot.audio, '-map', '0:v:0', '-map', '1:a:0'] : ['-map', '0:v:0', '-map', '0:a:0?']), ...(playable ? ['-c:v', 'copy'] : ['-vf', 'scale=-2:540:flags=fast_bilinear,format=yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', String(THREADS), '-crf', '24', '-g', '15', '-fps_mode', 'passthrough']), ...(shot.audioFilter ? ['-af', shot.audioFilter] : []), '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '500000', '-f', 'mp4', tmp], { windowsHide: true, stdio: 'ignore' });
     running.push(p);
     p.on('close', (code) => {
       const i = running.indexOf(p);

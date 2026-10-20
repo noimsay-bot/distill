@@ -1,6 +1,10 @@
 // M3 화이트밸런스 (DEVELOPMENT_SPEC F-05) — 전역 WB + 마스크 영역별 WB(각 영역 독립 색온도/틴트)
 //
-// 원리: Y'CbCr → R'G'B'(원본 색 행렬) → 선형광에서 채널 이득(거듭제곱 근사: 감마 영역 이득 = 이득^0.45) → Y'CbCr.
+// 원리: Y'CbCr → R'G'B'(원본 색 행렬) → 선형광에서 채널 이득 → Y'CbCr.
+//  - v1(nrs-white-balance-1): 거듭제곱 근사 — 감마 영역 이득 = 이득^0.45. 회색 지점 선형화도 V^(1/0.45).
+//  - v2(nrs-white-balance-2, 새 프로젝트 기본, D-050): 원본 전송 특성의 정확한 곡선 — R'출력 = OETF(이득 · OETF⁻¹(R')).
+//    BT.709 선형 구간(R' < 0.081)·sRGB 등에서 v1은 어두운 회색이 남은 색으로 보였다. 기록 범위 아래(R' ≤ 0)는 v1과 같은 근사.
+//    algorithm이 없는 예전 프로젝트는 v1 그대로(재현성).
 //  - 색 행렬·전송 특성이 기록되지 않았으면 사용자가 "BT.709로 간주"를 고르기 전에는 계산하지 않는다(임의 Rec.709 금지).
 //  - 이득은 밝기(선형 휘도)가 유지되도록 정규화한다. 픽셀마다 곱셈만 하므로 새 디테일이 생기지 않는다.
 //  - 마스크 밖(alpha=0)은 원본 그대로. 크로마는 블록 평균 alpha로 섞는다.
@@ -10,10 +14,12 @@
 //   틴트 m(−100~100):   log2(G 이득) = −0.5·m/100                              (+ = 마젠타)
 //   이후 kr·r + kg·g + kb·b = 1이 되도록 세 이득을 같은 비율로 나눈다.
 import { validateKey } from './colorkey.mjs';
-import { resolveTransfer } from './exposure.mjs';
+import { resolveTransfer, TRANSFER_CURVES } from './exposure.mjs';
 import { EngineError } from './tools.mjs';
 
 export const WB_ALGORITHM = 'nrs-white-balance-1';
+export const WB_ALGORITHM_V2 = 'nrs-white-balance-2';
+export const WB_ALGORITHMS = [WB_ALGORITHM, WB_ALGORITHM_V2];
 const OETF_EXP = 0.45;
 const A_TEMP = 1.0, C_TINT = 0.5;
 export const WB_MATRICES = {
@@ -31,6 +37,7 @@ const num = (v, lo, hi, name) => {
 export function validateWbParams(p) {
   num(p.temperature, -100, 100, 'temperature');
   num(p.tint, -100, 100, 'tint');
+  if (p.algorithm != null && !WB_ALGORITHMS.includes(p.algorithm)) throw new EngineError('BAD_PARAM', `algorithm은 ${WB_ALGORITHMS.join(', ')} 중 하나여야 합니다.`, 2);
   if (p.assume_color != null && p.assume_color !== 'bt709') throw new EngineError('BAD_PARAM', 'assume_color는 null 또는 "bt709"만 쓸 수 있습니다.', 2);
   if (p.regions != null && !Array.isArray(p.regions)) throw new EngineError('BAD_PARAM', 'regions는 배열이어야 합니다.', 2);
   if ((p.regions || []).length > WB_MAX_REGIONS) throw new EngineError('BAD_PARAM', `영역은 ${WB_MAX_REGIONS}개까지입니다.`, 2);
@@ -57,13 +64,15 @@ export function wbSteps(filter) {
 }
 export const isWbActive = (filter) => wbSteps(filter).length > 0;
 
-// 색 행렬 + 전송 특성
+// 색 행렬 + 전송 특성 + 알고리즘. v2는 곡선 이름 curve(작업자 스레드로 넘기므로 함수가 아닌 이름 — 곡선은 curveOf로)
 export function resolveColor(v, params) {
   const assume = params.assume_color === 'bt709';
   const transfer = resolveTransfer(v, { assume_transfer: assume ? 'bt709' : null });
+  const algorithm = params.algorithm || WB_ALGORITHM;
+  const curve = algorithm === WB_ALGORITHM_V2 ? (TRANSFER_CURVES[transfer.transfer] ? transfer.transfer : 'bt709') : null;
   const cs = v.color_space;
-  if (cs && WB_MATRICES[cs]) return { matrix: cs, ...WB_MATRICES[cs], transfer, assumed: transfer.assumed };
-  if ((!cs || cs === 'unknown') && assume) return { matrix: 'bt709', ...WB_MATRICES.bt709, transfer, assumed: true };
+  if (cs && WB_MATRICES[cs]) return { matrix: cs, ...WB_MATRICES[cs], transfer, assumed: transfer.assumed, algorithm, curve };
+  if ((!cs || cs === 'unknown') && assume) return { matrix: 'bt709', ...WB_MATRICES.bt709, transfer, assumed: true, algorithm, curve };
   if (cs && cs !== 'unknown') throw new EngineError('MATRIX_UNSUPPORTED', `색 행렬 ${cs}은(는) 화이트밸런스에서 지원하지 않습니다.`, 3);
   throw new EngineError('COLOR_ASSUMPTION_REQUIRED', '원본에 색 행렬 정보가 없습니다. 화이트밸런스 설정에서 "BT.709로 간주"를 직접 선택해야 계산·렌더할 수 있습니다.', 3);
 }
@@ -76,6 +85,39 @@ export function wbGains(t, m, { kr, kb }) {
   r /= n; g /= n; b /= n;
   return { r: r ** OETF_EXP, g: g ** OETF_EXP, b: b ** OETF_EXP, linear: { r, g, b } };
 }
+
+// v2 채널 변환 T(V) = OETF(이득 · OETF⁻¹(V)) 표: 0~2를 65536칸으로 나눠 직선 보간(픽셀마다 거듭제곱 6번을 피함 — 1080p 한 프레임 약 1초 → 약 0.3초).
+// BT.709류 곡선의 T는 구간마다 거의 직선이지만 선형 구간 ↔ 거듭제곱 구간 경계에서 꺾인다. 꺾임이 든 칸(칸 가운데 보간 오차 > 1e-8)은 표시해 두고
+// 그 칸에서는 곡선을 그대로 계산한다 → 표와 정확한 곡선의 차이 < 1e-7(10비트 한 단계 약 1.1e-3). 2를 넘는 값도 곡선을 그대로
+export const LUT_N = 65536, LUT_MAX = 2;
+const EXACT = 1e9; // 꺾임 칸 표시: t[LUT_N + 2 + i] = 1
+const lutCache = new Map(); // 같은 곡선·이득이면 다시 만들지 않는다(전역 값은 프레임마다 같다)
+export function wbChannelLut(curve, gain) {
+  const k = gain, byCurve = lutCache.get(curve) || lutCache.set(curve, new Map()).get(curve);
+  let t = byCurve.get(k);
+  if (!t) {
+    t = new Float64Array(2 * LUT_N + 2);
+    for (let i = 0; i <= LUT_N; i++) t[i] = curve.oetf(gain * curve.inv((i / LUT_N) * LUT_MAX));
+    t[LUT_N + 1] = t[LUT_N];
+    for (let i = 0; i < LUT_N; i++) {
+      const mid = curve.oetf(gain * curve.inv(((i + 0.5) / LUT_N) * LUT_MAX));
+      if (Math.abs(mid - (t[i] + t[i + 1]) / 2) > 1e-8) t[LUT_N + 2 + i] = EXACT;
+    }
+    if (byCurve.size > 64) byCurve.clear();
+    byCurve.set(k, t);
+  }
+  return t;
+}
+// 표 조회(직선 보간). 표 범위(0 < V < 2) 밖은 곡선을 그대로
+export function wbLutAt(t, curve, gain, V) {
+  if (V >= LUT_MAX) return curve.oetf(gain * curve.inv(V));
+  const p = V * (LUT_N / LUT_MAX), i = p | 0;
+  return t[LUT_N + 2 + i] ? curve.oetf(gain * curve.inv(V)) : t[i] + (t[i + 1] - t[i]) * (p - i);
+}
+
+// 감마 영역 R'G'B' 한 채널 → 선형광(회색 지점·자동 WB 측정용). 기록 범위 아래는 0
+export const curveOf = (color) => (color.curve ? TRANSFER_CURVES[color.curve] : null);
+export const toLinear = (V, color) => (V <= 0 ? 0 : color.curve ? curveOf(color).inv(V) : V ** (1 / OETF_EXP));
 
 // 중립(회색) 지점의 선형 RGB 평균에서 색온도/틴트 계산 (그 지점이 무채색이 되도록)
 export function neutralFromRgb(lin) {
@@ -103,7 +145,8 @@ export function sampleLinearRgb(planes, f, color, x, y, r = 3) {
       const cb = cN(f, planes.u[ci]), cr = cN(f, planes.v[ci]);
       const Rp = Y + 2 * (1 - kr) * cr, Bp = Y + 2 * (1 - kb) * cb, Gp = (Y - kr * Rp - kb * Bp) / kg;
       if (Rp >= 0.995 || Gp >= 0.995 || Bp >= 0.995) clipped++;
-      R += Math.max(0, Rp) ** (1 / OETF_EXP); G += Math.max(0, Gp) ** (1 / OETF_EXP); B += Math.max(0, Bp) ** (1 / OETF_EXP);
+      if (color.curve) { R += toLinear(Rp, color); G += toLinear(Gp, color); B += toLinear(Bp, color); }
+      else { R += Math.max(0, Rp) ** (1 / OETF_EXP); G += Math.max(0, Gp) ** (1 / OETF_EXP); B += Math.max(0, Bp) ** (1 / OETF_EXP); }
       n++;
     }
   }
@@ -116,7 +159,8 @@ export const newWbStats = () => ({ px: 0, src_clipped_px: 0, new_clipped_px: 0 }
 // src 값을 읽어 dst에 쓴다(dst는 src 복사본으로 시작).
 export function applyWbStep(src, dst, f, color, step, mask, stats) {
   const { kr, kb } = color, kg = 1 - kr - kb;
-  const gn = wbGains(step.temperature, step.tint, color);
+  const gn = wbGains(step.temperature, step.tint, color), curve = curveOf(color);
+  const lr = curve && wbChannelLut(curve, gn.linear.r), lg = curve && wbChannelLut(curve, gn.linear.g), lb = curve && wbChannelLut(curve, gn.linear.b), LS = LUT_N / LUT_MAX, LF = LUT_N + 2;
   const mix = (step.mix ?? 100) / 100;
   const x0 = mask ? mask.x0 : 0, y0 = mask ? mask.y0 : 0, w = mask ? mask.w : f.width, h = mask ? mask.h : f.height;
   const alphaAt = (X, Y) => {
@@ -143,7 +187,13 @@ export function applyWbStep(src, dst, f, color, step, mask, stats) {
           const idx = Y * f.width + X;
           const Yv = yN(f, src.y[idx]);
           const Rp = Yv + 2 * (1 - kr) * cr, Bp = Yv + 2 * (1 - kb) * cb, Gp = (Yv - kr * Rp - kb * Bp) / kg;
-          const R2 = Rp * gn.r, G2 = Gp * gn.g, B2 = Bp * gn.b;
+          let R2, G2, B2;
+          if (curve) {
+            // v2: 선형광에서 이득(정확한 곡선). 기록 범위 아래(≤ 0)는 v1 근사
+            if (Rp <= 0) R2 = Rp * gn.r; else { const p = Rp * LS, i = p | 0; R2 = Rp < LUT_MAX && !lr[LF + i] ? lr[i] + (lr[i + 1] - lr[i]) * (p - i) : curve.oetf(gn.linear.r * curve.inv(Rp)); }
+            if (Gp <= 0) G2 = Gp * gn.g; else { const p = Gp * LS, i = p | 0; G2 = Gp < LUT_MAX && !lg[LF + i] ? lg[i] + (lg[i + 1] - lg[i]) * (p - i) : curve.oetf(gn.linear.g * curve.inv(Gp)); }
+            if (Bp <= 0) B2 = Bp * gn.b; else { const p = Bp * LS, i = p | 0; B2 = Bp < LUT_MAX && !lb[LF + i] ? lb[i] + (lb[i + 1] - lb[i]) * (p - i) : curve.oetf(gn.linear.b * curve.inv(Bp)); }
+          } else { R2 = Rp * gn.r; G2 = Gp * gn.g; B2 = Bp * gn.b; }
           if (al >= 0.5) {
             stats.px++;
             if (Rp >= 0.995 || Gp >= 0.995 || Bp >= 0.995) stats.src_clipped_px++;

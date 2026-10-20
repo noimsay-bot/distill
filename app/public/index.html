@@ -109,6 +109,8 @@ body.mode-restore #pMonitor, body.mode-restore #pSeq, body.mode-restore .only-ed
 .wave .sel { position: absolute; top: 0; bottom: 0; background: rgba(88,149,236,.18); border-left: 1px solid var(--playhead); border-right: 1px solid var(--playhead); pointer-events: none; display: none; }
 .wave .np { position: absolute; top: 0; height: 4px; background: #4ea1ff; pointer-events: none; }
 .wave .bp { position: absolute; bottom: 0; height: 4px; background: var(--render-red); pointer-events: none; }
+.wave .kf { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed #f5c542; pointer-events: none; }
+.wave .kf span { position: absolute; top: 5px; left: 2px; font-size: 10px; color: #f5c542; background: rgba(0,0,0,.55); padding: 0 2px; }
 .wave .head-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--playhead); pointer-events: none; }
 .transport { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
 
@@ -266,6 +268,7 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
           <div class="seg" id="mTarget" title="편집할 마스크"><button data-id="face1" class="on">인물</button><button data-id="wb1">WB1</button><button data-id="wb2">WB2</button></div>
           <div class="seg" id="mType"><button data-m="ellipse" class="on" title="타원">◯</button><button data-m="polygon" title="다각형">⬠</button><button data-m="wand" title="마법봉: 클릭한 곳과 색·밝기가 비슷하고 이어진 영역을 선택">🪄</button></div>
           <span class="row small" id="wandBox" style="display:none;gap:4px" title="허용 범위: 클릭한 색과 얼마나 다른 색까지 포함할지"><span class="hint">허용</span><input type="range" id="wandTol" min="0" max="100" step="1" value="30" style="width:70px"><span class="mono" id="wandTolV">30</span></span>
+          <span class="row small" id="angBox" style="display:none;gap:4px" title="타원 회전(도, + = 시계 방향). 지금 프레임에 키프레임으로 저장합니다. 플레이어에서 타원 위 동그란 손잡이를 끌어도 됩니다(Shift: 15° 단위)."><span class="hint">회전</span><input type="number" id="mAngle" min="-180" max="180" step="1" value="0" style="width:56px"><span class="hint">°</span><button class="btn icon" id="mAngle0" title="회전 0°로">0°</button></span>
           <button class="btn icon" id="mClear" title="편집 중인 마스크 지우기">✕</button>
         </div>
       </div>
@@ -419,6 +422,13 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
               <button class="btn small" id="addBp" disabled>선택 → 바이패스</button>
             </div>
             <div class="pdesc" style="margin-top:3px">레코더의 "음성 파형"에서 구간을 드래그해 고른 뒤 누르세요.</div>
+            <div class="sect">구간별 강도 (키프레임)</div>
+            <div class="pdesc">시간에 따라 잡음 감쇠 강도를 바꿉니다(예: 차가 지나가는 동안만 세게). 키프레임 사이는 직선으로 이어지고, 처음 앞·마지막 뒤는 그 값을 씁니다. 키프레임이 있으면 위 '잡음 감쇠 강도' 슬라이더 대신 이 값들을 씁니다. 파형 위 노란 눈금이 키프레임 위치입니다.</div>
+            <div class="ranges" id="skBox"></div>
+            <div class="row" style="margin-top:6px;flex-wrap:wrap">
+              <button class="btn small" id="addSk" disabled>재생 위치에 키프레임</button>
+              <button class="btn small" id="clearSk" disabled>키프레임 모두 지우기</button>
+            </div>
             <div class="sect">EQ (사용자가 지정한 경우만)</div>
             <div class="pdesc">특정 주파수를 올리거나 내립니다. 예: 3kHz를 조금 올리면 말소리가 또렷해집니다. 올리면 클리핑에 주의하세요.</div>
             <div class="ranges" id="eqBox"></div>
@@ -480,7 +490,7 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
               <button class="autobtn" data-auto="wb"><span class="ico">✦</span>자동 복구 (화이트밸런스)</button>
               <div class="autonote" id="autoNote_wb"></div>
               <div class="step2">자동 복구 뒤 조명이 섞인 곳은 영역(WB1·WB2)으로 따로 맞추세요.</div>
-              <div class="fx-head"><input type="checkbox" id="wEnabled"><b>화이트밸런스 사용</b><span class="tools hint">nrs-white-balance-1</span></div>
+              <div class="fx-head"><input type="checkbox" id="wEnabled"><b>화이트밸런스 사용</b><select id="wAlgo" class="tools" title="계산 방식: v2는 원본 감마 곡선을 정확히 따라 어두운 곳까지 맞습니다. v1은 예전 프로젝트를 같은 결과로 다시 렌더할 때만."><option value="nrs-white-balance-2">v2 (정확한 감마 곡선)</option><option value="nrs-white-balance-1">v1 (근사, 예전 프로젝트)</option></select></div>
               <label class="enable" id="wAssumeBox" style="margin-top:8px;display:none"><input type="checkbox" id="wAssume"><span><b>BT.709로 간주</b><br><span class="hint">원본에 색 행렬·감마 정보가 없습니다. 직접 선택해야 계산·렌더합니다.</span></span></label>
               <div id="wbBlocks"></div>
               <div class="hint" style="margin-top:8px">선형광 기준 채널 이득(밝기 유지)만 씁니다. 채널이 잘린 곳의 색은 복구할 수 없습니다.</div>
@@ -578,6 +588,7 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
     </section>
   </main>
 </div>
+<script src="/static/mask_geom.js"></script>
 <script src="/static/restore.js"></script>
 <script src="/static/seq.js"></script>
 <script src="/static/bin.js"></script>
