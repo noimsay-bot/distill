@@ -5,6 +5,7 @@ import { newChainStats, processChainFrame } from './video_render.mjs';
 
 const chain = workerData.chain;
 parentPort.on('message', ({ id, n, center, frames }) => {
+  if (chain.fault === 'crash') throw new Error('시험용 작업자 고장(NRS_TEST_FAULT=worker-crash)');
   try {
     const stats = newChainStats(chain);
     const bufs = frames.map((sab) => Buffer.from(sab));

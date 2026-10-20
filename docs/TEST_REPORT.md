@@ -1,5 +1,10 @@
 # 테스트 보고서 (TEST_REPORT)
 
+## 세션 2026-10-20 — 작업자 스레드 실패 뒤 멈춤(D-051)
+- 재현(`NRS_THREADS=2`, `NRS_TEST_FAULT`): 고치기 전 `worker-clone`(DataCloneError) → 렌더는 code 25로 거부되지만 프로세스가 끝나지 않음(제한 시간 종료, 임시 폴더 삭제 EPERM). `worker-crash` → 프로세스 종료 코드 1(처리되지 않은 거부). 고친 뒤 둘 다 엔진 직접·작업자 스레드 렌더 모두 오류로 거부, 남은 파일 없음, 프로세스 정상 종료(0).
+- 새 시험 `tests/worker_failure.test.mjs` 2개(별도 프로세스, 120초 제한): `worker-clone` → 직접 렌더 code 25, API job.error {code 25, "() => {} could not be cloned."}; `worker-crash` → 둘 다 `WORKER_FAILED`. 출력·임시·보고서 파일 없음, 원본 SHA-256 같음, 스스로 종료. 고치기 전 코드로 돌리면 두 시험 모두 실패(제한 시간 / 종료 코드 1)함을 확인.
+- `npm test`: 107 통과 / 0 실패 / 0 건너뜀(약 160초, 프로세스 정상 종료) — main 83ebf89 위로 옮긴 뒤(main 105 + 새 2).
+
 ## 세션 2026-10-20 (28) — 음성만 복구한 결과의 편집 모드 재생, 도구 경로
 - `npm test`: 처음 두 번은 77 통과 / **1 실패** — `흔들림 API …`가 약 30초에 `fetch failed (ECONNRESET)`. 그 파일만, 또는 restored_clip과 함께 돌리면 통과, 변경 전 코드(git stash)로 전체 실행도 77/0 → 전체 시험 부하에서 시험 서버(Node 기본 keepAliveTimeout 5초)가 쉬는 연결을 닫는 순간 fetch가 그 연결을 다시 쓰는 경합으로 판단. 시험 서버만 `keepAliveTimeout = 120000`으로 바꾼 뒤 전체 두 번: **78 통과 / 0 실패** (125초, 119초). 앱 서버는 바꾸지 않음.
 - 새 시험(`tests/restored_clip.test.mjs` RESTORED-wav): P2처럼 두 조각 샷 + H.264/AAC 카드식 프록시 → 묶음 파일에서 CH1만 음성 복구해 .wav 렌더 → 연결(has_video false) → 출력용 샷 사본은 원본 영상 그대로. 재생 프록시: h264(복사), 영상 패킷 수 = 프록시, AAC 2채널. 미리보기 CH1과 복구 결과 CH1의 정규화 오차 0.086 vs 원래 소리와 0.43(4배 넘게 복구 쪽에 가까움), CH2는 복구 결과 CH2와 0.085(CH1과 2.35). 두 번째 요청은 만든 파일 그대로. 원본·프록시 SHA-256 그대로. restored_clip 4개 통과.

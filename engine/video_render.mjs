@@ -389,6 +389,10 @@ export function mergeChainStats(into, s) {
 }
 function createPool(chain, size) {
   const spec = { f: chain.f, steps: chain.steps, il: chain.il };
+  // 시험 전용 고장 주입(NRS_TEST_FAULT): 작업자 실패 뒤 정리 경로를 확인한다. 평소에는 비어 있어 아무 일도 하지 않는다.
+  const fault = process.env.NRS_TEST_FAULT;
+  if (fault === 'worker-clone') spec.fault = () => {}; // 복제할 수 없는 값 → new Worker가 DataCloneError
+  if (fault === 'worker-crash') spec.fault = 'crash'; // 작업자 스레드가 첫 프레임에서 잡히지 않는 예외로 죽는다
   if (size <= 1) {
     // 스레드 없이 처리(결과 형식은 같게)
     const local = { ...spec };
@@ -402,9 +406,21 @@ function createPool(chain, size) {
       close: async () => {},
     };
   }
-  const workers = Array.from({ length: size }, () => new Worker(new URL('./video_worker.mjs', import.meta.url), { workerData: { chain: spec }, execArgv: [] }));
+  // 중간에 만들기가 실패하면(예: workerData 복제 불가) 이미 만든 작업자를 끝내고 오류를 넘긴다
+  const workers = [];
+  try {
+    for (let i = 0; i < size; i++) workers.push(new Worker(new URL('./video_worker.mjs', import.meta.url), { workerData: { chain: spec }, execArgv: [] }));
+  } catch (e) {
+    workers.forEach((w) => w.terminate());
+    throw e;
+  }
   const waiting = new Map();
-  let seq = 0, rr = 0, dead = null;
+  let seq = 0, rr = 0, dead = null, closing = false;
+  const fail = (e) => {
+    dead ??= e;
+    for (const p of waiting.values()) p.reject(e);
+    waiting.clear();
+  };
   for (const w of workers) {
     w.on('message', (m) => {
       const p = waiting.get(m.id);
@@ -412,11 +428,9 @@ function createPool(chain, size) {
       if (m.ok) p.resolve({ out: Buffer.from(m.out), stats: m.stats });
       else p.reject(new EngineError(m.error.code || 'WORKER_FAILED', m.error.message, 5));
     });
-    w.on('error', (e) => {
-      dead = e;
-      for (const p of waiting.values()) p.reject(e);
-      waiting.clear();
-    });
+    w.on('error', (e) => fail(new EngineError(e.code || 'WORKER_FAILED', `영상 처리 작업자 오류: ${e.message}`, 5)));
+    // 오류 이벤트 없이 끝난 작업자도 기다리던 프레임을 실패로 끝낸다(영원히 기다리지 않게)
+    w.on('exit', (code) => { if (!closing) fail(new EngineError('WORKER_FAILED', `영상 처리 작업자가 예기치 않게 끝났습니다(코드 ${code}).`, 5)); });
   }
   return {
     size,
@@ -425,9 +439,17 @@ function createPool(chain, size) {
         if (dead) return reject(dead);
         const id = seq++;
         waiting.set(id, { resolve, reject });
-        workers[rr++ % size].postMessage({ id, n, center, frames });
+        try {
+          workers[rr++ % size].postMessage({ id, n, center, frames });
+        } catch (e) {
+          waiting.delete(id);
+          reject(e);
+        }
       }),
-    close: () => Promise.all(workers.map((w) => w.terminate())),
+    close: () => {
+      closing = true;
+      return Promise.all(workers.map((w) => w.terminate()));
+    },
   };
 }
 
@@ -454,7 +476,6 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
   };
   const filterFile = `${tmp}.pts.filter`;
 
-  const dec = spawn(ffmpeg, ['-v', 'error', '-nostdin', '-i', src.path, '-map', `0:${v.index}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', v.pix_fmt, 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const encArgs = ['-v', 'error', '-nostdin', '-y', ...(pts ? ['-copyts'] : []), '-f', 'rawvideo', '-pix_fmt', f.pixFmt, '-s', `${f.width}x${f.height}`, '-framerate', `${v.fps_num}/${v.fps_den}`, ...colorArgs(v), '-i', 'pipe:0'];
   let next = 1;
   let audioMap;
@@ -476,7 +497,26 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
   encArgs.push('-map', '0:v', ...audioMap, '-map_metadata', String(srcIdx), ...filters, '-c:v', 'ffv1', '-level', '3', '-g', '1', '-slicecrc', '1', '-fps_mode', 'passthrough');
   if (info.timecode) encArgs.push('-timecode', info.timecode);
   encArgs.push(tmp);
-  const enc = spawn(ffmpeg, encArgs, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+  // 프레임 단위 병렬 처리: 작업자 스레드 여러 개가 서로 다른 프레임을 처리하고, 결과는 프레임 순서대로 인코더에 쓴다.
+  // 원본 프레임은 SharedArrayBuffer에 두어 시간축 이웃으로 여러 작업에 넘겨도 복사하지 않는다.
+  // 작업자 풀은 ffmpeg를 띄우기 전에 만든다 — 풀 만들기가 실패해도(D-051) 디코더·인코더가 파이프에 묶인 채 남지 않게.
+  let pool;
+  try {
+    pool = createPool(chain, workerCount());
+  } catch (e) {
+    fs.rmSync(filterFile, { force: true });
+    throw e;
+  }
+  let dec, enc;
+  try {
+    dec = spawn(ffmpeg, ['-v', 'error', '-nostdin', '-i', src.path, '-map', `0:${v.index}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', v.pix_fmt, 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    enc = spawn(ffmpeg, encArgs, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+  } catch (e) {
+    dec?.kill();
+    await pool.close();
+    fs.rmSync(filterFile, { force: true });
+    throw e;
+  }
   let decErr = '', encErr = '';
   dec.stderr.on('data', (d) => (decErr = (decErr + d).slice(-8000)));
   enc.stderr.on('data', (d) => (encErr = (encErr + d).slice(-8000)));
@@ -490,9 +530,6 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
   enc.stdin.on('error', () => {}); // 인코더가 먼저 끝나면(오류) 아래에서 코드로 보고
 
   const stats = newChainStats(chain);
-  // 프레임 단위 병렬 처리: 작업자 스레드 여러 개가 서로 다른 프레임을 처리하고, 결과는 프레임 순서대로 인코더에 쓴다.
-  // 원본 프레임은 SharedArrayBuffer에 두어 시간축 이웃으로 여러 작업에 넘겨도 복사하지 않는다.
-  const pool = createPool(chain, workerCount());
   const win = new Map(); // 프레임 번호 → 원본(공유 메모리), 시간축 이웃 반경 R만큼만 유지
   const results = new Map(); // 프레임 번호 → 처리 결과 Promise
   let decoded = 0, dispatched = 0, written = 0, eof = false;
@@ -502,7 +539,10 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
     const lo = Math.max(0, t - R), hi = Math.min(last, t + R);
     const frames = [];
     for (let k = lo; k <= hi; k++) frames.push(win.get(k));
-    results.set(t, pool.run(t, frames, t - lo));
+    const r = pool.run(t, frames, t - lo);
+    // 작업자가 죽으면 기다리던 프레임이 한꺼번에 실패한다 — 첫 실패만 writeNext가 받아 보고하고, 나머지는 처리되지 않은 거부로 남기지 않는다
+    r.catch(() => {});
+    results.set(t, r);
     // t+1 이후 작업은 t−R 프레임을 쓰지 않는다
     win.delete(t - R);
   };
@@ -541,7 +581,9 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
   } catch (e) {
     kill();
     if (!signal?.aborted) {
-      await pool.close();
+      // ffmpeg가 실제로 끝날 때까지 기다린다 — 그래야 호출자가 임시 파일을 지울 수 있고(Windows 파일 잠금) 자식 프로세스가 남지 않는다
+      await Promise.all([pool.close(), decClosed, encClosed]);
+      signal?.removeEventListener('abort', kill);
       fs.rmSync(filterFile, { force: true });
       throw e;
     }

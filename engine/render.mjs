@@ -288,12 +288,20 @@ export function renderProjectIsolated(project, output, { signal, onProgress, ...
     const w = new Worker(new URL('./render_worker.mjs', import.meta.url), { workerData: { project, output, opts }, execArgv: [] });
     const abort = () => w.postMessage('abort');
     signal?.addEventListener('abort', abort, { once: true });
-    const done = () => signal?.removeEventListener('abort', abort);
+    let settled = false;
+    const done = () => {
+      settled = true;
+      signal?.removeEventListener('abort', abort);
+    };
     w.on('message', (m) => {
       if ('progress' in m) return onProgress?.(m.progress);
       done();
       m.ok ? resolve(m.report) : reject(new EngineError(m.error.code || 'RENDER_FAILED', m.error.message, m.error.exitCode ?? 5));
+      // 결과는 이미 받았다. 작업자에 무엇이 남았든(타이머·자식 프로세스 핸들) 스레드를 끝내 서버·시험 프로세스가 멈추지 않게 한다(D-051).
+      w.terminate();
     });
-    w.once('error', (e) => { done(); reject(e); });
+    w.once('error', (e) => { if (settled) return; done(); reject(e); });
+    // 결과 메시지 없이 끝난 작업자(강제 종료 등)도 작업을 실패로 끝낸다
+    w.once('exit', (code) => { if (settled) return; done(); reject(new EngineError('RENDER_FAILED', `렌더 작업자가 결과 없이 끝났습니다(코드 ${code}).`, 5)); });
   });
 }
