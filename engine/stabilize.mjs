@@ -375,18 +375,25 @@ export function warpFrame(buf, f, plan, u, { interlaced = false, tff = true } = 
     moved = true;
     const s = Math.exp(dl) / z, A = Math.cos(dr) * s, B = Math.sin(dr) * s;
     const W = f.width, H = f.height, Cx = W / 2, Cy = H / 2;
+    // 같은 계산을 같은 순서로(출력 바이트 동일, 시험) 하되, 열·행마다 바뀌지 않는 곱(A·x, B·x, A·y, B·y)은 한 번만 구하고
+    // 픽셀마다 부르던 작은 함수(행 위치·경계 고정·가로 보간)를 풀어 썼다(D-053)
     const plane = (key, pw, ph, sx, sy) => {
       const S = src[key], D = dst[key];
       const nf = fp == null ? ph - 1 : Math.floor((ph - 1 - fp) / 2); // 마지막 줄 번호(필드면 필드 줄 번호)
-      const row = fp == null ? (k) => k * pw : (k) => (2 * k + fp) * pw;
+      const rs = fp == null ? pw : 2 * pw, r0 = fp == null ? 0 : fp * pw; // 줄 k의 시작 = r0 + k·rs
+      const st = rs;
+      const one = sx === 1 && sy === 1;
+      const Ax = new Float64Array(pw), Bx = new Float64Array(pw);
+      for (let q = 0; q < pw; q++) { const x = (q + 0.5) * sx - Cx; Ax[q] = A * x; Bx[q] = B * x; }
       const cx = (i) => (i < 0 ? 0 : i > pw - 1 ? pw - 1 : i);
       const cy = (k) => (k < 0 ? 0 : k > nf ? nf : k);
       for (let r = 0; r < ph; r++) {
         if (fp != null && r % 2 !== fp) continue;
+        const y = (r + 0.5) * sy - Cy, By = B * y, Ay = A * y, ro = r * pw;
         for (let q = 0; q < pw; q++) {
           // 출력 위치(프레임 좌표, 픽셀 중심) → 원본 위치
-          const x = (q + 0.5) * sx - Cx, y = (r + 0.5) * sy - Cy;
-          let X = (A * x - B * y + dx + Cx) / sx - 0.5, Y = (B * x + A * y + dy + Cy) / sy - 0.5;
+          // 휘도(sx = sy = 1)는 나눗셈을 건너뛴다 — x/1 = x(IEEE에서 정확히 같은 값)
+          let X = one ? Ax[q] - By + dx + Cx - 0.5 : (Ax[q] - By + dx + Cx) / sx - 0.5, Y = one ? Bx[q] + Ay + dy + Cy - 0.5 : (Bx[q] + Ay + dy + Cy) / sy - 0.5;
           X = Math.max(0, Math.min(pw - 1, X));
           // 세로 위치: 프레임이면 줄 번호, 필드면 같은 필드 줄 번호 k = (Y − fp)/2
           const K = Math.max(0, Math.min(nf, fp == null ? Y : (Y - fp) / 2));
@@ -395,16 +402,19 @@ export function warpFrame(buf, f, plan, u, { interlaced = false, tff = true } = 
           let v, lo, hi;
           if (x0 >= 1 && x0 + 2 < pw && k0 >= 1 && k0 + 2 <= nf) {
             // 안쪽: 경계 검사 없이
-            const st = fp == null ? pw : 2 * pw;
-            const o1 = row(k0) + x0, o0 = o1 - st, o2 = o1 + st, o3 = o2 + st;
-            const h = (o) => wx[0] * S[o - 1] + wx[1] * S[o] + wx[2] * S[o + 1] + wx[3] * S[o + 2];
-            v = wy[0] * h(o0) + wy[1] * h(o1) + wy[2] * h(o2) + wy[3] * h(o3);
+            const o1 = r0 + k0 * rs + x0, o0 = o1 - st, o2 = o1 + st, o3 = o2 + st;
+            const w0 = wx[0], w1 = wx[1], w2 = wx[2], w3 = wx[3];
+            v = wy[0] * (w0 * S[o0 - 1] + w1 * S[o0] + w2 * S[o0 + 1] + w3 * S[o0 + 2])
+              + wy[1] * (w0 * S[o1 - 1] + w1 * S[o1] + w2 * S[o1 + 1] + w3 * S[o1 + 2])
+              + wy[2] * (w0 * S[o2 - 1] + w1 * S[o2] + w2 * S[o2 + 1] + w3 * S[o2 + 2])
+              + wy[3] * (w0 * S[o3 - 1] + w1 * S[o3] + w2 * S[o3 + 1] + w3 * S[o3 + 2]);
             const a = S[o1], b = S[o1 + 1], c = S[o2], d = S[o2 + 1];
-            lo = Math.min(a, b, c, d); hi = Math.max(a, b, c, d);
+            lo = a < b ? a : b; if (c < lo) lo = c; if (d < lo) lo = d;
+            hi = a > b ? a : b; if (c > hi) hi = c; if (d > hi) hi = d;
           } else {
             v = 0; lo = Infinity; hi = -Infinity;
             for (let j = 0; j < 4; j++) {
-              const o = row(cy(k0 - 1 + j));
+              const o = r0 + cy(k0 - 1 + j) * rs;
               v += wy[j] * (wx[0] * S[o + cx(x0 - 1)] + wx[1] * S[o + cx(x0)] + wx[2] * S[o + cx(x0 + 1)] + wx[3] * S[o + cx(x0 + 2)]);
               if (j === 1 || j === 2) {
                 const a = S[o + cx(x0)], b = S[o + cx(x0 + 1)];
@@ -413,7 +423,7 @@ export function warpFrame(buf, f, plan, u, { interlaced = false, tff = true } = 
             }
           }
           // 가장 가까운 2×2 원본 값 범위로 제한: 링잉(넘침)이 없고 원본에 없던 밝기·색이 생기지 않는다
-          D[r * pw + q] = Math.round(v < lo ? lo : v > hi ? hi : v);
+          D[ro + q] = Math.round(v < lo ? lo : v > hi ? hi : v);
         }
       }
     };
