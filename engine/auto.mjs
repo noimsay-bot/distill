@@ -1,7 +1,7 @@
 // 자동 복구 값 제안 — 원본을 측정해 각 복구 도구의 시작 값을 계산한다(측정 → 값만 돌려줌).
 // 결과는 제안일 뿐이다: 화면에서 사용자가 보고 적용·조정한다(명세 §4 "사용자가 승인하지 않은 자동 보정 금지").
 // 값을 만드는 데 생성형 모델을 쓰지 않는다 — 신호 통계(RMS·분위수·MAD·무채색 평균)만 쓴다.
-import { AUDIO_ALGORITHM_V2 } from './audio.mjs';
+import { AUDIO_ALGORITHM_V2, TONAL_N, tonalDepthDb, tonalPeaks } from './audio.mjs';
 import { neutralFromRgb, resolveColor, toLinear } from './whitebalance.mjs';
 import { maskShapeAt, pixelFormat, planesOf, rasterizeMask, resolveTransfer, TRANSFER_CURVES } from './exposure.mjs';
 import { decodePcm } from './pcm.mjs';
@@ -52,6 +52,9 @@ export async function autoAudio(src, { channels = null, maxSec = 180 } = {}) {
   const sorted = [...rms].sort((a, b) => a - b);
   const speechDb = db(sorted[Math.floor(0.95 * (sorted.length - 1))]);
   const snr = speechDb - noiseDb;
+  // 거의 무음(D-072): 가장 큰 소리(95% 분위)도 −70dBFS 아래면 녹음된 소리가 사실상 없다 — 처리할 것이 없으므로 제안하지 않는다
+  // (실제 P2 0152N8 CH3 −84dBFS에 강도 85·톤 억제를 제안했었다)
+  if (speechDb < -70) throw new EngineError('NEAR_SILENT', `소리가 거의 없는 채널입니다(가장 큰 소리 ${r1(speechDb)} dBFS). 처리하지 않고 원본 그대로 둡니다.`, 2);
   const strength = Math.round(clamp(95 - 2.5 * snr, 20, 85));
   const params = {
     algorithm: AUDIO_ALGORITHM_V2,
@@ -62,13 +65,53 @@ export async function autoAudio(src, { channels = null, maxSec = 180 } = {}) {
     noise_profile: { start_sec: r1((best * win) / sr * 1000) / 1000, end_sec: r1(((best + 10) * win) / sr * 1000) / 1000 },
   };
   if (channels?.length) params.channels = use;
+  // 톤성 잡음(D-060): 잡음 샘플 스펙트럼에 좁은 봉우리(장비 소음 '삐–')가 있으면 그 봉우리만 깎도록 제안
+  const tones = noiseTones(pcm, use, best * win, (best + 10) * win, sr);
+  if (tones.length) params.tonal_suppress = 80;
+  // 말소리 또렷하게(D-064·D-065): 신호 대 잡음비가 30dB 미만이면 짧은 튀는 소리 낮추기 60, 말 사이 게이트 50, 3kHz +2dB(명료도 대역)
+  const clarity = snr < 30;
+  if (clarity) Object.assign(params, { declick: 60, gate: 50, eq: [{ freq_hz: 3000, gain_db: 2, q: 1 }] });
   return {
     tool: 'audio',
     params,
-    measured: { noise_floor_dbfs: r1(noiseDb), speech_level_dbfs: r1(speechDb), snr_db: r1(snr), analyzed_sec: r1(end), channels: use.map((c) => c + 1) },
-    explain: `가장 조용한 1초(${params.noise_profile.start_sec}~${params.noise_profile.end_sec}초)를 잡음 샘플로 잡았습니다. 잡음 바닥 ${r1(noiseDb)} dBFS, 음성 ${r1(speechDb)} dBFS → 신호 대 잡음비 ${r1(snr)} dB → 감쇠 강도 ${strength}. 목소리가 씹히면 강도를 낮추세요.`,
+    measured: { noise_floor_dbfs: r1(noiseDb), speech_level_dbfs: r1(speechDb), snr_db: r1(snr), analyzed_sec: r1(end), channels: use.map((c) => c + 1), tonal_peaks: tones.slice(0, 8) },
+    explain: `가장 조용한 1초(${params.noise_profile.start_sec}~${params.noise_profile.end_sec}초)를 잡음 샘플로 잡았습니다. 잡음 바닥 ${r1(noiseDb)} dBFS, 음성 ${r1(speechDb)} dBFS → 신호 대 잡음비 ${r1(snr)} dB → 감쇠 강도 ${strength}.${tones.length ? ` 잡음에 일정한 높은 소리(${tones.slice(0, 4).map((t) => `${t.hz}Hz`).join('·')})가 있어 그 주파수만 더 깎습니다(톤성 잡음 억제 80).` : ''}${clarity ? ' 말 사이의 소리와 짧게 튀는 소리를 낮추고(게이트 50·튀는 소리 60) 3kHz를 2dB 올려 말소리를 또렷하게 합니다.' : ''} 목소리가 씹히면 강도를 낮추세요.`,
     warnings: snr < 6 ? [{ code: 'LOW_SNR', message: '음성과 잡음 차이가 6dB 미만입니다. 강하게 줄이면 말소리도 함께 깎일 수 있습니다.' }] : [],
   };
+}
+
+// 잡음 구간의 평균 스펙트럼(톤성 잡음 억제 단계와 같은 긴 창)에서 톤성 봉우리
+function noiseTones(pcm, use, a, b, sr) {
+  const N = TONAL_N(sr), bins = N / 2 + 1;
+  const prof = new Float64Array(bins);
+  let n = 0;
+  for (const c of use) {
+    const x = pcm.channels[c];
+    for (let o = a; o + N <= b; o += N / 4) {
+      const re = new Float64Array(N), im = new Float64Array(N);
+      for (let i = 0; i < N; i++) re[i] = x[o + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
+      fftInPlace(re, im);
+      for (let k = 0; k < bins; k++) prof[k] += re[k] * re[k] + im[k] * im[k];
+      n++;
+    }
+  }
+  if (!n) return [];
+  return tonalPeaks(tonalDepthDb(Float32Array.from(prof, (v) => v / n), sr, N), sr, N);
+}
+function fftInPlace(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (-2 * Math.PI) / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let j = 0; j < len / 2; j++) {
+        const p = i + j, q = p + len / 2, tr = re[q] * cr - im[q] * ci, ti = re[q] * ci + im[q] * cr;
+        re[q] = re[p] - tr; im[q] = im[p] - ti; re[p] += tr; im[p] += ti;
+        const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+      }
+    }
+  }
 }
 
 // ---------------------------------------------------------------- 영상 공통
@@ -83,7 +126,9 @@ async function frameAt(src, info, n, count = 1) {
 
 // ---------------------------------------------------------------- 인물 노출
 // 마스크가 없으면 인터뷰 화면에서 흔한 얼굴·상반신 자리(가운데 위)에 타원을 제안한다 — 사용자가 옮겨야 한다.
-// 마스크 안 Y' 중앙값을 목표 42%로: 감마 영역 배율 m = 2^(0.45·EV) → EV = log2(목표/중앙값)/0.45, −1~+2 스톱으로 제한.
+// 마스크 안 Y' 중앙값을 목표 42%로 맞추는 노출의 40%만(D-061 — 역광 장면은 얼굴이 배경보다 어두운 게 자연스럽다.
+// 전부 맞추면 실제 P2 인터뷰에서 +2EV가 나와 얼굴만 떠 보이고 잘림이 생겼다), −1~+1.5 스톱으로 제한.
+// 경계: 마스크 폭의 40%만큼 넓히고(expand) 폭의 50%로 부드럽게(feather), 그 안에서 피부색으로 얼굴 모양만 남긴다(D-063).
 export async function autoExposure(project, info, n, { mask = null, transferParams = {} } = {}) {
   const src = project.sources[0];
   const { frames, f, v, center } = await frameAt(src, info, n);
@@ -96,8 +141,9 @@ export async function autoExposure(project, info, n, { mask = null, transferPara
   }
   const proposedMask = mask ? null : { type: 'ellipse', keyframes: [{ frame: n, cx: 0.5, cy: 0.4, rx: 0.15, ry: 0.3, angle: 0 }] };
   const m = mask || proposedMask;
-  const feather = Math.round(f.height * 0.04);
   const ras = rasterizeMask(m.type, maskShapeAt(m, n), f.width, f.height, { feather: 0 });
+  const maskW = Math.max(1, ras.w); // 이 프레임 마스크의 가로 폭(px)
+  const feather = Math.min(500, Math.round(maskW * 0.5)), expand = Math.min(200, Math.round(maskW * 0.4)); // 값 범위(exposure.mjs) 안으로. 인물 모양 마스크가 피부만 남기므로 넉넉히(D-063)
   const p = planesOf(frames[center], f);
   const vals = [];
   for (let j = 0; j < ras.h; j++) for (let i = 0; i < ras.w; i++) if (ras.a[j * ras.w + i] >= 1) vals.push((p.y[(ras.y0 + j) * f.width + ras.x0 + i] - f.yBlack) / f.yScale);
@@ -108,14 +154,16 @@ export async function autoExposure(project, info, n, { mask = null, transferPara
   if (med < 0.03) warnings.push({ code: 'SHADOW_CRUSHED', message: '마스크 안이 거의 완전한 검정입니다. 기록되지 않은 디테일은 밝혀도 되살아나지 않습니다.' });
   // 렌더와 같은 전송 특성 곡선으로 선형광 비율을 구한다
   const curve = TRANSFER_CURVES[transfer] || TRANSFER_CURVES.bt709;
-  const ev = med > 0.005 ? Math.round(clamp(Math.log2(curve.inv(target) / curve.inv(med)), -1, 2) * 20) / 20 : 2;
-  const params = { ev, shadows: ev > 0.3 ? 15 : 0, midtones: 0, contrast: 0, saturation: 0, feather, expand: 0, mix: 100 };
+  const full = med > 0.005 ? Math.log2(curve.inv(target) / curve.inv(med)) : 4;
+  const ev = Math.round(clamp(full * 0.4, -1, 1.5) * 20) / 20;
+  // 채움광 70%·인물 모양 마스크 100%(D-063 — 80%면 원래 타원이 20% 남아 옅은 후광): 그늘진 곳을 더, 피부만 — 동그랗게 밝아지지 않게
+  const params = { ev, shadows: ev > 0.3 ? 10 : 0, midtones: 0, contrast: 0, saturation: 0, feather, expand, mix: 100, relight: ev > 0 ? 70 : 0, skin_mask: 100 };
   return {
     tool: 'expo',
     params,
     proposed_mask: proposedMask,
     measured: { mask_median_luma_pct: r1(med * 100), target_pct: target * 100, frame: n },
-    explain: `${proposedMask ? '얼굴 자리(가운데 위)에 타원 마스크를 제안했습니다 — 플레이어에서 얼굴에 맞게 옮기세요. ' : ''}마스크 안 밝기 중앙값 ${r1(med * 100)}% → 목표 ${target * 100}%까지 노출 ${ev > 0 ? '+' : ''}${ev} 스톱.`,
+    explain: `${proposedMask ? '얼굴 자리(가운데 위)에 타원 마스크를 제안했습니다 — 플레이어에서 얼굴에 맞게 옮기세요. ' : ''}마스크 안 밝기 중앙값 ${r1(med * 100)}%. 목표 ${target * 100}%까지는 ${r1(full)} 스톱이지만 자연스럽게 그 40%인 ${ev > 0 ? '+' : ''}${ev} 스톱만 올립니다. 영역은 마스크 폭의 40% 넓히고 그 안에서 실제 피부색을 따라 얼굴 모양만(인물 모양 마스크 100%), 그늘진 곳을 더 밝힙니다(채움광 70%).`,
     warnings,
   };
 }

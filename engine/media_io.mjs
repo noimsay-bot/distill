@@ -47,7 +47,7 @@ async function decodedTimestamps(file, { signal } = {}) {
 
 // 패킷 PTS를 표시 순서로 정렬한다(B-frame 부호화 순서와 구분). 디코드 없이 전체 시간축 검사.
 // CFR도 컨테이너 tick 반올림으로 간격이 1 tick 달라질 수 있으므로 이를 VFR로 오인하지 않는다.
-async function variablePacketTiming(file, stream) {
+export async function variablePacketTiming(file, stream) {
   const r = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', String(stream.index), '-show_entries', 'packet=pts_time', '-of', 'json', file], { timeoutMs: 120000 });
   if (r.code !== 0) throw new EngineError('PROBE_FAILED', '영상 패킷의 시간축을 읽지 못했습니다.', 3);
   const pts = (JSON.parse(r.stdout).packets || []).map((p) => Number(p.pts_time)).filter(Number.isFinite).sort((a, b) => a - b);
@@ -59,12 +59,49 @@ async function variablePacketTiming(file, stream) {
   return max - min > (ratio(stream.time_base).value || 0.001) + 0.000002;
 }
 
+// MXF는 시간축이 고정 편집 단위(EditRate)다: ffmpeg MXF 디먹서는 패킷 시각을 편집 단위 번호로 매기고(time_base = 1/EditRate),
+// VFR 영상을 MXF로 감싸도 간격 정보는 남지 않는다(D-071 시험). 그래서 전체 패킷 읽기(실제 MXF 1~49초)는 찾을 것이 없다.
+// 아래가 모두 맞을 때만 전체 읽기를 건너뛴다 — 하나라도 다르면 false(전체 읽기로 판정):
+// 형식이 mxf, time_base = 1/r_frame_rate = 1/avg_frame_rate(정확히), 앞 64개 패킷의 DTS가 1 tick씩 빠짐없이 늘고 PTS가 정수·중복 없음.
+// 앞부분 PTS 정렬은 GOP 중간에서 잘리면 틈이 생겨(재정렬) 쓰지 않고 디코드 순서인 DTS를 본다.
+export async function fixedEditUnitTiming(file, format, stream) {
+  if (!String(format?.format_name || '').split(',').includes('mxf')) return false;
+  const tb = ratio(stream.time_base), r = ratio(stream.r_frame_rate), a = ratio(stream.avg_frame_rate);
+  if (!(tb.num > 0 && tb.den > 0 && r.num > 0 && r.den > 0 && tb.num * r.num === tb.den * r.den && a.num * r.den === a.den * r.num)) return false;
+  const res = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', String(stream.index), '-read_intervals', '%+#64', '-show_entries', 'packet=pts,dts', '-of', 'json', file], { timeoutMs: 30000 });
+  if (res.code !== 0) return false;
+  let packets;
+  try { packets = JSON.parse(res.stdout).packets || []; } catch { return false; }
+  if (packets.length < 2) return false;
+  const dts = packets.map((p) => Number(p.dts)), pts = packets.map((p) => Number(p.pts));
+  if (dts.some((d, i) => !Number.isInteger(d) || (i && d !== dts[i - 1] + 1))) return false;
+  return pts.every(Number.isInteger) && new Set(pts).size === pts.length;
+}
+
 // 같은 파일(경로·크기·수정시각)을 다시 검사하지 않는다 — 파일 추가·전환·렌더마다 불린다(ffprobe 2회, 약 0.15초)
 const inspectCache = new Map();
 // 원본 항목이 영상과 음성을 다른 파일로 가질 수 있다(P2: 영상 = 카드의 원본 MXF, 음성 = 채널을 합친 작업용 WAV — src.audio).
 // 음성을 읽는 곳은 이 경로를, 영상을 읽는 곳은 src.path를 쓴다.
 export const sourceAudioPath = (src) => src.audio?.path || src.path;
 // 원본 항목의 미디어 정보: 영상은 src.path, 음성은 src.audio(있으면)
+// 작업자 스레드(렌더)에 이미 읽은 미디어 정보를 넘긴다(D-055 — 렌더마다 ffprobe를 다시 돌리지 않게).
+// 키에 경로·크기·수정 시각이 들어 있어 그사이 파일이 바뀌면 작업자는 이 값을 쓰지 않고 다시 읽는다
+export async function inspectCacheEntries(files) {
+  const out = [];
+  for (const f of files) {
+    if (!f) continue;
+    const file = path.resolve(f);
+    let st;
+    try { st = fs.statSync(file); } catch { continue; }
+    const key = `${file}|${st.size}|${st.mtimeMs}`;
+    if (inspectCache.has(key)) { try { out.push([key, await inspectCache.get(key)]); } catch {} }
+  }
+  return out;
+}
+export function seedInspectCache(entries) {
+  for (const [k, v] of entries || []) if (!inspectCache.has(k)) inspectCache.set(k, Promise.resolve(v));
+}
+
 export async function inspectSource(src) {
   const info = await inspect(src.path);
   if (!src.audio) return info;
@@ -98,7 +135,7 @@ async function probeMedia(file, stat) {
     if (st.codec_type === 'video' && st.disposition?.attached_pic !== 1) {
       const rFps = ratio(st.r_frame_rate);
       const aFps = ratio(st.avg_frame_rate);
-      const vfr = (rFps.value > 0 && aFps.value > 0 && Math.abs(rFps.value - aFps.value) / rFps.value > 0.001) || await variablePacketTiming(file, st);
+      const vfr = (rFps.value > 0 && aFps.value > 0 && Math.abs(rFps.value - aFps.value) / rFps.value > 0.001) || (!(await fixedEditUnitTiming(file, fmt, st)) && await variablePacketTiming(file, st));
       const transfer = st.color_transfer || null;
       const v = {
         index: st.index,

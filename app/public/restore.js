@@ -31,6 +31,9 @@ function renderOpened() {
 let S = { project: null, file: null, dirty: false, validation: null, preview: null, frame: null, overview: null, job: null };
 let frameTimes = null;
 const source = () => S.project?.sources[0];
+// 원본 구별 이름: 열 때 정한 key(SHA-256 확인을 뒤로 미룬 원본 — D-054), 없으면 SHA-256. 확인이 끝나 해시가 채워져도 같은 값
+const keyOf = (src) => src?.key || src?.sha256 || null;
+const srcKey = () => keyOf(source());
 const fxOf = (id) => S.project?.clips[0].filters.find((f) => f.id === id);
 const audioFilter = () => fxOf('audio_restore');
 const expoFilter = () => fxOf('masked_exposure');
@@ -153,7 +156,7 @@ function metaHtml(info, src) {
   add('컨테이너', esc(info.container));
   add('길이', info.duration != null ? `${info.duration.toFixed(3)} 초` : null);
   add('타임코드', esc(info.timecode));
-  if (src) add('SHA-256', `<span class="mono">${src.sha256}</span>`);
+  if (src) add('SHA-256', src.sha256 ? `<span class="mono">${src.sha256}</span>` : '<span class="badge off">확인 중</span> 뒤에서 읽는 중(진행률은 위 배지) — 렌더·저장은 끝난 뒤에 합니다');
   info.video?.forEach((v, i) => {
     rows.push(`<div class="sect" style="grid-column:1/-1">영상 ${i + 1}</div>`);
     add('코덱', esc(`${v.codec}${v.profile ? ' / ' + v.profile : ''}`));
@@ -175,8 +178,10 @@ function metaHtml(info, src) {
 
 // ---------------------------------------------------------------- 상태 반영
 function apply(v, { meta = true } = {}) {
-  if (v.project && (v.project.sources[0]?.sha256 !== source()?.sha256 || v.project.sources[0]?.path !== source()?.path)) frameTimes = null;
+  if (v.project && (keyOf(v.project.sources[0]) !== srcKey() || v.project.sources[0]?.path !== source()?.path)) frameTimes = null;
+  if ('project' in v && !('hashing' in v)) v = { ...v, hashing: null };
   S = { ...S, ...v };
+  watchHashing();
   const has = !!S.project;
   $('previewBtn').disabled = !has || !source()?.metadata.has_audio;
   $('playBtn').disabled = !has;
@@ -185,7 +190,7 @@ function apply(v, { meta = true } = {}) {
   setHtml($('dirty'), S.workspace?.items.length ? (S.workspace.dirty ? '<span class="badge off">작업 저장 안 됨</span>' : '<span class="badge ok">작업 저장됨</span>') : '');
   renderOpened();
   const val = S.validation;
-  setHtml($('integrity'), !has ? '' : val?.ok ? '<span class="badge ok">원본 확인됨</span>' : '<span class="badge bad">원본 불일치</span>');
+  setHtml($('integrity'), !has ? '' : val?.ok ? '<span class="badge ok">원본 확인됨</span>' : val?.pending ? `<span class="badge off" title="원본 SHA-256을 뒤에서 읽는 중입니다. 렌더·저장은 끝난 뒤에 합니다.">원본 확인 중 ${Math.round((S.hashing?.progress || 0) * 100)}%</span>` : '<span class="badge bad">원본 불일치</span>');
   if (has && meta) setHtml($('meta'), (S.info ? metaHtml(S.info, source()) : '<div class="warnlist"><div>원본 미디어를 읽을 수 없습니다.</div></div>') + (val && !val.ok ? `<div class="warnlist">${val.issues.map((i) => `<div>${esc(i.message)}</div>`).join('')}</div>` : ''));
   $('tlName').textContent = has ? `타임라인: ${S.project.project_name}` : '타임라인';
   renderAudioPanel();
@@ -193,6 +198,25 @@ function apply(v, { meta = true } = {}) {
   renderJob();
   renderLoudness();
   drawTimeline();
+}
+
+// 원본 확인(SHA-256)이 뒤에서 도는 동안 진행률·결과를 받아 온다(D-054)
+let hashWatch = null;
+function watchHashing() {
+  if (hashWatch || !S.hashing || S.hashing.done) return;
+  hashWatch = (async () => {
+    try {
+      while (S.hashing && !S.hashing.done) {
+        await new Promise((r) => setTimeout(r, 700));
+        const v = await api('/api/restore/state?light=1').catch(() => null);
+        if (!v) continue;
+        const finished = !v.hashing || v.hashing.done;
+        hashWatch = finished ? null : hashWatch;
+        apply(v, { meta: finished });
+        if (finished) return;
+      }
+    } finally { hashWatch = null; }
+  })();
 }
 
 // ---------------------------------------------------------------- 프로젝트
@@ -206,18 +230,18 @@ async function afterOpen() {
   T.out = Math.min(duration(), 10);
   updateWork();
   if (hasVideo()) loadFrame(0);
-  const sha = source()?.sha256;
+  const sha = srcKey();
   // 재생을 누르기 전에 미리듣기를 준비해 둔다. 서버의 음성 처리가 영상 첫 화면 전송을 늦추지 않게 첫 화면이 뜬 뒤에 시작
-  const overview = () => { if (source()?.sha256 !== sha) return; api('/api/restore/overview', {}).then((v) => { if (source()?.sha256 === sha) { apply(v, { meta: false }); loadThumbs(); } }).catch((e) => status($('projStatus'), `타임라인 개요를 만들지 못했습니다: ${e.message}`, 'err')); };
+  const overview = () => { if (srcKey() !== sha) return; api('/api/restore/overview', {}).then((v) => { if (srcKey() === sha) { apply(v, { meta: false }); loadThumbs(); } }).catch((e) => status($('projStatus'), `타임라인 개요를 만들지 못했습니다: ${e.message}`, 'err')); };
   let kicked = false;
-  const pre = () => { if (kicked) return; kicked = true; (source()?.sha256 === sha ? ensurePreview().catch(() => {}) : Promise.resolve()).finally(overview); };
+  const pre = () => { if (kicked) return; kicked = true; (srcKey() === sha ? ensurePreview().catch(() => {}) : Promise.resolve()).finally(overview); };
   if (hasVideo() && srcVideo.readyState < 2) { srcVideo.addEventListener('loadeddata', pre, { once: true }); setTimeout(pre, 1500); } else pre();
 }
 async function loadFrameTimes() {
   frameTimes = null;
   if (!hasVideo() || !S.info.video[0].vfr) return;
-  const { source_sha256, frame_times } = await api('/api/restore/timestamps', {});
-  if (source_sha256 === source()?.sha256) frameTimes = frame_times;
+  const { source_sha256, source_key, frame_times } = await api('/api/restore/timestamps', {});
+  if ((source_key || source_sha256) === srcKey()) frameTimes = frame_times;
 }
 // 파일 불러오기: 여러 개를 한 번에 골라 작업 목록에 더한다(누적). 처음 더한 파일을 연다.
 $('newBtn').onclick = () => guarded($('projStatus'), async () => {
@@ -290,6 +314,11 @@ const PARAMS = [
   { k: 'strength', name: '잡음 감쇠 강도', min: 0, max: 100, step: 1, hint: '최대 감쇠 = 0.3 × 값 dB', desc: '배경 잡음(에어컨·차량·웅웅거림)을 얼마나 줄일지. 높을수록 조용해지지만 너무 높으면 말소리 끝이 뭉개지거나 물속 같은 소리가 납니다.' },
   { k: 'wet', name: '원음 혼합 (wet %)', min: 0, max: 100, step: 1, hint: '0 = 원음 그대로', desc: '처리한 소리와 원래 소리를 섞는 비율. 100은 처리한 소리만, 낮출수록 원음이 섞여 자연스러워집니다.' },
   { k: 'highpass_hz', name: '하이패스 (Hz)', min: 0, max: 400, step: 5, hint: '0 = 끔', desc: '이 주파수보다 낮은 소리를 잘라 냅니다. 바람·차량 진동·핸들링 잡음 같은 저음 잡음에 효과적입니다. 목소리는 보통 80Hz 위입니다.' },
+  { k: 'dereverb', name: '울림 줄이기 (%)', min: 0, max: 100, step: 5, def: 0, desc: '카메라 마이크로 멀리서 받아 방 안에서 울리는 소리(말 끝에 남는 꼬리)를 줄입니다. 녹음에서 잰 울림 길이(RT60)로 지금 들리는 울림을 예측해 그만큼만 낮춥니다. 100이면 최대 15dB. 높이면 목소리가 건조해집니다.' },
+  { k: 'thump', name: '마이크 쿵 소리 줄이기 (%)', min: 0, max: 100, step: 5, def: 0, desc: '핀(무선) 마이크를 손으로 치거나 옷·몸에 부딪힐 때 나는 낮고 큰 \'쿵\'을 줄입니다. 250Hz 아래만, 갑자기 솟아 0.2초 안에 끝나는 소리만 낮춥니다. 높은 \'탁\'은 튀는 소리 낮추기가, 말 사이 옷 스침은 말 사이 게이트가 맡습니다.' },
+  { k: 'declick', name: '튀는 소리 낮추기 (%)', min: 0, max: 100, step: 5, def: 0, desc: '6ms보다 짧게 \'탁\'·\'틱\' 튀는 소리를 주변 높이 쪽으로 낮춥니다(메우지 않음). 1.5kHz 위만 다루고 더 긴 자음은 건드리지 않습니다. 높을수록 작은 튐까지 잡습니다.' },
+  { k: 'gate', name: '말 사이 게이트 (%)', min: 0, max: 100, step: 5, def: 0, desc: '말이 없는 틈에 들리는 짧은 소리(부딪힘·발소리·문소리)를 줄입니다. 목소리의 주기성으로 말 구간을 찾고 앞뒤 여유를 두어 자음·끝소리는 지킵니다. 100이면 틈을 25dB 줄입니다. 말하는 도중의 소리는 남습니다.' },
+  { k: 'tonal_suppress', name: '톤성 잡음 억제 (%)', min: 0, max: 100, step: 5, def: 0, desc: '잡음 샘플에서 찾은 일정한 높은 소리(장비·조명·에어컨의 \'삐–\', \'웅–\')만 그 주파수에서 더 깎습니다. 주변 잡음 높이까지만 내리며 소리를 더하지 않습니다. 잡음 샘플이 있어야 동작합니다.' },
   { k: 'speech_protect', name: '음성 대역 보호 (%)', min: 0, max: 100, step: 5, def: 50, desc: '말소리가 있는 순간에는 잡음 감쇠를 덜 하게 해서 목소리 손상을 막습니다. 높을수록 목소리는 안전하지만 말하는 중 잡음은 더 남습니다.' },
   { k: 'attack_ms', name: 'Attack (ms)', min: 1, max: 500, step: 1, desc: '잡음 감쇠가 풀리는(소리가 돌아오는) 빠르기. 짧으면 말 첫소리가 덜 눌리지만, 너무 짧으면 잡음이 순간순간 새어 나올 수 있습니다.' },
   { k: 'release_ms', name: 'Release (ms)', min: 1, max: 2000, step: 10, desc: '잡음 감쇠가 걸리는 빠르기. 길면 부드럽게 이어지지만 말이 끝난 뒤 잡음이 잠깐 남고, 짧으면 말 끝이 툭 끊겨 들릴 수 있습니다.' },
@@ -298,7 +327,7 @@ let audioBuilt = false;
 function renderAudioPanel() {
   const f = audioFilter();
   for (const id of ['aEnabled', 'aAlgo', 'setNp', 'addBp', 'addEq', 'resetAudio', 'addSk', 'clearSk']) $(id).disabled = !f;
-  if (!f) { for (const id of ['npBox', 'bpBox', 'eqBox', 'skBox']) setHtml($(id), '<div class="hint">—</div>'); return; }
+  if (!f) { for (const id of ['npBox', 'bpBox', 'eqBox', 'skBox', 'matchBox']) setHtml($(id), '<div class="hint">—</div>'); $('setMatch').disabled = $('clearMatch').disabled = true; return; }
   const p = effP();
   $('aEnabled').checked = f.enabled;
   $('aAlgo').value = p.algorithm || 'nrs-spectral-attenuation-1'; // 값이 없으면 예전 프로젝트(v1)
@@ -317,6 +346,7 @@ function renderAudioPanel() {
   $('aEditCh').innerHTML = n > 1 ? `<b>CH${waveCh + 1} 설정</b> · ${on ? '복구 켜짐' : '<span style="color:#f1867b">이 채널은 복구 꺼짐(원본 그대로)</span>'} · ${own ? '이 채널만의 값' : '공통 값 사용 중(고치면 이 채널만 바뀜)'} — 위 CH 탭으로 채널을 바꿉니다.` : '';
   $('notch').value = String(p.notch_hz || 0);
   $('notchH').value = p.notch_harmonics || 0;
+  renderMatch(p);
   const np = p.noise_profile;
   setHtml($('npBox'), np ? `<div><span class="mono">${tcOf(np.start_sec)} ~ ${tcOf(np.end_sec)}</span> (${(np.end_sec - np.start_sec).toFixed(2)}초)<button class="x" data-np>✕</button></div>` : `<div class="hint">없음 → 자동 추정(${p.algorithm === 'nrs-spectral-attenuation-2' ? 'MCRA: 1.5초 창 최소값으로 말소리 판단, 쉼에서 잡음 갱신' : '1.5초 창 최소값 추적'})</div>`);
   const bp = p.bypass_ranges || [];
@@ -373,8 +403,34 @@ $('skBox').onchange = (e) => {
   const v = Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0)));
   setParams({ strength_keyframes: sortedSk(effP()).map((k) => (k.time_sec === Number(t) ? { ...k, strength: v } : k)) });
 };
+// 톤 맞추기(D-068): 기준 파일·채널·구간·강도·음량 맞춤
+$('setMatch').onclick = () => guarded($('fxStatus'), async () => {
+  const { paths } = await api('/api/file-dialog', { kind: 'media', multiple: false });
+  if (!paths?.length) return;
+  const cur = effP().match || {};
+  setParams({ match: { ref_path: paths[0], ref_channel: cur.ref_channel ?? 0, amount: cur.amount ?? 100, level: cur.level ?? true } });
+});
+$('clearMatch').onclick = () => setParams({ match: null });
+$('matchBox').onchange = (e) => {
+  const m = { ...(effP().match || {}) }, k = e.target.dataset.m;
+  if (!k) return;
+  if (k === 'level') m.level = e.target.checked;
+  else if (k === 'ref_channel') m.ref_channel = Math.max(0, (Number(e.target.value) || 1) - 1);
+  else if (k === 'amount') m.amount = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+  else { const v = e.target.value.trim(); if (v === '') delete m[k]; else m[k] = Math.max(0, Number(v) || 0); }
+  setParams({ match: m });
+};
+function renderMatch(p) {
+  const m = p.match;
+  $('setMatch').disabled = $('clearMatch').disabled = !audioFilter();
+  setHtml($('matchBox'), !m ? '<div class="hint">없음 — 기준이 될 음성 파일(예: 리포트 본 녹음)을 고르세요.</div>'
+    : `<div class="hint mono" title="${esc(m.ref_path)}">${esc(m.ref_path.split(/[\\/]/).pop())}</div>
+       <div class="row">기준 CH <input type="number" min="1" max="64" style="width:46px" data-m="ref_channel" value="${(m.ref_channel ?? 0) + 1}">
+       구간 <input type="number" min="0" step="0.1" style="width:56px" data-m="ref_start_sec" value="${m.ref_start_sec ?? ''}" placeholder="처음">~<input type="number" min="0" step="0.1" style="width:56px" data-m="ref_end_sec" value="${m.ref_end_sec ?? ''}" placeholder="끝">초</div>
+       <div class="row">강도 <input type="number" min="0" max="100" style="width:52px" data-m="amount" value="${m.amount ?? 100}">% <label><input type="checkbox" data-m="level" ${m.level !== false ? 'checked' : ''}> 음량도 맞춤</label></div>`);
+}
 $('addEq').onclick = () => setParams({ eq: [...(effP().eq || []), { freq_hz: 3000, gain_db: 0, q: 1 }] });
-$('resetAudio').onclick = () => setParams({ algorithm: 'nrs-spectral-attenuation-2', strength: 0, strength_keyframes: [], wet: 100, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, bypass_ranges: [], attack_ms: 50, release_ms: 300, speech_protect: 50 });
+$('resetAudio').onclick = () => setParams({ algorithm: 'nrs-spectral-attenuation-2', strength: 0, strength_keyframes: [], wet: 100, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, bypass_ranges: [], attack_ms: 50, release_ms: 300, speech_protect: 50, tonal_suppress: 0, gate: 0, declick: 0, dereverb: 0, thump: 0, match: null });
 $('aEnabled').onchange = () => sendFilter({ enabled: $('aEnabled').checked });
 $('aAlgo').onchange = () => setParams({ algorithm: $('aAlgo').value });
 $('setNp').onclick = () => {
@@ -392,7 +448,7 @@ function flushParams() { clearTimeout(timer); const p = pending; pending = {}; r
 function setParams(p) { sendFilter({ params: routeParams(p) }); }
 // 음성 채널별 설정: 채널이 둘 이상이면 강도·잡음 샘플 등은 지금 고른 채널(waveCh)에만 쓴다(channel_params[채널]).
 // 알고리즘·처리할 채널은 공통. 채널마다 다른 목소리가 들어 있는 P2 4채널을 채널별로 복구하기 위해(사용자 요청)
-const CH_KEYS = ['strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'eq', 'noise_profile', 'bypass_ranges', 'attack_ms', 'release_ms', 'speech_protect'];
+const CH_KEYS = ['strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'eq', 'noise_profile', 'bypass_ranges', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match'];
 const chParams = (ch) => { const b = audioFilter()?.params || {}; return { ...b, ...(b.channel_params?.[ch] || {}) }; };
 const effP = () => (nChannels() > 1 ? chParams(waveCh) : audioFilter()?.params || {});
 function routeParams(p) {
@@ -591,7 +647,7 @@ $('loopBtn').classList.toggle('on', loopOn);
 const srcVideo = $('srcVideo');
 function prepareVideo() {
   if (!hasVideo()) return;
-  const want = `/api/restore/video?sha=${source().sha256}`;
+  const want = `/api/restore/video?sha=${srcKey()}`;
   if (srcVideo.dataset.src !== want) { srcVideo.dataset.src = want; srcVideo.src = want; }
 }
 function liveVideo(on) {
@@ -831,11 +887,13 @@ function shapeAt(mask, n) {
 }
 const EPARAMS = [
   { k: 'ev', name: '노출 (EV, 스톱)', min: -3, max: 3, step: 0.05, hint: '선형광 기준 ×2^EV', desc: '마스크 안을 얼마나 밝게(+) 또는 어둡게(−) 할지. +1이면 빛의 양이 두 배인 것처럼 밝아집니다. 역광 얼굴은 보통 +0.5~+1.5.' },
+  { k: 'relight', name: '채움광 (%)', min: 0, max: 100, step: 5, def: 0, desc: '얼굴 전체를 똑같이 밝히지 않고, 그늘진 곳은 더 · 이미 밝은 곳은 덜 올립니다(반사판으로 빛을 채우듯). 피부 결과 입체감이 남아 자연스럽습니다. 0이면 예전처럼 똑같이 밝힙니다.' },
+  { k: 'skin_mask', name: '인물 모양 마스크 (%)', min: 0, max: 100, step: 5, def: 0, desc: '그린 영역 안에서 얼굴 가운데의 실제 피부색과 닮은 곳(얼굴·목·귀)만 밝히고, 원본 윤곽을 따라 경계를 다듬습니다. 동그랗게 밝아지는 대신 얼굴 모양대로 밝아집니다. 영역을 넉넉히 넓혀 두세요.' },
   { k: 'shadows', name: '그림자', min: -100, max: 100, step: 1, desc: '어두운 부분만 들어 올리거나 눌러 줍니다. 밝은 곳은 거의 그대로라 얼굴 그늘을 펴는 데 좋습니다.' },
   { k: 'midtones', name: '중간톤', min: -100, max: 100, step: 1, desc: '중간 밝기(피부톤 대부분)를 밝게(+) 또는 어둡게(−). 검정과 흰색은 그대로 둡니다.' },
   { k: 'contrast', name: '대비', min: -50, max: 100, step: 1, desc: '밝은 곳과 어두운 곳의 차이. 높이면 또렷해지고, 낮추면 부드럽고 평평해집니다.' },
   { k: 'saturation', name: '채도', min: -100, max: 100, step: 1, desc: '색의 진하기. 밝게 만든 얼굴이 창백해 보이면 조금 올리세요.' },
-  { k: 'feather', name: 'Feather (px)', min: 0, max: 500, step: 1, hint: '경계 부드럽게', desc: '마스크 가장자리를 몇 픽셀에 걸쳐 부드럽게 섞을지. 0이면 경계가 칼로 자른 듯 보입니다. 플레이어의 가는 점선 두 개가 섞이기 시작하는 곳과 끝나는 곳입니다. 얼굴 자동 마스크는 얼굴 폭의 25%로 시작합니다.' },
+  { k: 'feather', name: 'Feather (px)', min: 0, max: 500, step: 1, hint: '경계 부드럽게', desc: '마스크 가장자리를 몇 픽셀에 걸쳐 부드럽게 섞을지. 0이면 경계가 칼로 자른 듯 보입니다. 플레이어의 가는 점선 두 개가 섞이기 시작하는 곳과 끝나는 곳입니다. 얼굴 자동 마스크는 얼굴 폭의 50%로 시작합니다.' },
   { k: 'expand', name: '마스크 확대/축소 (px)', min: -200, max: 200, step: 1, desc: '그린 마스크를 바깥(+)으로 넓히거나 안쪽(−)으로 줄입니다.' },
   { k: 'mix', name: '효과 강도 (%)', min: 0, max: 100, step: 1, def: 100, desc: '보정 결과와 원본을 섞는 비율. 낮추면 보정이 약해집니다.' },
 ];
@@ -848,6 +906,7 @@ const DPARAMS = [
 const SPARAMS = [
   { k: 'smoothing', name: '평활 시간 (초)', min: 0.1, max: 10, step: 0.1, def: 1.5, desc: '길수록 흔들림을 더 천천히 따라갑니다. 패닝이 둔해지면 줄이세요.' },
   { k: 'max_crop', name: '최대 크롭 (%)', min: 0, max: 25, step: 0.1, def: 8, desc: '비는 테두리를 자르기 위해 허용할 화면 확대 한도입니다. 값이 작으면 보정량도 제한됩니다.' },
+  { k: 'vertical', name: '세로 보정 강화', min: 0, max: 100, step: 5, def: 0, desc: '카메라를 어깨에 메고 걸을 때 생기는 위아래 출렁임을 더 세게 잡습니다. 세로만 더 길게 평활하고, 크롭 여백이 모자라면 가로 보정을 먼저 줄이고 세로 보정은 남깁니다.' },
 ];
 const WPARAMS = [
   { k: 'temperature', name: '색온도', min: -100, max: 100, step: 1, hint: '− 차갑게 / + 따뜻하게', desc: '화면 색을 파랑(−) 또는 주황(+) 쪽으로 옮깁니다. 전구 조명으로 누렇게 나왔으면 − 쪽으로.' },
@@ -988,17 +1047,22 @@ async function runAuto(tool) {
       // 채널마다 다른 목소리·잡음 → 채널마다 자기 잡음 샘플·강도
       const cps = [...(audioFilter().params.channel_params || [])];
       while (cps.length < nChannels()) cps.push(null);
-      const lines = [], warns = [];
+      const lines = [], warns = [], keep = [];
       for (const ch of selectedChannels()) {
         note.textContent = `측정 중… CH${ch + 1}`;
         try {
           const { suggestion: s } = await api('/api/restore/auto', { tool, frame: F.frame, channels: [ch] });
           cps[ch] = Object.fromEntries(Object.entries(s.params).filter(([k]) => CH_KEYS.includes(k)));
+          keep.push(ch);
           lines.push(`<b>CH${ch + 1}</b> 강도 ${s.params.strength} · 잡음 샘플 ${s.params.noise_profile.start_sec}~${s.params.noise_profile.end_sec}초 · 신호 대 잡음 ${s.measured.snr_db}dB`);
           warns.push(...s.warnings.map((w) => `CH${ch + 1}: ${w.message}`));
-        } catch (e) { lines.push(`<b>CH${ch + 1}</b> <span style="color:#f1867b">${esc(e.message)}</span>`); }
+        } catch (e) {
+          // 무음·거의 무음 채널(D-072)은 처리할 채널에서 빼 원본 그대로 둔다. 다른 오류는 그 채널 설정을 건드리지 않고 그대로 둔다
+          if (['ALL_SILENT', 'NEAR_SILENT'].includes(e.code)) lines.push(`<b>CH${ch + 1}</b> 원본 그대로 — ${esc(e.message)}`);
+          else { keep.push(ch); lines.push(`<b>CH${ch + 1}</b> <span style="color:#f1867b">${esc(e.message)}</span>`); }
+        }
       }
-      await sendFilter({ enabled: true, params: { algorithm: 'nrs-spectral-attenuation-2', channel_params: cps } });
+      await sendFilter({ enabled: true, params: { algorithm: 'nrs-spectral-attenuation-2', channel_params: cps, channels: keep } });
       note.innerHTML = `<b>채널별 자동 값 적용</b> — 켠 채널마다 따로 쟀습니다(채널을 끄려면 '처리할 채널'에서 체크를 푸세요).<br>${lines.join('<br>')}${warns.length ? '<br>' + warns.map((w) => '⚠ ' + esc(w)).join('<br>') : ''}`;
       if (S.preview) schedulePreview();
       return;
@@ -1065,8 +1129,8 @@ async function runFace(point) {
     F.target = 'face1';
     F.mtype = 'ellipse';
     apply(await api('/api/restore/mask', { id: 'face1', type: 'ellipse', keyframes: r.keyframes }), { meta: false });
-    await sendFx('masked_exposure', { params: { feather: r.feather_px } });
-    note.innerHTML = `<b>얼굴 마스크 적용</b> — 키프레임 ${r.keyframes.length}개, 검출 성공률 ${r.confidence}%, Feather ${r.feather_px}px(얼굴 폭의 25%). 플레이어에서 마스크가 얼굴을 따라가는지 확인하세요.${r.warnings.length ? '<br>' + r.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}`;
+    await sendFx('masked_exposure', { params: { feather: r.feather_px, expand: r.expand_px } });
+    note.innerHTML = `<b>얼굴 마스크 적용</b> — 키프레임 ${r.keyframes.length}개, 검출 성공률 ${r.confidence}%, Feather ${r.feather_px}px·확대 ${r.expand_px}px(얼굴 폭의 50%·40%). 플레이어에서 마스크가 얼굴을 따라가는지 확인하세요.${r.warnings.length ? '<br>' + r.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}`;
   } catch (e) {
     note.innerHTML = `<span style="color:#f1867b">${esc(e.message)}</span>`;
   } finally {
@@ -1142,7 +1206,9 @@ async function loadFrame(n, { seekAudio = true } = {}) {
   if (F.inflight) { F.want = F.frame; return; }
   F.inflight = true;
   try {
-    const v = await api('/api/restore/frame', { frame: F.frame, matte: F.view === 'matte' ? F.target : undefined });
+    // 그림은 화면 칸 크기(기기 픽셀)로 받는다 — 처리·스코프는 서버에서 원본 해상도 그대로(D-056). 4K 원본 PNG 2장 약 10MB → 약 2MB
+    const maxWidth = Math.ceil(Math.max($('viewer').clientWidth, $('pviewer').clientWidth) * (window.devicePixelRatio || 1) / 64) * 64 || undefined;
+    const v = await api('/api/restore/frame', { frame: F.frame, matte: F.view === 'matte' ? F.target : undefined, max_width: maxWidth });
     apply(v, { meta: false });
     const fr = v.frame, t = fr.made_at;
     const sar = (fr.sample_aspect_ratio || '1:1').split(':').map(Number);
@@ -1261,6 +1327,13 @@ $('eAssume').onchange = () => sendFx('masked_exposure', { params: { assume_trans
 $('dEnabled').onchange = () => sendFx('video_denoise', { enabled: $('dEnabled').checked });
 $('dRadius').onchange = () => sendFx('video_denoise', { params: { temporal_radius: Number($('dRadius').value) } });
 $('sEnabled').onchange = () => sendFx('stabilize', { enabled: $('sEnabled').checked });
+// 프리셋(D-070): 어깨에 메고 걷기 — 평활 3초, 세로 보정 강화 100, 최대 크롭 12%. 분석이 있으면 바로 켠다
+$('stabPresetSmooth').onclick = async () => {
+  const stab = S.project?.clips[0].filters.find((x) => x.id === 'stabilize');
+  const ready = !!stab?.params.analysis;
+  await sendFx('stabilize', { params: { mode: 'smooth', smoothing: 3, vertical: 100, max_crop: 12 }, ...(ready ? { enabled: true } : {}) });
+  if (!ready) status($('fxStatus'), '프리셋 값을 넣었습니다. 흔들림 분석을 먼저 실행한 뒤 "흔들림 보정 사용"을 켜세요.');
+};
 $('sMode').onchange = () => sendFx('stabilize', { params: { mode: $('sMode').value } });
 $('stabCancel').onclick = () => api('/api/restore/stab/cancel', {}).then((v) => apply(v, { meta: false }));
 $('wEnabled').onchange = () => sendFx('white_balance', { enabled: $('wEnabled').checked });
@@ -1747,6 +1820,7 @@ function renderJob() {
   $('rProgress').style.display = running ? '' : 'none';
   if (!j) return;
   $('rProgress').firstElementChild.style.width = (j.progress * 100).toFixed(0) + '%';
+  if (running && j.phase === 'hashing') return status($('rStatus'), `원본 확인(SHA-256)이 끝나면 렌더를 시작합니다… ${Math.round((S.hashing?.progress || 0) * 100)}%`);
   if (running) return status($('rStatus'), `렌더 중… ${(j.progress * 100).toFixed(0)}%`);
   if (!j.ok) { setHtml($('report'), ''); return status($('rStatus'), `${j.error.message} [${j.error.code}]`, 'err'); }
   const r = j.report;
@@ -1789,6 +1863,19 @@ const exitApp = (save) => guarded($('exitStatus'), async () => {
 $('exitSave').onclick = () => exitApp(true);
 $('exitDiscard').onclick = () => exitApp(false);
 addEventListener('resize', () => { specCache = {}; drawAll(); drawTimeline(); drawHisto(); drawLoudCurve(); showView(); });
+// 화면 칸이 커져 받은 그림(화면 크기로 줄인 것, D-056)보다 넓어지면 정지 상태에서 같은 프레임을 다시 받는다
+let frameSizeTimer = null;
+function refreshFrameSize() {
+  clearTimeout(frameSizeTimer);
+  frameSizeTimer = setTimeout(() => {
+    const d = S.frame?.display;
+    if (!d?.scaled || playing || vplay || !hasVideo()) return;
+    const need = Math.max($('viewer').clientWidth, $('pviewer').clientWidth) * (window.devicePixelRatio || 1);
+    if (need > d.width + 32) loadFrame(F.frame, { seekAudio: false });
+  }, 300);
+}
+// 창 크기뿐 아니라 패널 경계를 끌어 화면 칸만 커져도
+if (window.ResizeObserver) { const ro = new ResizeObserver(refreshFrameSize); ro.observe($('viewer')); ro.observe($('pviewer')); }
 $('outPath').value = saved.out || '';
 window.setMode('edit');
 api('/api/restore/state').then(async (v) => {

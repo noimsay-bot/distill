@@ -1,0 +1,17 @@
+# 줄바꿈 고정(D-057): 저장소 안은 LF, Windows 작업 사본은 CRLF(작업 PC 기본과 같음). 리눅스 CI도 같은 내용으로 받는다
+* text=auto eol=crlf
+
+# 바이너리 — 줄바꿈 변환·비교 안 함
+*.png binary
+*.jpg binary
+*.ico binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+*.exe binary
+*.dll binary
+*.wav binary
+*.mp4 binary
+*.mov binary
+*.mxf binary
+*.zip binary

@@ -432,6 +432,9 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
             <div class="sect">EQ (사용자가 지정한 경우만)</div>
             <div class="pdesc">특정 주파수를 올리거나 내립니다. 예: 3kHz를 조금 올리면 말소리가 또렷해집니다. 올리면 클리핑에 주의하세요.</div>
             <div class="ranges" id="eqBox"></div>
+            <div class="sect" style="margin-top:8px" title="다른 때 녹음한 음성(예: 다시 읽은 한 문장)을 기준 음성의 음색·크기에 맞춥니다. 말소리 구간의 평균 스펙트럼 차이로 EQ(±12dB)와 음량을 정해 클립 전체에 똑같이 겁니다. 소리를 만들지 않습니다.">톤 맞추기 (기준 음성)</div>
+            <div class="ranges" id="matchBox"></div>
+            <div class="row" style="margin-top:4px"><button class="btn small" id="setMatch" disabled>기준 파일…</button><button class="btn small" id="clearMatch" disabled>지우기</button></div>
             <div class="row" style="margin-top:6px"><button class="btn small" id="addEq" disabled>+ EQ 밴드</button><button class="btn small" id="resetAudio" disabled style="margin-left:auto">기본값</button></div>
             <div class="hint" style="margin-top:8px">감쇠만 합니다(이득 ≤ 1). 녹음되지 않은 말이나 소리를 만들지 않으며, 잡음에 완전히 묻힌 말은 되살릴 수 없습니다.</div>
           </div>
@@ -477,6 +480,9 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
               <div class="step2">자이로가 없는 영상의 기존 픽셀만 이동합니다. 분석 뒤 원본/결과와 화면 가장자리를 확인하세요.</div>
               <div class="fx-head"><input type="checkbox" id="sEnabled"><b>흔들림 보정 사용</b><span class="tools hint">nrs-stabilize-1</span></div>
               <div class="param"><label for="sMode"><span>모드</span></label><div class="pdesc">부드러운 이동은 패닝을 유지하고, 고정은 삼각대처럼 화면을 고정하려고 합니다.</div><select id="sMode"><option value="smooth">부드러운 이동</option><option value="tripod">고정</option></select></div>
+              <div class="row" style="margin:4px 0 6px" title="어깨에 메고 걸으며 찍은 영상처럼 위아래 출렁임이 큰 클립용. 평활 3초 · 세로 보정 강화 100 · 최대 크롭 12%(화면이 약 10% 확대될 수 있음). 실제 0156CB에서 느린 세로 출렁임 16 → 8px(D-070).">
+                <span class="hint" style="margin-right:6px">프리셋</span><button class="btn small" id="stabPresetSmooth">더 부드럽게 (걷기 촬영)</button>
+              </div>
               <div id="sParams"></div>
               <div class="sect">카메라 경로 (X 위 · Y 아래)</div>
               <canvas id="stabGraph" style="width:100%;height:130px;background:var(--plot-bg);border-radius:4px"></canvas>

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { DENOISE_ALGORITHM, denoiseFrame, isDenoiseActive, newDenoiseStats } from './denoise.mjs';
-import { EXPOSURE_ALGORITHM, exposureWarnings, isExposureActive, lumaHistogram, maskShapeAt, newExposureStats, pixelFormat, planesOf, processFrame, rasterizeMask, resolveTransfer } from './exposure.mjs';
+import { EXPOSURE_ALGORITHM, exposureWarnings, fitPersonModels, isExposureActive, lumaHistogram, maskShapeAt, newExposureStats, pixelFormat, planesOf, processFrame, rasterizeMask, refineSkinMask, relightBase, resolveTransfer } from './exposure.mjs';
 import { applyKey, suggestKey } from './colorkey.mjs';
 import { encodePng } from './png.mjs';
 import { computeScopes } from './scopes.mjs';
@@ -67,11 +67,13 @@ export async function decodeFrame(file, v, n, { signal } = {}) {
 }
 
 // 화면 표시용 PNG (표시 전용 변환 — 렌더 결과에는 쓰지 않음)
-export async function rawToPng(buf, f, v, out) {
+// size: { width, height } — 표시용으로 줄인 PNG(D-056). 처리·스코프는 원본 해상도 그대로이고 그림 파일만 화면 크기로 줄인다(면적 평균)
+export async function rawToPng(buf, f, v, out, size = null) {
   const raw = `${out}.${process.pid}.raw`;
   fs.writeFileSync(raw, buf);
   try {
-    const r = await run(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', '-y', '-f', 'rawvideo', '-pix_fmt', f.pixFmt, '-s', `${f.width}x${f.height}`, ...colorArgs(v), '-i', raw, '-frames:v', '1', '-compression_level', '1', out]); // PNG는 어느 압축 단계든 무손실 — 4K에서 기본값보다 약 4배 빠르다(같은 픽셀 확인)
+    const scale = size && (size.width !== f.width || size.height !== f.height) ? ['-vf', `scale=${size.width}:${size.height}:flags=area`] : [];
+    const r = await run(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', '-y', '-f', 'rawvideo', '-pix_fmt', f.pixFmt, '-s', `${f.width}x${f.height}`, ...colorArgs(v), '-i', raw, ...scale, '-frames:v', '1', '-compression_level', '1', out]); // PNG는 어느 압축 단계든 무손실 — 4K에서 기본값보다 약 4배 빠르다(같은 픽셀 확인)
     if (r.code !== 0) throw new EngineError('PREVIEW_FAILED', `미리보기 이미지 생성 실패: ${r.stderr.slice(-200)}`, 5);
   } finally {
     fs.rmSync(raw, { force: true });
@@ -120,7 +122,8 @@ export function isVideoChainActive(clip) {
 }
 
 // strict: 렌더(문제가 있으면 실패) / 미리보기(문제가 있는 단계는 건너뛰고 경고)
-export async function videoChainSetup(project, clip, info, { strict }) {
+// anchors=false: 확인만 할 때(렌더 앞 미리 검사) 인물 마스크 기준 프레임 디코드를 건너뛴다
+export async function videoChainSetup(project, clip, info, { strict, anchors: wantAnchors = true }) {
   const v = info.video[0];
   if (!v) throw new EngineError('NO_VIDEO', '원본에 영상 스트림이 없습니다.', 3);
   const f = pixelFormat(v.pix_fmt, v.width, v.height, v.color_range);
@@ -166,6 +169,12 @@ export async function videoChainSetup(project, clip, info, { strict }) {
       } catch (e) {
         fail(e);
       }
+      // 렌더(D-069): 인물 모양 마스크·채움광 기준을 0.5초마다 미리 정해 두고 프레임마다 앞뒤 두 기준을 시간 보간 —
+      // 프레임마다(작업자마다) 따로 정하면 이웃 프레임끼리 값이 달라 큰 화면에서 깜빡였다(실제 0153K1). 미리보기(한 프레임)는 그 프레임에서 정한다
+      const ep = steps.exposure?.params;
+      if (strict && wantAnchors && ep && ((ep.skin_mask || 0) > 0 || ((ep.relight || 0) > 0 && ep.ev > 0))) {
+        steps.exposure.anchors = await personAnchors(src.path, v, f, m, ep, clip.out_frame_exclusive ?? 0, steps.exposure.transfer.transfer);
+      }
     }
   }
   const il = await frameInterlace(src.path);
@@ -180,8 +189,9 @@ export async function videoChainSetup(project, clip, info, { strict }) {
           a.units !== expected || a.interlaced !== il.interlaced || a.fps_num !== v.fps_num || a.fps_den !== v.fps_den ||
           !a.motion.length || a.motion.some((m) => !Array.isArray(m) || m.length !== 5 || m.some((x) => !Number.isFinite(x))))
         throw new EngineError('STAB_ANALYSIS_STALE', '원본과 일치하는 흔들림 분석이 없습니다. 다시 분석하세요.', 2);
-      if (il.interlaced && f.sy !== 1) throw new EngineError('STAB_PIXEL_FORMAT', '인터레이스 영상의 4:2:0 크로마는 흔들림 보정을 지원하지 않습니다.', 3);
-      steps.stabilize = { plan: planStabilization(a, stab.params), params: { mode: stab.params.mode, smoothing: stab.params.smoothing, max_crop: stab.params.max_crop } };
+      // 인터레이스 4:2:0(D-059): 크로마 줄도 필드별로 번갈아 있으므로 필드마다 같은 필드 줄만 쓴다(warpFrame). 두 필드의 크로마 줄 수가 같아야 한다(높이 4의 배수)
+      if (il.interlaced && f.sy !== 1 && f.ch % 2 !== 0) throw new EngineError('STAB_PIXEL_FORMAT', '인터레이스 4:2:0 영상은 높이가 4의 배수일 때만 흔들림 보정을 지원합니다.', 3);
+      steps.stabilize = { plan: planStabilization(a, stab.params), params: { mode: stab.params.mode, smoothing: stab.params.smoothing, max_crop: stab.params.max_crop, vertical: stab.params.vertical || 0 } };
     } catch (e) { fail(e); }
   }
   if ((steps.wb?.color.assumed || steps.exposure?.transfer.assumed)) warnings.push({ code: 'COLOR_ASSUMED', message: '색 정보가 기록되지 않아 사용자가 고른 BT.709 기준으로 계산합니다.' });
@@ -194,6 +204,47 @@ export const newChainStats = (chain) => ({
   wb: chain.steps.wb ? chain.steps.wb.items.map(() => newWbStats()) : null,
   exposure: chain.steps.exposure ? newExposureStats() : null,
 });
+
+// 기준 프레임(약 0.5초마다, 최대 400개)을 한 번 디코드하며 사람·배경 색 모델과 채움광 기준 밑밝기를 정한다(프레임 버퍼는 바로 버림).
+// 기준은 원본 프레임에서 잰다(노이즈·화이트밸런스 앞) — 그 둘을 함께 켜면 색이 조금 달라질 수 있다(기록)
+async function personAnchors(file, v, f, mask, p, total, transfer) {
+  const fps = v.fps_num && v.fps_den ? v.fps_num / v.fps_den : 29.97;
+  const step = Math.max(Math.round(fps * 0.5), Math.ceil((total || 1) / 400));
+  const anchors = [];
+  await new Promise((resolve, reject) => {
+    const ff = spawn(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', '-i', file, '-map', `0:${v.index}`, '-vf', `select=not(mod(n\\,${step}))`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', v.pix_fmt, 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let pend = [], have = 0, k = 0, err = '';
+    ff.stderr.on('data', (d) => (err = (err + d).slice(-2000)));
+    ff.stdout.on('data', (d) => {
+      pend.push(d); have += d.length;
+      while (have >= f.frameSize) {
+        const all = Buffer.concat(pend), buf = Buffer.from(all.subarray(0, f.frameSize));
+        pend = [all.subarray(f.frameSize)]; have -= f.frameSize;
+        const n = k++ * step;
+        const raster = applyKey(rasterizeMask(mask.type, maskShapeAt(mask, n), f.width, f.height, { feather: p.feather || 0, expand: p.expand || 0 }), buf, f, p.key);
+        const models = (p.skin_mask || 0) > 0 ? fitPersonModels(raster, buf, f) : null;
+        const refined = models ? refineSkinMask(raster, buf, f, p.skin_mask, [{ w: 1, models }]) : raster;
+        anchors.push({ n, models, bref: relightBase(buf, f, refined, transfer).bref });
+      }
+    });
+    ff.on('error', reject);
+    ff.on('close', (code) => (code === 0 ? resolve() : reject(new EngineError('DECODE_FAILED', `인물 마스크 기준 프레임을 읽지 못했습니다: ${err.slice(-200)}`, 5))));
+  });
+  return { step, list: anchors };
+}
+// 프레임 n의 앞뒤 기준과 가중치. 모델이 없는 기준은 건너뛴다
+function anchorAt(anchors, n) {
+  const L = anchors.list;
+  if (!L.length) return null;
+  const i = Math.min(L.length - 1, Math.max(0, Math.floor(n / anchors.step)));
+  const a = L[i], b = L[Math.min(L.length - 1, i + 1)];
+  const t = b.n > a.n ? Math.max(0, Math.min(1, (n - a.n) / (b.n - a.n))) : 0;
+  const parts = [[a, 1 - t], [b, t]].filter(([x, w]) => w > 0 && x.models).map(([x, w]) => ({ w, models: x.models }));
+  const br = [[a, 1 - t], [b, t]].filter(([x, w]) => w > 0 && x.bref != null);
+  const bw = br.reduce((s, [, w]) => s + w, 0);
+  const bref = bw > 0 ? Math.exp(br.reduce((s, [x, w]) => s + w * Math.log(x.bref), 0) / bw) : null; // 밝기 비율로(로그) 보간
+  return { parts, bref };
+}
 
 // 마스크 래스터 캐시: 키프레임 1개이거나 구간이 정지해 모양이 같으면 다시 계산하지 않는다(프레임당 수십 ms 절약)
 function cachedMask(chain, mask, n, feather, expand) {
@@ -223,8 +274,9 @@ export function processChainFrame(chain, frames, center, n, stats) {
   }
   if (steps.exposure) {
     const p = steps.exposure.params, mk = steps.exposure.mask;
-    const m = applyKey(cachedMask(chain, mk, n, p.feather || 0, p.expand || 0), buf, f, p.key);
-    buf = processFrame(buf, f, m, p, stats.exposure, { transfer: steps.exposure.transfer.transfer, colorSpace: steps.exposure.colorSpace });
+    const an = steps.exposure.anchors ? anchorAt(steps.exposure.anchors, n) : null;
+    const m = refineSkinMask(applyKey(cachedMask(chain, mk, n, p.feather || 0, p.expand || 0), buf, f, p.key), buf, f, p.skin_mask || 0, an?.parts?.length ? an.parts : null);
+    buf = processFrame(buf, f, m, p, stats.exposure, { transfer: steps.exposure.transfer.transfer, colorSpace: steps.exposure.colorSpace, bref: an?.bref ?? undefined });
   }
   if (steps.stabilize) buf = warpFrame(buf, f, steps.stabilize.plan, n, { interlaced: chain.il.interlaced, tff: chain.il.top_field_first });
   return buf;
@@ -247,24 +299,39 @@ export function chainPipeline(chain) {
   if (s.wb) for (const it of s.wb.items) out.push(`${s.wb.color.algorithm} ${it.kind === 'global' ? 'global' : `region=${it.mask_id}(${it.mask.type}, 키프레임 ${it.mask.keyframes.length}) feather=${it.feather}px expand=${it.expand}px mix=${it.mix}%`} temperature=${it.temperature} tint=${it.tint} matrix=${s.wb.color.matrix}${s.wb.color.assumed ? '(사용자 지정)' : ''}${s.wb.color.curve ? ` transfer=${s.wb.color.curve}` : ''}`);
   if (s.exposure) {
     const p = s.exposure.params, m = s.exposure.mask, t = s.exposure.transfer;
-    out.push(`${EXPOSURE_ALGORITHM} ev=${p.ev} shadows=${p.shadows} midtones=${p.midtones} contrast=${p.contrast} saturation=${p.saturation} feather=${p.feather}px expand=${p.expand || 0}px mix=${p.mix ?? 100}% mask=${m.id}(${m.type}, 키프레임 ${m.keyframes.length}) transfer=${t.transfer}${t.assumed ? '(사용자 지정)' : ''}`);
+    out.push(`${EXPOSURE_ALGORITHM} ev=${p.ev} shadows=${p.shadows} midtones=${p.midtones} contrast=${p.contrast} saturation=${p.saturation} feather=${p.feather}px expand=${p.expand || 0}px${p.relight ? ` relight=${p.relight}%` : ''}${p.skin_mask ? ` skin_mask=${p.skin_mask}%` : ''} mix=${p.mix ?? 100}% mask=${m.id}(${m.type}, 키프레임 ${m.keyframes.length}) transfer=${t.transfer}${t.assumed ? '(사용자 지정)' : ''}`);
   }
-  if (s.stabilize) out.push(`${STAB_ALGORITHM} mode=${s.stabilize.params.mode} smoothing=${s.stabilize.params.smoothing}s crop=${s.stabilize.plan.crop_pct}% units=${s.stabilize.plan.units}`);
+  if (s.stabilize) out.push(`${STAB_ALGORITHM} mode=${s.stabilize.params.mode} smoothing=${s.stabilize.params.smoothing}s${s.stabilize.params.vertical ? ` vertical=${s.stabilize.params.vertical}` : ''} crop=${s.stabilize.plan.crop_pct}% units=${s.stabilize.plan.units}`);
   return out;
 }
 
 // 미리보기: 프레임 1장의 원본/처리 PNG + 히스토그램 + 경고. 처리할 수 없는 단계는 건너뛰고 이유를 경고로 돌려준다.
 // matte: 'face1' | 'wb1' | 'wb2' — 그 마스크의 최종 선택 영역(기하 마스크 × 색상 키)을 흑백으로 보여 준다(원본 프레임 기준)
-export async function previewVideoFrame(project, n, { outDir, info, signal, matte = null }) {
+// 표시용 그림 크기: 폭이 maxWidth보다 크면 비율대로 줄인다(짝수, 원본보다 크게 하지 않음). maxWidth가 없으면 원본 크기
+export function displaySize(width, height, maxWidth) {
+  const mw = Math.floor(Number(maxWidth));
+  if (!Number.isFinite(mw) || mw <= 0 || mw >= width) return { width, height, scaled: false };
+  const w = Math.max(2, mw - (mw % 2));
+  const h = Math.max(2, Math.round((height * w) / width / 2) * 2);
+  return { width: w, height: h, scaled: true };
+}
+
+// maxWidth(D-056): 원본·처리 그림 PNG를 이 폭으로 줄여 만든다(화면 크기). 처리·스코프·히스토그램·통계는 원본 해상도 그대로
+export async function previewVideoFrame(project, n, { outDir, info, signal, matte = null, maxWidth = null }) {
   const clip = project.clips[0];
   const src = project.sources.find((s) => s.id === clip.source_id);
   const total = clip.out_frame_exclusive ?? 0;
   if (!Number.isInteger(n) || n < 0 || (total && n >= total)) throw new EngineError('BAD_PARAM', `프레임 번호는 0~${total - 1} 사이여야 합니다.`, 2);
+  const timings = {};
+  let lap = performance.now();
+  const mark = (name) => { const now = performance.now(); timings[name] = Math.round(now - lap); lap = now; };
   const chain = await videoChainSetup(project, clip, info, { strict: false });
+  mark('setup');
   const { f, v } = chain;
   const r = chain.radius;
   const start = Math.max(0, n - r);
   const { frames } = await decodeFrames(src.path, v, start, n - start + r + 1, { signal });
+  mark('decode');
   const center = n - start;
   if (!frames[center]) throw new EngineError('DECODE_FAILED', `프레임 ${n}을 읽지 못했습니다.`, 5);
   const stats = newChainStats(chain);
@@ -272,10 +339,13 @@ export async function previewVideoFrame(project, n, { outDir, info, signal, matt
   const orig = frames[center];
   const out = active ? processChainFrame(chain, frames, center, n, stats) : orig;
   const warnings = [...chain.warnings, ...(active ? chainWarnings(chain, stats) : [])];
+  mark('process');
   fs.mkdirSync(outDir, { recursive: true });
   const files = { orig: path.join(outDir, 'orig.png'), processed: path.join(outDir, 'processed.png') };
-  await Promise.all([rawToPng(orig, f, v, files.orig), active && rawToPng(out, f, v, files.processed)]);
-  if (!active) fs.copyFileSync(files.orig, files.processed);
+  const disp = displaySize(f.width, f.height, maxWidth);
+  // 그림 만들기(ffmpeg, 다른 프로세스)는 기다리지 않고 시작해 두고 그동안 스코프·히스토그램을 계산한다
+  const pngs = Promise.all([rawToPng(orig, f, v, files.orig, disp), active && rawToPng(out, f, v, files.processed, disp)]);
+  pngs.catch(() => {});
   // Lumetri 스코프(원본·처리, 원본 Y'CbCr에서 직접)
   const scopes = {};
   let origScopes = null;
@@ -289,6 +359,10 @@ export async function previewVideoFrame(project, n, { outDir, info, signal, matt
       fs.writeFileSync(files[`${k}_${kind}`], sc[kind]);
     }
   }
+  mark('scopes');
+  await pngs;
+  if (!active) fs.copyFileSync(files.orig, files.processed);
+  mark('png_wait');
   if (matte) {
     files.matte = path.join(outDir, 'matte.png');
     fs.writeFileSync(files.matte, matteImage(project, clip, n, f, orig, matte));
@@ -297,17 +371,20 @@ export async function previewVideoFrame(project, n, { outDir, info, signal, matt
   const ex = clip.filters.find((x) => x.id === 'masked_exposure');
   const em = project.masks.find((x) => x.id === ex.mask_id);
   const hm = em ? rasterizeMask(em.type, maskShapeAt(em, n), f.width, f.height, { feather: ex.params.feather || 0, expand: ex.params.expand || 0 }) : null;
+  const histogram = { orig: lumaHistogram(orig, f, hm), processed: lumaHistogram(out, f, hm), scope: hm ? 'mask' : 'frame' };
+  mark('histogram');
   return {
     frame: n,
     total_frames: total,
     width: f.width,
     height: f.height,
+    display: { width: disp.width, height: disp.height, scaled: disp.scaled },
     sample_aspect_ratio: v.sample_aspect_ratio,
     interlaced: chain.il.interlaced,
     applied: active,
     steps: chainPipeline(chain),
     mask_bbox: hm && { x: hm.x0, y: hm.y0, w: hm.w, h: hm.h },
-    histogram: { orig: lumaHistogram(orig, f, hm), processed: lumaHistogram(out, f, hm), scope: hm ? 'mask' : 'frame' },
+    histogram,
     stats: active ? stats : null,
     // 이전 화면 호환: 인물 노출 통계
     exposure_stats: stats.exposure,
@@ -315,6 +392,7 @@ export async function previewVideoFrame(project, n, { outDir, info, signal, matt
     matte,
     warnings,
     files,
+    timings_ms: timings,
   };
 }
 
@@ -322,17 +400,18 @@ export async function previewVideoFrame(project, n, { outDir, info, signal, matt
 function matteImage(project, clip, n, f, buf, id) {
   const mask = project.masks.find((m) => m.id === id);
   if (!mask) throw new EngineError('BAD_MASK', `마스크 ${id}가 없습니다.`, 2);
-  let opt, key;
+  let opt, key, skin = 0;
   if (id === 'face1') {
     const p = clip.filters.find((x) => x.id === 'masked_exposure').params;
     opt = { feather: p.feather || 0, expand: p.expand || 0 };
     key = p.key;
+    skin = p.skin_mask || 0; // 인물 모양 마스크(D-063)도 그대로 보인다
   } else {
     const r = (clip.filters.find((x) => x.id === 'white_balance').params.regions || []).find((x) => x.mask_id === id) || {};
     opt = { feather: r.feather || 0, expand: r.expand || 0 };
     key = r.key;
   }
-  const m = applyKey(rasterizeMask(mask.type, maskShapeAt(mask, n), f.width, f.height, opt), buf, f, key);
+  const m = refineSkinMask(applyKey(rasterizeMask(mask.type, maskShapeAt(mask, n), f.width, f.height, opt), buf, f, key), buf, f, skin);
   const s = Math.max(1, Math.ceil(f.width / 960));
   const w = Math.ceil(f.width / s), h = Math.ceil(f.height / s);
   const img = new Uint8Array(w * h * 4);

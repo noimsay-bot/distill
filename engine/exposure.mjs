@@ -10,6 +10,10 @@
 //  - 그림자/중간톤/대비는 Y'에 대한 곡선이고, 크로마는 같은 비율(Y'출력/Y'원본)로 바꿔 채도 비율을 유지한다.
 //  - 모든 곡선은 f(0)=0, 단조 증가 → 완전히 검게 기록된 픽셀은 검은 그대로다. 없는 디테일을 만들 수 없다(T-06).
 //  - 결과 = 원본 + w·(처리 − 원본), w = 마스크 alpha × 혼합(mix)%.
+//  - (D-063) 인물 모양 마스크 skin_mask: 그린/추적한 영역 안에서 얼굴 가운데의 실제 피부색(Cb·Cr)과 닮은 픽셀만 남기고,
+//    원본 밝기를 길잡이로 한 가이드 필터로 경계를 다듬는다 — 동그란 타원이 아니라 얼굴·목·귀 윤곽을 따른다. 영역 밖은 그대로 0.
+//  - (D-063) 채움광 relight: 노출을 화면 전체에 똑같이 곱하지 않고, 부드럽게 만든 밑밝기(가이드 필터)가 어두운 곳은 더,
+//    밝은 곳은 덜 올린다(반사판처럼). 이득 지도가 부드러워 피부 결·국소 대비는 그대로. 픽셀마다 단조·f(0)=0 그대로 — 검정은 검정.
 import { validateKey } from './colorkey.mjs';
 import { EngineError } from './tools.mjs';
 
@@ -29,6 +33,8 @@ export const EXPOSURE_LIMITS = {
   feather: [0, 500], // 픽셀
   expand: [-200, 200], // 픽셀 (+ 확대, − 축소)
   mix: [0, 100],
+  relight: [0, 100], // 채움광(%) — 0 = 예전처럼 마스크 안 같은 노출
+  skin_mask: [0, 100], // 인물 모양 마스크(%) — 0 = 그린 모양 그대로
 };
 
 export function validateExposureParams(p) {
@@ -41,7 +47,7 @@ export function validateExposureParams(p) {
   if (p.assume_transfer != null && p.assume_transfer !== 'bt709') throw new EngineError('BAD_PARAM', 'assume_transfer는 null 또는 "bt709"만 쓸 수 있습니다.', 2);
 }
 
-const full = (p) => ({ ev: 0, shadows: 0, midtones: 0, contrast: 0, saturation: 0, feather: 0, expand: 0, mix: 100, assume_transfer: null, ...p });
+const full = (p) => ({ ev: 0, shadows: 0, midtones: 0, contrast: 0, saturation: 0, feather: 0, expand: 0, mix: 100, relight: 0, skin_mask: 0, assume_transfer: null, ...p });
 // 값이 모두 중립이거나 혼합 0이면 처리하지 않는다(결과 = 원본)
 export function isExposureActive(filter) {
   if (!filter?.enabled) return false;
@@ -105,6 +111,34 @@ export function makeTone(params, transfer = 'bt709') {
     }
     return v;
   };
+}
+
+// 채움광 밑밝기: 선형광을 가이드 필터로 부드럽게 한 B와 기준 Bref(마스크 안 중앙값, 목표보다 밝으면 목표보다 어두운 곳들의 중앙값)
+export function relightBase(buf, f, mask, transfer) {
+  const curve = TRANSFER_CURVES[transfer] || REC, src = planesOf(buf, f), W = f.width, { x0, y0, w, h, a } = mask;
+  const Lin = new Float64Array(w * h);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) Lin[j * w + i] = curve.inv(Math.max(0, Math.min(1, (src.y[(y0 + j) * W + x0 + i] - f.yBlack) / f.yScale)));
+  const B = guidedFilter(Lin, Lin, w, h, Math.max(4, Math.round(Math.min(w, h) / 16)), 1e-3);
+  const inside = [];
+  for (let k = 0; k < w * h; k += 3) if (a[k] >= 0.5) inside.push(B[k]);
+  if (!inside.length) return { B, bref: null };
+  inside.sort((x, y) => x - y);
+  const T = curve.inv(0.42), dark = inside.filter((v) => v < T);
+  return { B, bref: Math.max(1e-4, inside[inside.length >> 1] < T || !dark.length ? inside[inside.length >> 1] : dark[dark.length >> 1]) };
+}
+
+// makeTone과 같은 곡선, 노출만 픽셀마다(채움광). 같은 ev면 makeTone(params)(y)와 같은 값
+export function makeToneFast(params, transfer, ev, y) {
+  const curve = TRANSFER_CURVES[transfer] || REC;
+  if (y <= 0) return y * Math.pow(2, ev * OETF_EXP);
+  let v = ev ? curve.oetf(Math.pow(2, ev) * curve.inv(y)) : y;
+  if (v < 1) {
+    const a = params.shadows / 100, g = Math.pow(2, -params.midtones / 100), k = 1 + params.contrast / 100;
+    if (a) v = v + a * v * (1 - v) ** 3;
+    if (g !== 1) v = Math.pow(v, g);
+    if (k !== 1) v = v < 0.5 ? 0.5 * Math.pow(2 * v, k) : 1 - 0.5 * Math.pow(2 * (1 - v), k);
+  }
+  return v;
 }
 
 // ---------------------------------------------------------------- 픽셀 형식
@@ -236,6 +270,132 @@ export function rasterizeMask(type, shape, W, H, { feather = 0, expand = 0 } = {
   return { x0, y0, w, h, a };
 }
 
+// ---------------------------------------------------------------- 가이드 필터 (He·Sun·Tang 2010) — 가장자리를 지키는 평활
+// 상자 평균(적분 영상), 경계에서는 안에 있는 픽셀만으로 평균
+function boxMean(src, w, h, r) {
+  const S = new Float64Array((w + 1) * (h + 1));
+  for (let j = 0; j < h; j++) {
+    let row = 0;
+    for (let i = 0; i < w; i++) { row += src[j * w + i]; S[(j + 1) * (w + 1) + i + 1] = S[j * (w + 1) + i + 1] + row; }
+  }
+  const out = new Float64Array(w * h);
+  for (let j = 0; j < h; j++) {
+    const a = Math.max(0, j - r), b = Math.min(h, j + r + 1);
+    for (let i = 0; i < w; i++) {
+      const c = Math.max(0, i - r), d = Math.min(w, i + r + 1);
+      out[j * w + i] = (S[b * (w + 1) + d] - S[a * (w + 1) + d] - S[b * (w + 1) + c] + S[a * (w + 1) + c]) / ((b - a) * (d - c));
+    }
+  }
+  return out;
+}
+// q = a·I + b, (a, b)는 반경 r 창마다 p를 I의 1차식으로 맞춘 값의 평균. eps가 클수록 더 매끈
+export function guidedFilter(I, P, w, h, r, eps) {
+  const n = w * h, II = new Float64Array(n), IP = new Float64Array(n);
+  for (let k = 0; k < n; k++) { II[k] = I[k] * I[k]; IP[k] = I[k] * P[k]; }
+  const mI = boxMean(I, w, h, r), mP = boxMean(P, w, h, r), mII = boxMean(II, w, h, r), mIP = boxMean(IP, w, h, r);
+  const A = new Float64Array(n), B = new Float64Array(n);
+  for (let k = 0; k < n; k++) { const v = mII[k] - mI[k] * mI[k], c = mIP[k] - mI[k] * mP[k]; A[k] = c / (v + eps); B[k] = mP[k] - A[k] * mI[k]; }
+  const mA = boxMean(A, w, h, r), mB = boxMean(B, w, h, r);
+  const q = new Float64Array(n);
+  for (let k = 0; k < n; k++) q[k] = mA[k] * I[k] + mB[k];
+  return q;
+}
+
+// 인물 모양 마스크(D-063): m = 그린/추적한 영역(타원 등, feather·expand 적용된 것)을 사람 쪽(얼굴·목)과 배경으로 나눈다.
+// GrabCut처럼 두 색 모델을 배운다: 사람 = 영역 가운데(alpha ≥ 0.99, 영역의 가운데 40%), 배경 = 영역 바깥 고리(영역을 25% 넓힌 창에서 alpha = 0인 곳).
+// 각각 Y·Cb·Cr 가우스 혼합(3개, 대각 공분산, k-평균으로 시작해 EM 4번)을 맞추고, 영역 안 픽셀마다 사람일 확률 = p사람/(p사람 + p배경).
+// 피부색만 보는 방식은 같은 색 계열 배경(따뜻한 조명의 벽·사물함)을 못 뺐다(실제 P2 0153K1). 작은 구멍(눈·콧구멍)은 넓게 평균해 메우고,
+// 원본 밝기를 길잡이로 한 가이드 필터로 윤곽에 맞춘다. 결과 alpha ≤ 원래 alpha(영역 밖으로 넓어지지 않음 → 영역 밖은 원본과 비트 동일).
+// 사람·배경 표본이 모자라면(영역이 화면을 거의 채움 등) 원래 마스크 그대로. 픽셀 값은 바꾸지 않는다(선택만).
+function fitGmm(samples, K = 3, iters = 4) {
+  const n = samples.length / 3;
+  // k-평균 시작: 밝기 순 등분 지점
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => samples[a * 3] - samples[b * 3]);
+  const mu = Array.from({ length: K }, (_, k) => { const i = order[Math.floor(((k + 0.5) / K) * n)]; return [samples[i * 3], samples[i * 3 + 1], samples[i * 3 + 2]]; });
+  const vr = Array.from({ length: K }, () => [0.01, 0.002, 0.002]), wt = new Array(K).fill(1 / K);
+  const resp = new Float64Array(n * K);
+  for (let it = 0; it < iters; it++) {
+    for (let i = 0; i < n; i++) {
+      let tot = 0;
+      for (let k = 0; k < K; k++) {
+        let q = Math.log(wt[k] + 1e-12);
+        for (let c = 0; c < 3; c++) q += -0.5 * Math.log(vr[k][c]) - (samples[i * 3 + c] - mu[k][c]) ** 2 / (2 * vr[k][c]);
+        resp[i * K + k] = q;
+      }
+      const mx = Math.max(...resp.subarray(i * K, i * K + K));
+      for (let k = 0; k < K; k++) { resp[i * K + k] = Math.exp(resp[i * K + k] - mx); tot += resp[i * K + k]; }
+      for (let k = 0; k < K; k++) resp[i * K + k] /= tot;
+    }
+    for (let k = 0; k < K; k++) {
+      let nk = 0; const m = [0, 0, 0], v = [0, 0, 0];
+      for (let i = 0; i < n; i++) { const r = resp[i * K + k]; nk += r; for (let c = 0; c < 3; c++) m[c] += r * samples[i * 3 + c]; }
+      if (nk < 1e-6) continue;
+      for (let c = 0; c < 3; c++) m[c] /= nk;
+      for (let i = 0; i < n; i++) { const r = resp[i * K + k]; for (let c = 0; c < 3; c++) v[c] += r * (samples[i * 3 + c] - m[c]) ** 2; }
+      mu[k] = m; vr[k] = v.map((x, c) => Math.max(c ? 4e-5 : 4e-4, x / nk)); wt[k] = nk / n;
+    }
+  }
+  return { K, mu, vr, wt };
+}
+const gmmEval = ({ K, mu, vr, wt }) => (y, cb, cr) => {
+  let t = 0;
+  for (let k = 0; k < K; k++) t += wt[k] * Math.exp(-((y - mu[k][0]) ** 2) / (2 * vr[k][0]) - ((cb - mu[k][1]) ** 2) / (2 * vr[k][1]) - ((cr - mu[k][2]) ** 2) / (2 * vr[k][2])) / Math.sqrt(vr[k][0] * vr[k][1] * vr[k][2]);
+  return t;
+};
+// 사람·배경 색 모델만 배운다(D-069 — 렌더 전에 몇 프레임에서 미리 배워 두고 모든 프레임이 같은 값을 쓰게). 표본이 모자라면 null
+export function fitPersonModels(m, buf, f) {
+  if (!m.w || !m.h) return null;
+  const p = planesOf(buf, f), W = f.width, H = f.height, { x0, y0, w, h, a } = m;
+  const px = (X, Y) => { const ci = Math.floor(Y / f.sy) * f.cw + Math.floor(X / f.sx); return [(p.y[Y * W + X] - f.yBlack) / f.yScale, (p.u[ci] - f.cZero) / f.cScale, (p.v[ci] - f.cZero) / f.cScale]; };
+  const alphaAt = (X, Y) => { const i = X - x0, j = Y - y0; return i >= 0 && j >= 0 && i < w && j < h ? a[j * w + i] : 0; };
+  const fg = [], bg = [];
+  const stepF = Math.max(1, Math.round(Math.sqrt((w * h * 0.16) / 4000)));
+  for (let j = Math.floor(h * 0.3); j < Math.ceil(h * 0.7); j += stepF) for (let i = Math.floor(w * 0.3); i < Math.ceil(w * 0.7); i += stepF) if (a[j * w + i] >= 0.99) fg.push(...px(x0 + i, y0 + j));
+  const ex = Math.round(Math.max(w, h) * 0.25), bx0 = Math.max(0, x0 - ex), by0 = Math.max(0, y0 - ex), bx1 = Math.min(W, x0 + w + ex), by1 = Math.min(H, y0 + h + ex);
+  const stepB = Math.max(1, Math.round(Math.sqrt(((bx1 - bx0) * (by1 - by0)) / 6000)));
+  for (let Y = by0; Y < by1; Y += stepB) for (let X = bx0; X < bx1; X += stepB) if (alphaAt(X, Y) <= 0) bg.push(...px(X, Y));
+  if (fg.length / 3 < 50 || bg.length / 3 < 50) return null;
+  return { fg: fitGmm(fg), bg: fitGmm(bg), fg_samples: fg.length / 3, bg_samples: bg.length / 3 };
+}
+// anchors(선택, D-069): [{ w, models }] — 렌더 전에 0.5초마다 배운 모델 중 이 프레임 앞뒤 두 개와 시간 가중치.
+// 사람일 확률을 둘의 가중 평균으로 → 프레임마다·작업자마다 같은 값이 서서히 바뀐다(깜빡임 없음). 없으면 이 프레임에서 배운다(미리보기)
+export function refineSkinMask(m, buf, f, amount, anchors = null) {
+  const s = Math.max(0, Math.min(1, amount / 100));
+  if (s <= 0 || !m.w || !m.h) return m;
+  const p = planesOf(buf, f), W = f.width, { x0, y0, w, h, a } = m;
+  const px = (X, Y) => { const ci = Math.floor(Y / f.sy) * f.cw + Math.floor(X / f.sx); return [(p.y[Y * W + X] - f.yBlack) / f.yScale, (p.u[ci] - f.cZero) / f.cScale, (p.v[ci] - f.cZero) / f.cScale]; };
+  let parts = (anchors || []).filter((x) => x.models && x.w > 0);
+  if (!parts.length) {
+    const own = fitPersonModels(m, buf, f);
+    if (!own) return m;
+    parts = [{ w: 1, models: own }];
+  }
+  const evals = parts.map((x) => ({ w: x.w, F: gmmEval(x.models.fg), B: gmmEval(x.models.bg) }));
+  const wsum = evals.reduce((t, x) => t + x.w, 0);
+  const I = new Float64Array(w * h), L = new Float64Array(w * h);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const k = j * w + i, [yy, cb, cr] = px(x0 + i, y0 + j);
+    I[k] = Math.max(0, Math.min(1, yy));
+    if (a[k] <= 0) continue;
+    let v = 0;
+    for (const e of evals) { const f1 = e.F(yy, cb, cr), b1 = e.B(yy, cb, cr); v += e.w * (f1 + b1 > 0 ? f1 / (f1 + b1) : 0.5); }
+    L[k] = v / wsum;
+  }
+  // 작은 구멍 메우기(얼굴 폭의 약 1/24 반경 평균) → 사람일 확률이 절반 넘는 곳을 더 또렷하게(0.35~0.65 → 0~1)
+  const Ls = boxMean(L, w, h, Math.max(2, Math.round(Math.min(w, h) / 24)));
+  const P = new Float64Array(w * h);
+  for (let k = 0; k < w * h; k++) {
+    if (a[k] <= 0) continue;
+    const t = Math.max(0, Math.min(1, (Ls[k] - 0.35) / 0.3)), sm = t * t * (3 - 2 * t);
+    P[k] = a[k] * (1 - s + s * sm);
+  }
+  const r = Math.max(3, Math.round(Math.min(w, h) / 40));
+  const q = guidedFilter(I, P, w, h, r, 1e-3);
+  const out = new Float32Array(w * h);
+  for (let k = 0; k < w * h; k++) out[k] = a[k] > 0 ? Math.max(0, Math.min(a[k], q[k])) : 0;
+  return { ...m, a: out, skin: { anchors: parts.length } };
+}
+
 // ---------------------------------------------------------------- 프레임 처리
 // buf: 원본 프레임(그대로 둔다), 반환: 새 Buffer + 통계. alpha=0 픽셀은 원본 값 그대로 복사된다.
 // color: { transfer, colorSpace } — 원본의 전송 특성(resolveTransfer 결과)과 색 행렬(ffprobe color_space)
@@ -251,6 +411,26 @@ export function processFrame(buf, f, mask, params, stats, color = {}) {
   const yQ = (n) => Math.min(f.max, Math.max(0, Math.round(n * f.yScale + f.yBlack)));
   const cQ = (n) => Math.min(f.max, Math.max(0, Math.round(n * f.cScale + f.cZero)));
   const W = f.width;
+  // 채움광(D-063): 픽셀마다 노출 배수. 밑밝기 B(선형광, 가이드 필터로 부드럽게)가 마스크 안 중앙값 Bref보다 어두우면 더, 밝으면 덜.
+  // 가중 w = log2(T/B)/log2(T/Bref)를 0~1.5로 자르고 relight%만큼 1에서 옮긴다(T = 목표 42% 밝기). ev ≤ 0이면 쓰지 않는다
+  const rl = p.relight / 100;
+  let evAt = null;
+  if (rl > 0 && p.ev > 0 && w && h) {
+    const curve = TRANSFER_CURVES[color.transfer] || REC;
+    const { B, bref } = relightBase(buf, f, mask, color.transfer);
+    if (bref != null) {
+      const T = curve.inv(0.42);
+      // 렌더는 미리 정한 기준(앞뒤 기준 프레임에서 시간 보간, D-069)을 쓴다 — 프레임마다 중앙값이 흔들려 밝기가 깜빡이지 않게
+      const Bref = color.bref ?? bref;
+      const span = Math.log2(T / Bref);
+      evAt = new Float32Array(w * h);
+      for (let k = 0; k < w * h; k++) {
+        const wt = span > 0.05 ? Math.max(0, Math.min(1.5, Math.log2(T / Math.max(1e-4, B[k])) / span)) : 1;
+        evAt[k] = p.ev * (1 + (wt - 1) * rl);
+      }
+    }
+  }
+  const toneAt = evAt ? (k, y) => makeToneFast(p, color.transfer, evAt[k], y) : (k, y) => tone(y);
   // 루마
   for (let j = 0; j < h; j++) {
     const row = (y0 + j) * W;
@@ -259,7 +439,7 @@ export function processFrame(buf, f, mask, params, stats, color = {}) {
       if (al <= 0) continue;
       const idx = row + x0 + i;
       const y = yN(src.y[idx]);
-      let o = tone(y);
+      let o = toneAt(j * w + i, y);
       // 원본이 이미 범위 밖(초백색 등)이면 그 값까지만 허용 — 중립 설정은 항등
       o = Math.min(Math.max(o, Math.min(0, y)), Math.max(1, y));
       if (a[j * w + i] >= 0.5) {
@@ -276,7 +456,7 @@ export function processFrame(buf, f, mask, params, stats, color = {}) {
   const cx1 = Math.ceil((x0 + w) / f.sx), cy1 = Math.ceil((y0 + h) / f.sy);
   for (let cj = cy0; cj < Math.min(f.ch, cy1); cj++) {
     for (let ci = cx0; ci < Math.min(f.cw, cx1); ci++) {
-      let as = 0, ys = 0, n = 0;
+      let as = 0, ys = 0, n = 0, es = 0, en = 0;
       for (let dy = 0; dy < f.sy; dy++) {
         for (let dx = 0; dx < f.sx; dx++) {
           const X = ci * f.sx + dx, Y = cj * f.sy + dy;
@@ -284,13 +464,14 @@ export function processFrame(buf, f, mask, params, stats, color = {}) {
           n++;
           ys += yN(src.y[Y * W + X]);
           const li = X - x0, lj = Y - y0;
-          if (li >= 0 && lj >= 0 && li < w && lj < h) as += a[lj * w + li];
+          if (li >= 0 && lj >= 0 && li < w && lj < h) { as += a[lj * w + li]; if (evAt) { es += evAt[lj * w + li]; en++; } }
         }
       }
       const al = (as / n) * mix;
       if (al <= 0) continue;
       const ym = ys / n;
-      const yo = Math.min(Math.max(tone(ym), Math.min(0, ym)), Math.max(1, ym));
+      const yt = evAt && en ? makeToneFast(p, color.transfer, es / en, ym) : tone(ym);
+      const yo = Math.min(Math.max(yt, Math.min(0, ym)), Math.max(1, ym));
       const ratio = ym > 1e-3 ? Math.min(16, Math.max(0, yo / ym)) : Math.pow(2, p.ev * OETF_EXP);
       let k = ratio * sat;
       const idx = cj * f.cw + ci;

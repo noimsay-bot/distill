@@ -14,3 +14,6 @@ research/resolve_manual.txt
 
 # 외부 실행 파일 (tools/get-deep-filter.ps1로 공식 배포본을 받아 해시 검증)
 app/bin/*.exe
+
+# 배포본(tools/package.mjs — runtime/에 node.exe·Shotcut 폴더가 들어 있어 수백 MB)
+dist/

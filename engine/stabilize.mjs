@@ -22,6 +22,7 @@ export function validateStabParams(p) {
   };
   num(p.smoothing, 0.1, 10, 'smoothing');
   num(p.max_crop, 0, 25, 'max_crop');
+  num(p.vertical, 0, 100, 'vertical');
   if (p.mode != null && !['smooth', 'tripod'].includes(p.mode)) throw new EngineError('BAD_PARAM', 'mode는 smooth 또는 tripod여야 합니다.', 2);
   if (p.analysis != null && (typeof p.analysis !== 'object' || !Array.isArray(p.analysis.motion))) throw new EngineError('BAD_PARAM', 'analysis 형식이 올바르지 않습니다.', 2);
 }
@@ -294,14 +295,19 @@ export function smoothPath(c, { w = [1, 1, 1], lam = 1, bound = Infinity, iters 
 
 // 분석 + 설정 → 단위(프레임/필드)별 보정 [dx, dy, drot, dls] 와 확대 z
 // 보정 = 원래 누적 경로 − 평활 경로 (출력 q는 원본의 q + 보정 위치를 보여 준다)
+// 세로 보정 강화 vertical(0~100, D-062 — 어깨에 메고 걸을 때 걸음마다 위아래로 흔들린다):
+//   세로 평활 시간 = smoothing × (1 + v), 세로 이동 한도 = 여백 × (0.75 + 0.2v), 여백이 모자라면 가로·회전·크기 보정을 먼저 줄이고 세로는 끝까지 남긴다.
+//   v = vertical/100. 없거나 0이면 예전과 같은 계산(같은 결과).
+export const verticalShare = (v) => 0.75 + 0.2 * v;
 export function planStabilization(analysis, params) {
-  const p = { mode: 'smooth', smoothing: 1.5, max_crop: 8, ...params };
+  const p = { mode: 'smooth', smoothing: 1.5, max_crop: 8, vertical: 0, ...params };
+  const vb = (p.vertical || 0) / 100;
   const { motion, width: W, height: H } = analysis;
   const rate = (analysis.fps_num && analysis.fps_den ? analysis.fps_num / analysis.fps_den : 29.97) * (analysis.units === 'field' ? 2 : 1);
   const crop = p.max_crop / 100;
   const marginX = (W * crop) / 2, marginY = (H * crop) / 2;
   const radius = Math.hypot(W, H) / 2;
-  const bounds = [marginX * 0.75, marginY * 0.75, (0.25 * Math.min(marginX, marginY)) / radius, crop / 4];
+  const bounds = [marginX * 0.75, marginY * verticalShare(vb), (0.25 * Math.min(marginX, marginY)) / radius, crop / 4];
   // 강도: 평활 시간(초) → 원래 경로에 붙잡는 힘 λ (작을수록 매끈)
   const lam = 1 / (p.smoothing * rate) ** 2 * 40;
   const w = p.mode === 'tripod' ? [10, 1, 1] : [1, 10, 100];
@@ -315,7 +321,7 @@ export function planStabilization(analysis, params) {
       const c = new Float64Array(b - a);
       let acc = 0;
       for (let i = a; i < b; i++) { if (i > a) acc += motion[i][d]; c[i - a] = acc; }
-      const sm = smoothPath(c, { w, lam, bound: bounds[d] });
+      const sm = smoothPath(c, { w, lam: d === 1 ? lam / (1 + vb) ** 2 : lam, bound: bounds[d] });
       for (let i = a; i < b; i++) corr[i][d] = c[i - a] - sm[i - a];
     }
   }
@@ -329,12 +335,16 @@ export function planStabilization(analysis, params) {
     return Math.abs(X) <= W / 2 - 0.5 + 1e-6 && Math.abs(Y) <= H / 2 - 0.5 + 1e-6;
   });
   for (const c of corr) if (!fits(c, zmax)) {
+    // 세로 강화: 세로(dy)는 두고 가로·회전·크기부터 줄여 본다. 그래도 안 되면 예전처럼 넷 다 같이 줄인다
+    const keepY = vb > 0 && fits([0, c[1], 0, 0], zmax);
+    const scaled = (m) => (keepY ? [c[0] * m, c[1], c[2] * m, c[3] * m] : c.map((v) => v * m));
     let lo = 0, hi = 1;
     for (let it = 0; it < 24; it++) {
       const mid = (lo + hi) / 2;
-      if (fits(c.map((v) => v * mid), zmax)) lo = mid; else hi = mid;
+      if (fits(scaled(mid), zmax)) lo = mid; else hi = mid;
     }
-    for (let d = 0; d < 4; d++) c[d] *= lo;
+    const s = scaled(lo);
+    for (let d = 0; d < 4; d++) c[d] = s[d];
   }
   let z = 1;
   for (const c of corr) if (!fits(c, z)) {
@@ -440,9 +450,40 @@ export function suggestStab(analysis) {
   const mag = m.map((x) => Math.hypot(x[0], x[1]));
   const sorted = [...mag].sort((a, b) => a - b);
   const p90 = sorted[Math.floor(0.9 * (sorted.length - 1))] || 0;
-  // 프레임당 이동 90% 분위수(원본 px) → 화면 폭 대비
-  const rel = p90 / analysis.width;
-  const max_crop = Math.round(Math.max(3, Math.min(15, rel * 100 * 6)) * 10) / 10;
+  // 프레임당 이동 90% 분위수(원본 px) → 화면 폭 대비. 필드 단위 분석은 한 단계가 반 프레임이라 프레임당으로 맞춘다(D-059)
+  const rel = (p90 * (analysis.units === 'field' ? 2 : 1)) / analysis.width;
   const smoothing = rel > 0.01 ? 2 : rel > 0.004 ? 1.5 : 1;
-  return { params: { mode: 'smooth', smoothing, max_crop }, measured: { p90_shift_px: Math.round(p90 * 10) / 10, units: analysis.units, count: m.length, cuts: m.filter((x) => x[4]).length - 1 } };
+  // 세로 강화(D-062): 먼저 같은 평활로 가로·세로 떨림 폭을 재서 세로가 더 크면(어깨에 메고 걷기) 80, 아니면 40
+  // 크롭 한도(D-059): 그 평활 시간으로 매끈하게 했을 때 원래 경로가 평활 경로에서 벗어나는 크기(95% 분위수)를 담을 만큼.
+  // planStabilization의 이동 한도(여백 × 0.75)와 같은 식으로 거꾸로 구한다. 예전에는 한 단계 이동량으로만 정해
+  // 실제 P2 1080i(떨림 ±13px)에서 3%로 제한되어 떨림이 10~18%만 줄었다
+  const W = analysis.width, H = analysis.height;
+  const rate = (analysis.fps_num && analysis.fps_den ? analysis.fps_num / analysis.fps_den : 29.97) * (analysis.units === 'field' ? 2 : 1);
+  const lam = 1 / (smoothing * rate) ** 2 * 40;
+  const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(0.95 * (s.length - 1))] || 0; };
+  const deviation = (vb) => {
+    const devs = [[], []];
+    let s0 = 0;
+    for (let i = 1; i <= m.length; i++) {
+      if (i < m.length && !m[i][4]) continue;
+      for (let d = 0; d < 2; d++) {
+        const c = new Float64Array(i - s0);
+        let acc = 0;
+        for (let k = s0; k < i; k++) { if (k > s0) acc += m[k][d]; c[k - s0] = acc; }
+        const sm = smoothPath(c, { w: [1, 10, 100], lam: d === 1 ? lam / (1 + vb) ** 2 : lam });
+        for (let k = 0; k < c.length; k++) devs[d].push(Math.abs(c[k] - sm[k]));
+      }
+      s0 = i;
+    }
+    return [p95(devs[0]), p95(devs[1])];
+  };
+  const d0 = deviation(0);
+  const vertical = d0[1] / H > d0[0] / W ? 80 : 40;
+  const vb = vertical / 100;
+  const dev = deviation(vb);
+  const need = Math.max((2 * dev[0]) / 0.75 / W, (2 * dev[1]) / verticalShare(vb) / H) * 100 * 1.1;
+  // 자동 크롭은 10%까지(D-062): 그보다 많이 필요하면 대개 흔들림이 아니라 의도한 큰 움직임(빠른 틸트·패닝)을 따라가지 못하는 것 —
+  // 실제 P2 0157WR(책상 → 천장 틸트)은 12.9%로 키워도 떨림이 11.5 → 10.3px만 줄었다. 더 필요하면 사용자가 올린다
+  const max_crop = Math.round(Math.max(3, Math.min(10, need)) * 10) / 10;
+  return { params: { mode: 'smooth', smoothing, max_crop, vertical }, measured: { p90_shift_px: Math.round(p90 * 10) / 10, deviation_p95_px: dev.map((x) => Math.round(x * 10) / 10), vertical_dominant: vertical === 80, needed_crop_pct: Math.round(need * 10) / 10, crop_capped: need > 10, units: analysis.units, count: m.length, cuts: m.filter((x) => x[4]).length - 1 } };
 }

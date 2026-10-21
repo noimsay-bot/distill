@@ -36,6 +36,15 @@ async function start() {
   return { call, exits, close: () => server.close() };
 }
 const names = (v) => v.workspace.items.map((x) => path.basename(x.path));
+// 원본 SHA-256 확인은 열기 뒤에 돈다(D-054) — 끝날 때까지 상태를 다시 읽는다
+async function settled(call) {
+  for (let i = 0; i < 200; i++) {
+    const s = (await call('/api/restore/state')).body;
+    if (!s.hashing) return s;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error('원본 확인이 끝나지 않음');
+}
 
 test('WS 여러 파일 누적 → 전환해도 파일마다 설정 유지 → 저장하면 다음 실행에 이어서', async () => {
   const { video, stereo, noisy } = ctx.files;
@@ -75,7 +84,10 @@ test('WS 여러 파일 누적 → 전환해도 파일마다 설정 유지 → �
 
   // 다음 실행: 목록·열린 파일·설정이 이어지고, 원본은 다시 확인(SHA-256)한다
   const b = await start();
-  const st = (await b.call('/api/restore/state')).body;
+  const st0 = (await b.call('/api/restore/state')).body;
+  // 크기·시각은 바로 확인하고 SHA-256 비교는 뒤에서 — 그동안은 '확인됨'이 아니다
+  assert.ok(st0.validation.pending || st0.validation.ok, JSON.stringify(st0.validation));
+  const st = await settled(b.call);
   assert.deepEqual(names(st), [stereo, noisy, video].map((x) => path.basename(x)));
   assert.equal(st.workspace.active, 1);
   assert.equal(st.workspace.dirty, false);

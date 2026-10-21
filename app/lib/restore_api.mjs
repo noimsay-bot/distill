@@ -30,6 +30,7 @@
 //   POST /api/restore/remove   {index}            목록에서 파일 하나 빼기(원본·렌더 결과는 그대로)
 //   POST /api/restore/session/save               작업 목록 전체 저장 → 다음 실행 때 이어서
 //   POST /api/restore/exit     {save}             저장(save=true) 또는 초기화(저장본 삭제) 뒤 서버 종료
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { validateAudioParams } from '../../engine/audio.mjs';
@@ -39,7 +40,7 @@ import { previewAudioIsolated } from '../../engine/preview.mjs';
 import { addSource, createProject, loadProject, saveProject, validateProject } from '../../engine/project_store.mjs';
 import { renderProjectIsolated } from '../../engine/render.mjs';
 import { EngineError, requireTool } from '../../engine/tools.mjs';
-import { shotWorkingSource } from './restore_source.mjs';
+import { originSha, shotWorkingSource } from './restore_source.mjs';
 import { autoAudio, autoDenoise, autoExposure, autoWb } from '../../engine/auto.mjs';
 import { buildOverview } from '../../engine/overview.mjs';
 import { previewVideoFrame, suggestColorKey, suggestNeutral } from '../../engine/video_render.mjs';
@@ -53,8 +54,8 @@ import { serveProxy } from './browser_proxy.mjs';
 
 const IMPLEMENTED = new Set(['audio_restore', 'masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
 const VIDEO_FILTERS = new Set(['masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
-const AUDIO_KEYS = ['algorithm', 'strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'attack_ms', 'release_ms', 'speech_protect', 'eq', 'noise_profile', 'bypass_ranges', 'channels', 'channel_params'];
-const EXPOSURE_KEYS = ['ev', 'shadows', 'midtones', 'contrast', 'saturation', 'feather', 'expand', 'mix', 'assume_transfer'];
+const AUDIO_KEYS = ['algorithm', 'strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'eq', 'noise_profile', 'bypass_ranges', 'channels', 'channel_params'];
+const EXPOSURE_KEYS = ['ev', 'shadows', 'midtones', 'contrast', 'saturation', 'feather', 'expand', 'mix', 'relight', 'skin_mask', 'assume_transfer'];
 const MASK_IDS = new Set(['face1', 'wb1', 'wb2']);
 // 효과별로 화면에서 바꿀 수 있는 값과 검사
 const PARAM_RULES = {
@@ -62,7 +63,7 @@ const PARAM_RULES = {
   masked_exposure: [EXPOSURE_KEYS, validateExposureParams],
   white_balance: [['algorithm', 'temperature', 'tint', 'assume_color', 'regions'], validateWbParams],
   video_denoise: [['strength', 'chroma', 'spatial', 'temporal_radius', 'mix'], validateDenoiseParams],
-  stabilize: [['mode', 'smoothing', 'max_crop'], validateStabParams],
+  stabilize: [['mode', 'smoothing', 'max_crop', 'vertical'], validateStabParams],
 };
 
 function readJson(req) {
@@ -110,6 +111,9 @@ async function displayProxy(shot, info) {
   } catch { return null; }
 }
 
+// 원본별 캐시 이름: 열 때 정한 key(D-054, 해시를 미룬 원본), 없으면(예전 저장본) SHA-256 앞 16자
+const srcKey = (s) => s.key || s.sha256.slice(0, 16);
+
 // getShot(name): 빈의 샷(라이브러리 내부 구조) 또는 null
 export function createRestoreService({ workDir, getShot = () => null, onExit = () => {} }) {
   const st = { info: null, project: null, file: null, dirty: false, validation: null, preview: null, frame: null, job: null, abort: null, stabJob: null, stabAbort: null, faceJob: null, faceAbort: null };
@@ -125,11 +129,55 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     return st.project;
   };
   const workspaceView = () => ({ active: ws.active, dirty: ws.dirty, saved_at: ws.saved_at, items: ws.items.map((it) => ({ path: it.project.sources[0].path, name: it.project.project_name, effects: it.project.clips[0].filters.filter((x) => x.enabled).map((x) => x.id) })) });
-  const view = () => ({ opening: st.opening || null, workspace: workspaceView(), info: st.info, project: st.project, file: st.file, dirty: st.dirty, validation: st.validation, job: st.job, stabJob: st.stabJob, faceJob: st.faceJob, preview: st.preview && { ...st.preview, files: undefined }, frame: st.frame && { ...st.frame, files: undefined }, overview: st.overview && { ...st.overview, thumbs: st.overview.thumbs.map((t) => ({ index: t.index, time: t.time })) } });
+  const view = () => ({ opening: st.opening || null, workspace: workspaceView(), hashing: hashView(st.project), info: st.info, project: st.project, file: st.file, dirty: st.dirty, validation: st.validation, job: st.job, stabJob: st.stabJob, faceJob: st.faceJob, preview: st.preview && { ...st.preview, files: undefined }, frame: st.frame && { ...st.frame, files: undefined }, overview: st.overview && { ...st.overview, thumbs: st.overview.thumbs.map((t) => ({ index: t.index, time: t.time })) } });
   const overviewDir = path.join(workDir, 'restore-overview');
   // 파일을 빠르게 바꾸면 이전 파일의 미리보기가 아직 쓰는 중일 수 있다(Windows EPERM) — 지우기는 최선만, 결과는 다음 생성이 덮어쓴다
   const rmQuiet = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 2 }); } catch {} };
-  const srcDir = (dir, proj) => path.join(dir, proj.sources[0].sha256.slice(0, 16)); // 파일마다 따로 써서 빠른 전환 때 섞이지 않게
+  const srcDir = (dir, proj) => path.join(dir, srcKey(proj.sources[0])); // 파일마다 따로 써서 빠른 전환 때 섞이지 않게
+
+  // ---- 원본 SHA-256 확인을 열기 뒤로(D-054) ----
+  // 열기는 해시를 기다리지 않고 바로 화면을 보이고, 해시는 뒤에서 읽는다(P2 카드 초당 약 90MB — 2분 클립이면 10초 넘게 걸렸다).
+  // 렌더·흔들림 분석·저장·종료 저장은 확인이 끝날 때까지 기다리고, 실패하거나 그사이 원본이 바뀌었으면 거부한다(fail closed).
+  // 확인 전에는 sources[0].sha256 = null(자리표시자 없음). 캐시 폴더·표시 영상 이름은 해시 대신 key(열 때 경로·크기·시각)로 정해 확인 뒤에도 그대로.
+  const hashJobs = new Map(); // project → { progress, done, error, promise }
+  const hashView = (proj) => { const j = proj && hashJobs.get(proj); return j ? { progress: j.progress, done: j.done, error: j.error } : null; };
+  const setValidation = (proj, v) => {
+    const val = { ...v, checked_at: new Date().toISOString() };
+    if (st.project === proj) st.validation = val;
+    const it = ws.items.find((x) => x.project === proj);
+    if (it) it.validation = val;
+  };
+  // work(onFraction) → 끝나면 프로젝트에 값을 채우는 Promise. 끝나면 확인 결과(validation)를 바꾼다
+  function startHashJob(proj, work) {
+    const job = { progress: 0, done: false, error: null };
+    job.promise = work((f) => (job.progress = f)).then(
+      (v) => { job.done = true; job.progress = 1; setValidation(proj, v || { ok: true, issues: [] }); if (!v || v.ok) hashJobs.delete(proj); else job.error = { code: v.issues[0].code, message: v.issues[0].message }; },
+      (e) => { job.done = true; job.error = { code: e.code || 'HASH_FAILED', message: e.message }; setValidation(proj, { ok: false, issues: [{ code: job.error.code, source_id: proj.sources[0].id, message: `원본 SHA-256 확인 실패: ${e.message}` }] }); });
+    hashJobs.set(proj, job);
+    return job;
+  }
+  async function ensureHashed(proj) {
+    const job = hashJobs.get(proj);
+    if (!job) return;
+    await job.promise;
+    if (job.error) throw new EngineError(job.error.code, `원본 확인(SHA-256)이 통과하지 않아 진행할 수 없습니다: ${job.error.message}`, 4);
+  }
+  const ensureAllHashed = () => Promise.all(ws.items.map((it) => hashJobs.get(it.project)?.promise));
+  // 새로 연 원본의 해시가 끝났을 때: 그사이 원본 크기·수정 시각이 바뀌지 않았는지 보고 값을 채운다
+  const stillSame = (s) => { try { const x = fs.statSync(s.path); return x.size === s.size && Math.round(x.mtimeMs) === Math.round(s.mtime_ms); } catch { return false; } };
+  function deferSourceHash(proj, src, work) {
+    return startHashJob(proj, async (onF) => {
+      const delay = Number(process.env.NRS_TEST_HASH_DELAY_MS) || 0; // 시험 전용: 확인이 늦게 끝나는 경우를 재현
+      if (delay) await new Promise((r) => setTimeout(r, delay));
+      const r = await work(onF);
+      if (!stillSame(src)) return { ok: false, issues: [{ code: 'SOURCE_CHANGED', source_id: src.id, message: `원본 확인 중에 원본이 바뀌었습니다: ${src.path}` }] };
+      if (r.sha256) src.sha256 = r.sha256;
+      if (r.origin) src.origin = r.origin;
+      proj.history.push({ at: new Date().toISOString(), action: 'source_hashed', source_id: src.id, sha256: src.sha256, deferred: true });
+      return { ok: true, issues: [] };
+    });
+  }
+  const statKeyOf = (file) => { const x = fs.statSync(file); return crypto.createHash('sha256').update(`${path.resolve(file)}|${x.size}|${Math.round(x.mtimeMs)}`).digest('hex').slice(0, 16); };
   const resetPreview = () => {
     st.overview = null; // 개요(파형·썸네일)는 파일 항목에 기억해 두므로 지우지 않는다
     st.preview = null;
@@ -151,9 +199,12 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     stash();
     resetStabJob();
     // 저장본에서 이어 온 항목은 처음 열 때 미디어 정보를 읽고 원본이 저장 당시와 같은지(SHA-256) 확인한다
+    // 크기·시각은 바로, SHA-256 비교는 뒤에서(D-054 — 렌더 전에는 끝날 때까지 기다린다)
     if (!it.info) {
       it.info = await inspectSource(it.project.sources[0]).catch(() => null);
-      it.validation = { ...(await validateProject(it.project, { deep: true })), checked_at: new Date().toISOString() };
+      const quick = await validateProject(it.project, { deep: false });
+      it.validation = { ...quick, ok: false, pending: quick.ok, checked_at: new Date().toISOString() };
+      if (quick.ok) startHashJob(it.project, () => validateProject(it.project, { deep: true }));
     }
     ws.active = i;
     Object.assign(st, { project: it.project, info: it.info, file: it.file ?? null, dirty: !!it.dirty, validation: it.validation });
@@ -201,8 +252,10 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     st.stabJob = job;
     (async () => {
       try {
+        await ensureHashed(proj); // 분석 결과에 원본 SHA-256을 적는다 — 확인이 끝난 뒤에
+        if (ac.signal.aborted || st.project !== proj) return;
         const il = await frameInterlace(src.path);
-        if (il.interlaced && /yuv420/.test(v.pix_fmt)) throw new EngineError('STAB_PIXEL_FORMAT', '인터레이스 4:2:0 영상은 흔들림 보정을 지원하지 않습니다.', 3);
+        if (il.interlaced && /yuv420/.test(v.pix_fmt) && v.height % 4 !== 0) throw new EngineError('STAB_PIXEL_FORMAT', '인터레이스 4:2:0 영상은 높이가 4의 배수일 때만 흔들림 보정을 지원합니다.', 3); // D-059
         const a = await analyzeShake(src.path, v, { interlaced: il.interlaced, tff: il.top_field_first, signal: ac.signal,
           totalFrames: proj.clips[0].out_frame_exclusive, onProgress: (x) => (job.progress = x) });
         if (ac.signal.aborted || st.project !== proj) return;
@@ -253,7 +306,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
             ? videoTimestamps(proj.sources[0].path).then((pts) => pts.map((t) => t - origin))
             : Promise.resolve(null) };
         }
-        return { source_sha256: proj.sources[0].sha256, frame_times: await frameTiming.times };
+        return { source_sha256: proj.sources[0].sha256, source_key: srcKey(proj.sources[0]), frame_times: await frameTiming.times };
       }
       case '/api/restore/inspect':
         return { info: await inspect(absPath(body.path, '미디어 파일')) };
@@ -277,8 +330,10 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
           if (ws.items.some((it) => sameSource(it.project.sources[0].path, file))) continue;
           try {
             const proj = createProject(path.basename(file).replace(/\.[^.]+$/, ''));
-            await addSource(proj, file);
-            ws.items.push({ project: proj, info: await inspect(file), file: null, dirty: true, validation: { ok: true, issues: [], checked_at: new Date().toISOString() } });
+            const src = await addSource(proj, file, { hashPending: true });
+            src.key = statKeyOf(file);
+            ws.items.push({ project: proj, info: await inspect(file), file: null, dirty: true, validation: { ok: false, pending: true, issues: [], checked_at: new Date().toISOString() } });
+            deferSourceHash(proj, src, (onF) => originSha(file, onF).then((sha256) => ({ sha256 }))); // 목록에 넣은 뒤에 — 끝난 결과가 그 항목에 적히게
             ws.dirty = true;
             if (first < 0) first = ws.items.length - 1;
           } catch (e) {
@@ -314,12 +369,13 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         return view();
       }
       case '/api/restore/session/save': {
+        await ensureAllHashed(); // 저장본에는 확인된 해시만(확인 전 null을 저장하지 않는다)
         saveSession();
         return view();
       }
       case '/api/restore/exit': {
         if (st.job && !st.job.finished) throw new EngineError('BUSY', '렌더가 끝난 뒤 종료하세요.', 2);
-        if (body.save) saveSession(); else discardSession();
+        if (body.save) { await ensureAllHashed(); saveSession(); } else discardSession();
         res.on('finish', () => onExit());
         return { ok: true, saved: !!body.save };
       }
@@ -336,14 +392,17 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         const opening = { name: shot.label || shot.id, seconds: shot.seconds ?? null, phase: '준비 중', progress: 0 };
         st.opening = opening;
         let wc, info;
+        let relayHash = () => {}, lastHash = 0;
         try {
-          wc = await shotWorkingSource(shot, path.join(workDir, 'restore-src'), { ffmpeg: requireTool('ffmpeg'), ffprobe: requireTool('ffprobe') }, (phase, progress) => Object.assign(opening, { phase, progress }));
+          wc = await shotWorkingSource(shot, path.join(workDir, 'restore-src'), { ffmpeg: requireTool('ffmpeg'), ffprobe: requireTool('ffprobe') }, (phase, progress) => Object.assign(opening, { phase, progress }),
+            { deferHash: true, onHash: (f) => { lastHash = f; relayHash(f); } });
           Object.assign(opening, { phase: '미디어 정보 읽는 중', progress: 1 });
           info = await inspectSource({ path: wc.file, audio: wc.audio }); // P2: 영상 = 카드 원본 MXF, 음성 = 채널 합친 작업용 WAV
         } finally { if (st.opening === opening) st.opening = null; }
         const proj = createProject(shot.label || shot.id);
-        const src = await addSource(proj, wc.file, { info, sha256: wc.sha256, audio: wc.audio });
+        const src = await addSource(proj, wc.file, { info, sha256: wc.sha256, audio: wc.audio, hashPending: !wc.sha256 });
         src.origin = wc.origin;
+        src.key = statKeyOf(wc.file);
         src.working_copy = wc.wrapped || wc.audio ? { note: wc.note, shot: shot.id } : null;
         src.shot = shot.id; // 복구 결과를 편집 타임라인의 이 샷 클립에 다시 넣을 때 쓴다
         if (shot.key) src.shot_key = shot.key; // 같은 샷을 다시 열 때 찾는다
@@ -353,9 +412,10 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         if (disp) src.display_proxy = disp;
         proj.history.push({ at: new Date().toISOString(), action: 'from_shot', shot: shot.id, wrapped: wc.wrapped, origin: wc.origin.length });
         resetStabJob();
-        Object.assign(st, { info, project: proj, file: null, dirty: true, validation: { ok: true, issues: [], checked_at: new Date().toISOString() } });
+        Object.assign(st, { info, project: proj, file: null, dirty: true, validation: { ok: false, pending: true, issues: [], checked_at: new Date().toISOString() } });
         resetPreview();
         pushActive();
+        deferSourceHash(proj, src, (onF) => { relayHash = onF; onF(lastHash); return wc.hashing; }); // 목록에 넣은 뒤에 — 끝난 결과가 그 항목에 적히게
         return { ...view(), warnings: src.warnings, working_copy: src.working_copy };
       }
       case '/api/restore/open': {
@@ -372,7 +432,9 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         return view();
       }
       case '/api/restore/validate': {
-        const v = await validateProject(requireProject(), { deep: true });
+        const proj = requireProject();
+        await ensureHashed(proj).catch(() => {}); // 실패는 아래 검증 결과에 나온다
+        const v = await validateProject(proj, { deep: true });
         st.validation = { ...v, checked_at: new Date().toISOString() };
         return view();
       }
@@ -381,6 +443,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         const file = body.file ? absPath(body.file, '프로젝트 파일') : st.file;
         if (!file) throw new EngineError('BAD_PARAM', '저장할 프로젝트 파일 경로를 입력하세요.', 2);
         if (!file.toLowerCase().endsWith('.json')) throw new EngineError('BAD_PARAM', '프로젝트 파일 확장자는 .json이어야 합니다.', 2);
+        await ensureHashed(proj);
         st.file = saveProject(proj, file);
         st.dirty = false;
         return view();
@@ -434,7 +497,8 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         const proj = requireProject();
         if (!st.info) throw new EngineError('SOURCE_MISSING', '원본 미디어를 읽을 수 없습니다.', 4);
         // 같은 파일에 쓰므로 미리보기 요청은 한 번에 하나씩
-        const job = frameChain.then(() => previewVideoFrame(proj, Number(body.frame), { outDir: frameDir, info: st.info, matte: ['face1', 'wb1', 'wb2'].includes(body.matte) ? body.matte : null }));
+        // max_width: 화면 칸 폭(기기 픽셀) — 그림만 그 크기로 줄인다(D-056). 없으면 원본 크기
+        const job = frameChain.then(() => previewVideoFrame(proj, Number(body.frame), { outDir: frameDir, info: st.info, matte: ['face1', 'wb1', 'wb2'].includes(body.matte) ? body.matte : null, maxWidth: Number(body.max_width) || null }));
         frameChain = job.catch(() => {});
         const r = await job;
         stillActive(proj);
@@ -461,7 +525,9 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         else if (body.tool === 'stab') {
           const a = fx('stabilize').params.analysis;
           if (a?.version !== STAB_ANALYSIS_VERSION) return { analysis_started: true, job: startStabAnalysis() };
-          r = { ...suggestStab(a), explain: '원본 이동량에서 평활 시간과 최대 크롭을 제안했습니다. 결과 프레임과 가장자리를 확인하세요.', warnings: [] };
+          const sg = suggestStab(a);
+          r = { ...sg, explain: `원본 이동량에서 평활 시간과 최대 크롭을 제안했습니다.${sg.params.vertical >= 80 ? ' 위아래 흔들림이 더 커서(어깨에 메고 걷기) 세로 보정을 강화합니다.' : ''} 결과 프레임과 가장자리를 확인하세요.`,
+            warnings: sg.measured.crop_capped ? [{ code: 'STAB_CROP_CAPPED', message: `흔들림을 다 잡으려면 크롭 ${sg.measured.needed_crop_pct}%가 필요하지만 자동 제안은 10%까지만 합니다. 의도한 큰 움직임(틸트·패닝)이 있는 클립일 수 있습니다 — 필요하면 최대 크롭을 직접 올리세요.` }] : [] };
         }
         else throw new EngineError('BAD_PARAM', '알 수 없는 도구입니다.', 2);
         return { suggestion: r };
@@ -534,9 +600,19 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         // 렌더 중 화면에서 설정을 바꿔도 이 렌더에는 영향이 없도록 복사본으로 렌더한다
         const snapshot = structuredClone(proj);
         st.abort = ac;
-        st.job = { output, reportPath, removedOutput, progress: 0, started_at: Date.now(), finished: false };
+        const pending = hashJobs.get(proj);
+        st.job = { output, reportPath, removedOutput, progress: 0, started_at: Date.now(), finished: false, phase: pending && !pending.done ? 'hashing' : null };
         const job = st.job;
-        renderProjectIsolated(snapshot, output, { reportPath, removedOutput, overwrite: !!body.overwrite, signal: ac.signal, onProgress: (f) => (job.progress = f) })
+        // 원본 확인(D-054)이 아직이면 끝날 때까지 기다린 뒤 확인된 해시를 복사본에 옮겨 렌더한다
+        (async () => {
+          if (pending) {
+            await ensureHashed(proj);
+            snapshot.sources.forEach((s, i) => { s.sha256 = proj.sources[i].sha256; s.origin = proj.sources[i].origin; });
+            job.phase = null;
+          }
+          if (ac.signal.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다.', 130);
+          return renderProjectIsolated(snapshot, output, { reportPath, removedOutput, overwrite: !!body.overwrite, signal: ac.signal, onProgress: (f) => (job.progress = f) });
+        })()
           .then((report) => Object.assign(job, { finished: true, ok: true, progress: 1, report }))
           .catch((e) => Object.assign(job, { finished: true, ok: false, error: { code: e.code || 'INTERNAL', message: e.message } }));
         return view();
@@ -585,7 +661,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         // 브라우저가 못 여는 형식이면 표시 전용 H.264를 만들면서 앞부분부터 보낸다(browser_proxy.mjs serveProxy)
         // 카메라 프록시가 있으면 그대로(바로 재생·소리 있음), 없으면 표시 전용 H.264를 만들면서 보낸다 — 영상에 음성이 없는 원본(P2)은 작업 음성을 넣어서
         const disp = src.display_proxy && fs.existsSync(src.display_proxy) ? src.display_proxy : null;
-        await serveProxy(req, res, disp ? { id: `restore_${src.sha256.slice(0, 16)}_cam`, proxy: disp } : { id: `restore_${src.sha256.slice(0, 16)}`, proxy: src.path, audio: src.audio?.path }, path.join(workDir, 'restore-video'), { ffmpeg: requireTool('ffmpeg'), ffprobe: requireTool('ffprobe') });
+        await serveProxy(req, res, disp ? { id: `restore_${srcKey(src)}_cam`, proxy: disp } : { id: `restore_${srcKey(src)}`, proxy: src.path, audio: src.audio?.path }, path.join(workDir, 'restore-video'), { ffmpeg: requireTool('ffmpeg'), ffprobe: requireTool('ffprobe') });
       }
       return true;
     }

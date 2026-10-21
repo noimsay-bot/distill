@@ -9,6 +9,7 @@
   "scripts": {
     "test": "node --test --test-reporter=spec \"tests/**/*.test.mjs\"",
     "self-test": "node cli/restoration-cli.mjs self-test",
-    "start": "node app/server.mjs"
+    "start": "node app/server.mjs",
+    "package": "node tools/package.mjs --verify"
   }
 }

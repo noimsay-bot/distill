@@ -7,6 +7,7 @@ import { Worker } from 'node:worker_threads';
 import { isAudioActive, processAudio, removedComponent, waveformPeaks } from './audio.mjs';
 import { measureLoudness } from './loudness.mjs';
 import { decodePcm } from './pcm.mjs';
+import { prepareMatch } from './audio_match.mjs';
 import { sourceAudioPath } from './media_io.mjs';
 import { EngineError } from './tools.mjs';
 
@@ -63,7 +64,7 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
   const all = await decodePcm(sourceAudioPath(src), { start: ds, end: de, signal });
   // 효과가 꺼져 있으면 처리하지 않는다(결과 = 원음, 샘플 동일)
   const full = isAudioActive(filter)
-    ? processAudio(all.channels, all.sampleRate, params, { clipStartSec: ds })
+    ? processAudio(all.channels, all.sampleRate, params, { clipStartSec: ds, matchRefs: await prepareMatch(params, sourceAudioPath(src), { channels: all.channels.length, signal }) })
     : { channels: all.channels, pipeline: ['bypass'], warnings: [], stats: null };
   const a0 = Math.round((start - ds) * all.sampleRate), a1 = a0 + Math.round((end - start) * all.sampleRate);
   const cutTo = (chs) => chs.map((x) => x.subarray(a0, Math.min(x.length, a1)));

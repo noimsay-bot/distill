@@ -254,10 +254,12 @@ export async function autoFaceMask(file, v, { ref = 0, point = null, totalFrames
   const hits = sm.filter((s) => s.hit).length;
   const confidence = Math.round((100 * hits) / sm.length);
   const refBox = sm[t.start].box;
-  const featherPx = Math.round((refBox.w * v.width) / dims.w * 0.25); // 얼굴 폭의 25%
+  // 경계(D-061): 얼굴 폭의 50%로 부드럽게, 25%만큼 넓혀 이마·머리카락·목까지 — 타원 테두리(후광)가 보이지 않게
+  const faceW = (refBox.w * v.width) / dims.w;
+  const featherPx = Math.min(500, Math.round(faceW * 0.5)), expandPx = Math.min(200, Math.round(faceW * 0.4)); // 인물 모양 마스크가 피부만 남기므로 넉넉히(D-063)
   const warnings = [];
   if (lost.length) warnings.push({ code: 'TRACKING_LOST', message: `얼굴을 놓친 구간 ${lost.length}곳(${lost.slice(0, 3).map(([a, b]) => `${a}~${b}`).join(', ')}${lost.length > 3 ? ' …' : ''} 프레임): 마지막 위치를 유지했습니다. 그 구간에서 마스크를 확인하고 직접 고치세요.` });
   if (samples[t.start].boxes.length > 1) warnings.push({ code: 'MULTIPLE_FACES', message: `기준 프레임에 얼굴이 ${samples[t.start].boxes.length}개 있습니다. ${point ? '클릭한 위치의 얼굴' : '가장 큰 얼굴'}을 골랐습니다. 다른 사람이면 그 얼굴을 클릭해 다시 실행하세요.` });
   if (confidence < 60) warnings.push({ code: 'LOW_CONFIDENCE', message: `검출 성공률 ${confidence}%로 낮습니다. 옆얼굴·가림·어두움 때문일 수 있습니다. 결과를 꼭 확인하세요.` });
-  return { algorithm: FACE_ALGORITHM, keyframes, confidence, lost_ranges: lost, feather_px: featherPx, faces_at_ref: samples[t.start].boxes.length, step, samples: samples.length, warnings };
+  return { algorithm: FACE_ALGORITHM, keyframes, confidence, lost_ranges: lost, feather_px: featherPx, expand_px: expandPx, faces_at_ref: samples[t.start].boxes.length, step, samples: samples.length, warnings };
 }

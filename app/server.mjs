@@ -1,7 +1,7 @@
 // 뉴스 원본 편집기 — 로컬 서버.
 // 화면(public/index.html)은 브라우저로 열고, 편집 엔진은 설치된 Shotcut/melt/ffmpeg를 그대로 쓴다.
 // 소스: P2 카드 + 일반 카메라 파일(스마트폰·고프로·오스모·드론 등)을 함께 불러올 수 있다.
-// 사용: node server.mjs [--port 4310] [--no-open]
+// 사용: node server.mjs [--port 4310] [--no-open]   (포트는 환경 변수 NRS_PORT로도 지정)
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -26,7 +26,11 @@ import * as voice from './lib/voice.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
-const PORT = Number(argv[argv.indexOf('--port') + 1]) || 4310;
+// 포트: --port > NRS_PORT > 4310. 직접 지정하지 않았는데 다른 프로그램이 4310을 쓰고 있으면 다음 포트(최대 +10)로 연다(D-058)
+const PORT_ARG = argv.includes('--port') ? Number(argv[argv.indexOf('--port') + 1]) : NaN;
+const PORT_FIXED = Number.isInteger(PORT_ARG) && PORT_ARG > 0 || Number(process.env.NRS_PORT) > 0;
+let PORT = (Number.isInteger(PORT_ARG) && PORT_ARG > 0 ? PORT_ARG : Number(process.env.NRS_PORT)) || 4310;
+const PORT_FIRST = PORT;
 const ANALYSIS_THREADS = 3;
 const VOICE_THREADS = 3;
 const ANALYSIS_VERSION = 3; // 분석 규칙이 바뀌면 올린다(캐시 무효화)
@@ -705,15 +709,28 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   const url = `http://localhost:${PORT}/`;
+  if (PORT !== PORT_FIRST) console.log(`포트 ${PORT_FIRST}를 다른 프로그램이 쓰고 있어 ${PORT}로 열었습니다.`);
   console.log(`뉴스 원본 편집기: ${url}`);
   console.log(`엔진: ${SHOTCUT_DIR}`);
   if (!argv.includes('--no-open')) spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
 });
-server.on('error', (e) => {
+// 포트를 누가 쓰는지: 이 앱이면(/api/state에 engine) 이미 실행 중 — 그 화면을 연다. 다른 프로그램이면 다음 포트
+async function isThisApp(port) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/api/state`, { signal: AbortSignal.timeout(1500) });
+    return 'engine' in (await r.json());
+  } catch { return false; }
+}
+server.on('error', async (e) => {
   if (e.code === 'EADDRINUSE') {
-    if (!argv.includes('--no-open')) spawn('cmd', ['/c', 'start', '', `http://localhost:${PORT}/`], { detached: true, stdio: 'ignore' }).unref();
-    console.log('이미 실행 중입니다.');
-    process.exit(0);
+    if (await isThisApp(PORT)) {
+      if (!argv.includes('--no-open')) spawn('cmd', ['/c', 'start', '', `http://localhost:${PORT}/`], { detached: true, stdio: 'ignore' }).unref();
+      console.log(`이미 실행 중입니다: http://localhost:${PORT}/`);
+      process.exit(0);
+    }
+    if (!PORT_FIXED && PORT < PORT_FIRST + 10) { PORT += 1; server.listen(PORT, '127.0.0.1'); return; }
+    console.error(`포트 ${PORT}를 다른 프로그램이 쓰고 있습니다. --port 또는 NRS_PORT로 다른 포트를 지정하세요.`);
+    process.exit(1);
   }
   throw e;
 });

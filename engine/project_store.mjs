@@ -67,7 +67,8 @@ function sourceMetadata(info) {
 // known: 호출한 쪽이 이미 읽은 미디어 정보·SHA-256(같은 파일을 다시 통째로 읽지 않게 — 복구 작업용 묶음 파일 등)
 export async function addSource(project, file, known = {}) {
   const info = known.info || (await inspect(file));
-  const sha256 = known.sha256 || (await sha256File(info.path));
+  // known.hashPending(D-054): 해시를 호출한 쪽이 뒤에서 계산해 채운다(그동안 null — validateProject·렌더는 거부/대기)
+  const sha256 = known.sha256 || (known.hashPending ? null : await sha256File(info.path));
   const id = `src${project.sources.length + 1}`;
   const src = { id, path: info.path, sha256, size: info.size, mtime_ms: info.mtime_ms, metadata: sourceMetadata(info), warnings: info.warnings };
   // 음성이 다른 파일이면(P2: 채널을 합친 작업용 WAV) 그 경로·크기·SHA-256. known.info는 영상 + 이 음성을 합친 정보여야 한다
@@ -148,6 +149,11 @@ export async function validateProject(project, { deep = true } = {}) {
     }
     if (st.size !== s.size) {
       issues.push({ code: 'SOURCE_CHANGED', source_id: s.id, message: `원본 크기가 바뀌었습니다: ${s.path}` });
+      continue;
+    }
+    if (!s.sha256) {
+      // 열 때 해시를 뒤로 미룬 원본(D-054)이 아직 확인되지 않았다 — 기준 값이 없으므로 확인됨으로 보지 않는다(fail closed)
+      issues.push({ code: 'SOURCE_UNVERIFIED', source_id: s.id, message: `원본 SHA-256 확인이 아직 끝나지 않았습니다: ${s.path}` });
       continue;
     }
     if (deep) {

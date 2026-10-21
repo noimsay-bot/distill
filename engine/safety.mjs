@@ -30,8 +30,9 @@ const GENERATIVE_PATTERNS = [
 ];
 
 const CODE_EXT = new Set(['.mjs', '.js', '.cjs', '.ts', '.py', '.html', '.cpp', '.h', '.ps1']);
+// dist = tools/package.mjs가 만든 배포본(저장소 코드 사본 + Shotcut 폴더 — 사본의 safety.mjs가 걸린다)
 // .claude = Claude Code 설정·다른 세션의 작업 폴더(.claude/worktrees — 같은 저장소의 사본이라 금지 패턴 목록인 safety.mjs 사본까지 걸린다)
-const SKIP_DIRS = new Set(['node_modules', '.git', '.claude', 'shotcut', 'p2-render', 'p2-test', 'test-media', 'research', 'docs']);
+const SKIP_DIRS = new Set(['node_modules', '.git', '.claude', 'shotcut', 'p2-render', 'p2-test', 'test-media', 'research', 'docs', 'dist']);
 
 function* files(dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

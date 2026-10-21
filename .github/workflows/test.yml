@@ -1,0 +1,33 @@
+# 시험 자동 실행(D-057): npm test + 엔진 자기 점검(생성형 처리 금지 감사 T-13 포함).
+# Windows 대상 제품이라 Windows 러너에서 돈다. ffmpeg·ffprobe·melt는 앱과 같이 Shotcut 설치에서 찾는다(choco).
+# 미디어는 시험이 그 자리에서 만든 합성 자료만 쓴다(사내 영상 없음). 네트워크는 도구 설치에만 쓴다.
+name: test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Shotcut 설치(ffmpeg·ffprobe·melt)
+        shell: pwsh
+        run: |
+          choco install shotcut -y --no-progress
+          $dir = @('C:\Program Files\Shotcut', "$env:LOCALAPPDATA\Programs\Shotcut") | Where-Object { Test-Path (Join-Path $_ 'ffmpeg.exe') } | Select-Object -First 1
+          if (-not $dir) { throw 'Shotcut 설치 폴더에서 ffmpeg.exe를 찾지 못했습니다.' }
+          "SHOTCUT_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "NRS_FFMPEG=$dir\ffmpeg.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "NRS_FFPROBE=$dir\ffprobe.exe" | Out-File -FilePath $env:GITHUB_ENV -Append
+          & "$dir\ffmpeg.exe" -hide_banner -version | Select-Object -First 1
+      - name: npm test
+        run: npm test
+      - name: 엔진 자기 점검
+        run: npm run self-test
