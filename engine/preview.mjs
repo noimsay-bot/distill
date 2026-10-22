@@ -4,15 +4,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { isAudioActive, processAudio, removedComponent, waveformPeaks } from './audio.mjs';
+import { isAudioActive, needsFullContext, processAudio, removedComponent, waveformPeaks } from './audio.mjs';
 import { measureLoudness } from './loudness.mjs';
 import { decodePcm } from './pcm.mjs';
 import { prepareMatch } from './audio_match.mjs';
 import { sourceAudioPath } from './media_io.mjs';
+import { clipRange } from './render.mjs';
+import { prepareSeparation } from './separation.mjs';
 import { EngineError } from './tools.mjs';
 
 export const PREVIEW_MAX_SEC = 60;
 const PREVIEW_SPAN_MAX = 120;
+export const PREVIEW_CONTEXT_MAX_SEC = 600;
 
 // 32비트 부동소수점 WAV (클리핑을 숨기지 않음). channels: Float32Array[]
 export function writeWavF32(file, channels, sampleRate) {
@@ -53,7 +56,21 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
   // 잡음 샘플(공통 + 채널별)이 구간 밖이면 모두 포함하는 범위를 처리한 뒤 구간만 잘라 낸다(렌더와 같은 잡음 프로파일)
   const nps = [params.noise_profile, ...(params.channel_params || []).map((c) => c?.noise_profile)].filter(Boolean);
   let ds = start, de = end;
-  if (isAudioActive(filter)) {
+  const warnings = [];
+  // 학습형 분리·음량 단계(D-073): 모델 상태·말소리 레벨이 앞 문맥에 따라 달라 구간만 처리하면 렌더와 다르다 →
+  // 렌더와 같은 클립 전체를 같은 방법으로 디코드·처리하고 구간만 잘라 낸다(같은 입력 → 같은 출력, 분리 엔진 결과는 캐시)
+  const range = clipRange(clip, src);
+  let full = null;
+  if (isAudioActive(filter) && needsFullContext(params)) {
+    if (range.end - range.start <= PREVIEW_CONTEXT_MAX_SEC && start >= range.start - 1e-9 && end <= range.end + 1e-9) {
+      full = range;
+    } else {
+      ds = Math.max(range.start, start - 30);
+      de = Math.min(range.end, end + 30);
+      warnings.push({ code: 'PREVIEW_CONTEXT_PARTIAL', message: `클립이 ${PREVIEW_CONTEXT_MAX_SEC / 60}분보다 길어(또는 구간이 클립 밖이라) 미리듣기는 앞뒤 30초 문맥만 처리했습니다. 학습형 분리·음량 단계 결과가 렌더와 조금 다를 수 있습니다.` });
+    }
+  }
+  if (!full && isAudioActive(filter)) {
     for (const np of nps) {
       if (np.start_sec >= start && np.end_sec <= end) continue;
       ds = Math.min(ds, np.start_sec);
@@ -61,15 +78,22 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
       if (de - ds > PREVIEW_SPAN_MAX) throw new EngineError('BAD_PARAM', `잡음 샘플 구간(${np.start_sec}~${np.end_sec}초)이 미리듣기 구간에서 너무 멉니다(${PREVIEW_SPAN_MAX}초 이내). 잡음 샘플을 가까운 곳에서 다시 고르세요.`, 2);
     }
   }
-  const all = await decodePcm(sourceAudioPath(src), { start: ds, end: de, signal });
+  if (full) { ds = range.start; de = range.end; }
+  // 클립 전체: 렌더(render.mjs)와 같은 디코드 인수(전체면 자르지 않음)
+  const all = await decodePcm(sourceAudioPath(src), full ? (range.full ? { signal } : { start: range.start, end: range.end, signal }) : { start: ds, end: de, signal });
+  const clipStartSec = full ? (range.full ? 0 : range.start) : ds;
   // 효과가 꺼져 있으면 처리하지 않는다(결과 = 원음, 샘플 동일)
-  const full = isAudioActive(filter)
-    ? processAudio(all.channels, all.sampleRate, params, { clipStartSec: ds, matchRefs: await prepareMatch(params, sourceAudioPath(src), { channels: all.channels.length, signal }) })
+  const done = isAudioActive(filter)
+    ? processAudio(all.channels, all.sampleRate, params, {
+        clipStartSec,
+        matchRefs: await prepareMatch(params, sourceAudioPath(src), { channels: all.channels.length, signal }),
+        separations: await prepareSeparation(params, all.channels, all.sampleRate, { signal }),
+      })
     : { channels: all.channels, pipeline: ['bypass'], warnings: [], stats: null };
-  const a0 = Math.round((start - ds) * all.sampleRate), a1 = a0 + Math.round((end - start) * all.sampleRate);
+  const a0 = Math.round((start - (full && range.full ? 0 : ds)) * all.sampleRate), a1 = a0 + Math.round((end - start) * all.sampleRate);
   const cutTo = (chs) => chs.map((x) => x.subarray(a0, Math.min(x.length, a1)));
   const pcm = { channels: cutTo(all.channels), sampleRate: all.sampleRate };
-  const res = { ...full, channels: cutTo(full.channels) };
+  const res = { ...done, warnings: [...warnings, ...done.warnings], channels: cutTo(done.channels) };
   const removed = removedComponent(pcm.channels, res.channels);
 
   fs.mkdirSync(outDir, { recursive: true });
@@ -79,10 +103,15 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
   writeWavF32(files.removed, removed, pcm.sampleRate);
 
   const BUCKETS = 1200;
+  const loudness = { orig: measureLoudness(pcm.channels, pcm.sampleRate), processed: measureLoudness(res.channels, pcm.sampleRate) };
+  const lo = loudness.orig.integrated_lufs, lp = loudness.processed.integrated_lufs;
   return {
     source_id: src.id,
     start,
     end,
+    context: { start: ds, end: de, full_clip: !!full },
+    // 비교 청취용 음량 맞춤(화면 재생 이득만 — 렌더 설정이 아님): 처리 결과를 원음과 같은 라우드니스로 들으려면 이만큼(dB)
+    listen_match_db: Number.isFinite(lo) && Number.isFinite(lp) ? Math.round((lo - lp) * 10) / 10 : null,
     sample_rate: pcm.sampleRate,
     channels: pcm.channels.length,
     samples: pcm.channels[0].length,
@@ -91,7 +120,7 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
     warnings: res.warnings,
     stats: res.stats,
     // 라우드니스(BS.1770-4): 원음과 결과를 같은 방식으로 측정만 한다(정규화 없음)
-    loudness: { orig: measureLoudness(pcm.channels, pcm.sampleRate), processed: measureLoudness(res.channels, pcm.sampleRate) },
+    loudness,
     // 화면 파형은 채널 1 기준
     // 화면 파형: 채널 1(이전 화면 호환) + 채널별
     peaks: { orig: waveformPeaks(pcm.channels[0], BUCKETS), processed: waveformPeaks(res.channels[0], BUCKETS), removed: waveformPeaks(removed[0], BUCKETS) },

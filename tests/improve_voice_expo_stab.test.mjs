@@ -114,7 +114,7 @@ test('VSTAB 자동 제안: 위아래가 더 흔들리면 vertical 80, 크롭은 
   assert.equal(sb.measured.crop_capped, true);
 });
 
-test('EXPO 자동 노출: 부족분의 40%만(최대 +1.5), 영역은 마스크 폭의 40% 넓히고 50%로 부드럽게, 채움광·인물 모양 마스크', async () => {
+test('EXPO 자동 노출(v3, D-076): 피부 밝은 면 기준·최대 +1.5, 영역은 폭의 30% 넓히고 20%로 부드럽게, 인물 모양·명암 보존·하이라이트 보호', async () => {
   const { cleanupContext, makeContext } = await import('../engine/checks.mjs');
   const { inspect } = await import('../engine/media_io.mjs');
   const { addSource, createProject } = await import('../engine/project_store.mjs');
@@ -127,11 +127,13 @@ test('EXPO 자동 노출: 부족분의 40%만(최대 +1.5), 영역은 마스크 
     const mask = { id: 'face1', type: 'ellipse', keyframes: [{ frame: 5, cx: 0.5, cy: 0.45, rx: 0.1, ry: 0.2, angle: 0 }] };
     const s = await autoExposure(p, info, 5, { mask });
     const maskW = 0.2 * info.video[0].width;
-    assert.ok(Math.abs(s.params.feather - maskW * 0.5) <= 2, `feather ${s.params.feather} (마스크 폭 ${maskW})`);
-    assert.ok(Math.abs(s.params.expand - maskW * 0.4) <= 2, `expand ${s.params.expand}`);
+    assert.ok(Math.abs(s.params.feather - maskW * 0.2) <= 2, `feather ${s.params.feather} (마스크 폭 ${maskW})`);
+    assert.ok(Math.abs(s.params.expand - maskW * 0.3) <= 2, `expand ${s.params.expand}`);
+    assert.equal(s.params.algorithm, 'nrs-masked-exposure-3');
     assert.equal(s.params.skin_mask, 100);
-    assert.equal(s.params.relight, s.params.ev > 0 ? 70 : 0);
-    assert.ok(s.params.ev >= -1 && s.params.ev <= 1.5);
-    assert.match(s.explain, /40%/);
+    assert.equal(s.params.shading, 50);
+    assert.ok(s.params.ev >= -0.5 && s.params.ev <= 1.5);
+    assert.ok(s.params.ev > 0 ? s.params.relight >= 30 && s.params.relight <= 90 : s.params.relight === 0);
+    assert.ok(Number.isFinite(s.measured.skin_lit_pct) && Number.isFinite(s.measured.skin_shade_pct));
   } finally { cleanupContext(ctx); }
 });

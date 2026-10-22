@@ -16,10 +16,12 @@
 import { validateKey } from './colorkey.mjs';
 import { resolveTransfer, TRANSFER_CURVES } from './exposure.mjs';
 import { EngineError } from './tools.mjs';
+import { validateWbV3Block, wbV3Plan } from './whitebalance_v3.mjs';
 
 export const WB_ALGORITHM = 'nrs-white-balance-1';
 export const WB_ALGORITHM_V2 = 'nrs-white-balance-2';
-export const WB_ALGORITHMS = [WB_ALGORITHM, WB_ALGORITHM_V2];
+export const WB_ALGORITHM_V3 = 'nrs-white-balance-3'; // D-078 — whitebalance_v3.mjs
+export const WB_ALGORITHMS = [WB_ALGORITHM, WB_ALGORITHM_V2, WB_ALGORITHM_V3];
 const OETF_EXP = 0.45;
 const A_TEMP = 1.0, C_TINT = 0.5;
 export const WB_MATRICES = {
@@ -49,6 +51,16 @@ export function validateWbParams(p) {
     num(r.expand, -200, 200, 'region.expand');
     num(r.mix, 0, 100, 'region.mix');
     validateKey(r.key);
+    if (p.algorithm === WB_ALGORITHM_V3) validateWbV3Block(r, `영역 ${r.mask_id}`);
+  }
+  if (p.algorithm === WB_ALGORITHM_V3) {
+    validateWbV3Block(p, '전역');
+    if (p.person != null) {
+      if (typeof p.person !== 'object') throw new EngineError('BAD_PARAM', 'person은 설정 객체여야 합니다.', 2);
+      num(p.person.temperature, -100, 100, 'person.temperature'); num(p.person.tint, -100, 100, 'person.tint'); num(p.person.mix, 0, 100, 'person.mix');
+      num(p.person.feather, 0, 500, 'person.feather'); num(p.person.expand, -200, 200, 'person.expand');
+      validateWbV3Block(p.person, '인물');
+    }
   }
 }
 
@@ -57,6 +69,8 @@ const neutral = (t, m) => !(t || 0) && !(m || 0);
 export function wbSteps(filter) {
   if (!filter?.enabled) return [];
   const p = filter.params || {};
+  // v3(D-078): 한 번에 적용(전역 + 영역·인물 잔여). 실제로 바뀌는 것이 있을 때만 한 단계
+  if (p.algorithm === WB_ALGORITHM_V3) { const plan = wbV3Plan(p); return plan.active ? [{ kind: 'v3', plan }] : []; }
   const steps = [];
   if (!neutral(p.temperature, p.tint)) steps.push({ kind: 'global', temperature: p.temperature || 0, tint: p.tint || 0, mix: 100 });
   for (const r of p.regions || []) if (!neutral(r.temperature, r.tint) && (r.mix ?? 100) > 0) steps.push({ kind: 'region', mask_id: r.mask_id, temperature: r.temperature || 0, tint: r.tint || 0, feather: r.feather || 0, expand: r.expand || 0, mix: r.mix ?? 100, key: r.key || null });
@@ -69,7 +83,7 @@ export function resolveColor(v, params) {
   const assume = params.assume_color === 'bt709';
   const transfer = resolveTransfer(v, { assume_transfer: assume ? 'bt709' : null });
   const algorithm = params.algorithm || WB_ALGORITHM;
-  const curve = algorithm === WB_ALGORITHM_V2 ? (TRANSFER_CURVES[transfer.transfer] ? transfer.transfer : 'bt709') : null;
+  const curve = algorithm === WB_ALGORITHM_V2 || algorithm === WB_ALGORITHM_V3 ? (TRANSFER_CURVES[transfer.transfer] ? transfer.transfer : 'bt709') : null;
   const cs = v.color_space;
   if (cs && WB_MATRICES[cs]) return { matrix: cs, ...WB_MATRICES[cs], transfer, assumed: transfer.assumed, algorithm, curve };
   if ((!cs || cs === 'unknown') && assume) return { matrix: 'bt709', ...WB_MATRICES.bt709, transfer, assumed: true, algorithm, curve };
@@ -153,7 +167,7 @@ export function sampleLinearRgb(planes, f, color, x, y, r = 3) {
   return { r: R / n, g: G / n, b: B / n, clipped };
 }
 
-export const newWbStats = () => ({ px: 0, src_clipped_px: 0, new_clipped_px: 0 });
+export const newWbStats = () => ({ px: 0, src_clipped_px: 0, new_clipped_px: 0, sat_boost_px: 0 });
 
 // 한 단계 적용. src/dst는 planesOf 결과(같은 형식), mask: {x0,y0,w,h,a} 또는 null(전역 = 화면 전체 alpha 1)
 // src 값을 읽어 dst에 쓴다(dst는 src 복사본으로 시작).
@@ -220,5 +234,6 @@ export function wbWarnings(stats, label) {
   const pct = (n) => ((100 * n) / stats.px).toFixed(1);
   if (stats.src_clipped_px / stats.px > 0.005) w.push({ code: 'WB_SOURCE_CLIPPED', message: `${label}: ${pct(stats.src_clipped_px)}%는 원본에서 이미 색 채널이 잘렸습니다. 잘린 색 정보는 복구할 수 없습니다.` });
   if (stats.new_clipped_px / stats.px > 0.005) w.push({ code: 'WB_OUTPUT_CLIPPING', message: `${label}: 보정 때문에 ${pct(stats.new_clipped_px)}%의 색 채널이 잘립니다. 값을 줄이세요.` });
+  if ((stats.sat_boost_px || 0) / stats.px > 0.01) w.push({ code: 'WB_SATURATION_BOOST', message: `${label}: ${pct(stats.sat_boost_px)}%의 픽셀 채도가 1.5배 넘게 커졌습니다(색 잡음도 같이 커질 수 있음). 강도를 낮추세요.` });
   return w;
 }

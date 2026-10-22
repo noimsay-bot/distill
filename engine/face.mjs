@@ -134,6 +134,28 @@ function grayFrames(file, v, step, maxFrames, onFrame, signal) {
   });
 }
 
+// 흔들림 헤드룸 보호용(D-077): 클립 전체에서 얼굴 상자만 찾는다(모든 사람, 신원 판별 없음). 반환 { detector, step, samples: [{ n, boxes: [[x, y, w, h] 0~1] }] }
+// 검출하지 못한 표본은 boxes = [] — 흔들림 계획은 이것을 '인물 없음'이 아니라 '확인 불가'로 다룬다
+export async function detectHeads(file, v, { totalFrames = 0, signal, onProgress } = {}) {
+  const fps = v.fps_num && v.fps_den ? v.fps_num / v.fps_den : 30;
+  const MAX = 900, step = Math.max(1, Math.round(fps / 6), totalFrames ? Math.ceil(totalFrames / MAX) : 1);
+  const samples = [];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nrs-head-'));
+  try {
+    const raw = path.join(dir, 'frames.gray');
+    const fd = fs.openSync(raw, 'w');
+    let dims;
+    try {
+      dims = await grayFrames(file, v, step, MAX, (n, img) => { samples.push({ n, boxes: [] }); fs.writeSync(fd, detectionGamma(img)); }, signal);
+    } finally { fs.closeSync(fd); }
+    const r = await detectFacesFile(raw, samples.length, dims.w, dims.h, { signal, onProgress });
+    r.forEach((boxes, i) => (samples[i].boxes = boxes.map((b) => [b.x / dims.w, b.y / dims.h, b.w / dims.w, b.h / dims.h].map((x) => Math.round(x * 1e4) / 1e4))));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  return { detector: `${FACE_ALGORITHM} Windows.Media.FaceAnalysis`, step, samples };
+}
+
 // ---------------------------------------------------------------- 추적
 const iou = (a, b) => {
   const x0 = Math.max(a.x, b.x), y0 = Math.max(a.y, b.y), x1 = Math.min(a.x + a.w, b.x + b.w), y1 = Math.min(a.y + a.h, b.y + b.h);

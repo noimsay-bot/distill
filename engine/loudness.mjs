@@ -31,34 +31,39 @@ export function channelWeights(n) {
 }
 
 // 4배 오버샘플링 트루 피크 (윈도 sinc 48탭/위상, 위상마다 이득 1로 정규화)
-function truePeak(x) {
-  const L = 4, taps = 48, half = taps / 2;
-  const h = [];
-  for (let p = 0; p < L; p++) {
-    const ph = [];
-    for (let t = -half + 1; t <= half; t++) {
-      const n = t - p / L;
-      const sinc = n === 0 ? 1 : Math.sin(Math.PI * n) / (Math.PI * n);
-      const w = 0.5 + 0.5 * Math.cos((Math.PI * n) / half); // Hann
-      ph.push(sinc * w);
-    }
-    const sum = ph.reduce((x, y) => x + y, 0);
-    h.push(ph.map((v) => v / sum));
+const TP_L = 4, TP_TAPS = 48, TP_HALF = TP_TAPS / 2;
+const TP_H = Array.from({ length: TP_L }, (_, p) => {
+  const ph = [];
+  for (let t = -TP_HALF + 1; t <= TP_HALF; t++) {
+    const n = t - p / TP_L;
+    const sinc = n === 0 ? 1 : Math.sin(Math.PI * n) / (Math.PI * n);
+    const w = 0.5 + 0.5 * Math.cos((Math.PI * n) / TP_HALF); // Hann
+    ph.push(sinc * w);
   }
-  let peak = 0;
+  const sum = ph.reduce((x, y) => x + y, 0);
+  return ph.map((v) => v / sum);
+});
+// 샘플마다 [i, i+1) 사이 봉우리(샘플 값과 보간한 세 점 중 가장 큰 절댓값) — 봉우리 제한(audio.mjs limitPeaks)과 같은 검출
+export function interSamplePeaks(x) {
+  const out = new Float32Array(x.length);
   for (let i = 0; i < x.length; i++) {
-    const a = Math.abs(x[i]);
-    if (a > peak) peak = a;
-    for (let p = 1; p < L; p++) {
+    let peak = Math.abs(x[i]);
+    for (let p = 1; p < TP_L; p++) {
       let s = 0;
-      for (let t = 0; t < taps; t++) {
-        const j = i + t - half + 1;
-        if (j >= 0 && j < x.length) s += h[p][t] * x[j];
+      for (let t = 0; t < TP_TAPS; t++) {
+        const j = i + t - TP_HALF + 1;
+        if (j >= 0 && j < x.length) s += TP_H[p][t] * x[j];
       }
       const as = Math.abs(s);
       if (as > peak) peak = as;
     }
+    out[i] = peak;
   }
+  return out;
+}
+function truePeak(x) {
+  let peak = 0;
+  for (const v of interSamplePeaks(x)) if (v > peak) peak = v;
   return peak;
 }
 

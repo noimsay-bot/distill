@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { AUDIO_ALGORITHM, audioProcessor, isAudioActive } from './audio.mjs';
+import { AUDIO_ALGORITHM, audioProcessor, isAudioActive, separationChannels } from './audio.mjs';
+import { dfnSeparate } from './separation.mjs';
 import { loudnessMeter } from './loudness.mjs';
 import { decodePcmToFile, interleaveF32Files, readChannelF32, writeMonoF32 } from './pcm.mjs';
 import { prepareMatch } from './audio_match.mjs';
@@ -31,7 +32,7 @@ export function pcmCodecFor(audioStream) {
   return 'pcm_s16le';
 }
 
-function clipRange(clip, src) {
+export function clipRange(clip, src) {
   const m = src.metadata;
   if (clip.in_frame != null) {
     const fps = m.fps_num / m.fps_den;
@@ -106,6 +107,7 @@ export async function renderProject(project, output, { reportPath, overwrite = f
   let audioStats = null;
   let loudness = null; // 음성 처리 시 원음·결과 라우드니스(BS.1770-4, 측정만)
   let processedAudio = null;
+  const sepRuns = []; // 학습형 분리 실행 기록(엔진·버전·해시·지연·입력 이득·시간)
   if (audioActive) {
     if (!info.audio.length) throw new EngineError('NO_AUDIO', '원본에 음성 스트림이 없습니다.', 3);
     if (ext !== '.wav' && !range.full) throw new EngineError('NOT_IMPLEMENTED', '부분 구간 영상 렌더는 M4(재인코딩 출력)에서 지원합니다. 음성만 .wav로 렌더하세요.', 2);
@@ -124,11 +126,16 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     const proc = audioProcessor(pcm.sampleRate, audioFilter.params, { clipStartSec: range.full ? 0 : range.start, matchRefs });
     const lin = loudnessMeter(pcm.channels, pcm.sampleRate), lout = loudnessMeter(pcm.channels, pcm.sampleRate);
     const chFiles = [], remFiles = [];
+    const sepChannels = new Set(separationChannels(audioFilter.params, pcm.channels));
     try {
       for (let c = 0; c < pcm.channels; c++) {
         if (signal?.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다. 부분 파일은 삭제했습니다.', 130);
         const x = readChannelF32(dec, c, pcm.channels, pcm.frames);
-        const o = proc.channel(c, x);
+        // 학습형 분리(D-073): 이 채널의 클립 전체를 엔진에 — 미리듣기와 같은 입력(캐시)
+        const sep = sepChannels.has(c) ? await dfnSeparate(x, pcm.sampleRate, { signal }) : undefined;
+        if (signal?.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다. 부분 파일은 삭제했습니다.', 130);
+        const o = proc.channel(c, x, sep);
+        if (sep) sepRuns.push({ channel: c + 1, ...sep.info });
         lin.add(c, x);
         lout.add(c, o);
         const cf = `${raw}.ch${c}`;
@@ -296,6 +303,7 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     pipeline,
     audio_algorithm: audioActive ? audioFilter.params.algorithm || AUDIO_ALGORITHM : null,
     audio_stats: audioStats,
+    ...(sepRuns.length && { separation: { status: 'research', note: '학습형 음성 분리(DeepFilterNet3) — 연구용, 제품 기본 경로 아님(D-073)', runs: sepRuns } }),
     loudness,
     video_stats: videoResult?.stats ?? null,
     masks: videoResult ? project.masks : undefined,

@@ -5,9 +5,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { AUDIO_ALGORITHM_V2 } from './audio.mjs';
+import { EXPOSURE_ALGORITHM_V3 } from './exposure.mjs';
+import { STAB_ALGORITHM_V2 } from './stabilize_v2.mjs';
 import { sha256File } from './hash.mjs';
 import { inspect, videoTimestamps } from './media_io.mjs';
-import { WB_ALGORITHM_V2 } from './whitebalance.mjs';
+import { WB_ALGORITHM_V3 } from './whitebalance.mjs';
 import { EngineError } from './tools.mjs';
 
 export const SCHEMA_VERSION = 1;
@@ -21,12 +23,15 @@ export function defaultFilters() {
       // 새 프로젝트는 v2. algorithm이 없는 예전 프로젝트는 v1로 처리된다(재현성)
       params: { algorithm: AUDIO_ALGORITHM_V2, strength: 0, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, wet: 100, attack_ms: 50, release_ms: 300 },
     },
-    { id: 'masked_exposure', enabled: false, params: { ev: 0.0, shadows: 0, midtones: 0, contrast: 0, saturation: 0, feather: 0, expand: 0, mix: 100, assume_transfer: null }, mask_id: null },
+    // 새 프로젝트는 v3(D-076: 원본 기준 마스크·얼굴 중심·명암 보존·하이라이트 보호). algorithm이 없는 예전 프로젝트는 v2(재현성)
+    { id: 'masked_exposure', enabled: false, params: { algorithm: EXPOSURE_ALGORITHM_V3, ev: 0.0, shadows: 0, midtones: 0, contrast: 0, saturation: 0, feather: 0, expand: 0, mix: 100, shading: 50, highlight: 50, assume_transfer: null }, mask_id: null },
     { id: 'video_denoise', enabled: false, params: { strength: 0, chroma: 0, spatial: 0, temporal_radius: 0, mix: 100 } },
     // 화이트밸런스: 전역(temperature/tint) + 영역별(regions: [{mask_id, temperature, tint, feather, expand, mix}])
     // 새 프로젝트는 v2(정확한 전송 곡선). algorithm이 없는 예전 프로젝트는 v1(재현성, D-050)
-    { id: 'white_balance', enabled: false, params: { algorithm: WB_ALGORITHM_V2, temperature: 0, tint: 0, assume_color: null, regions: [] } },
-    { id: 'stabilize', enabled: false, params: { mode: 'smooth', smoothing: 1.5, max_crop: 8, analysis: null } },
+    // 새 프로젝트는 v3(D-078 — 현장 색감 보존, 기준 영역 측정, 영역·인물은 잔여만). algorithm이 없는 예전 프로젝트는 v1, v2로 저장된 것은 v2 그대로
+    { id: 'white_balance', enabled: false, params: { algorithm: WB_ALGORITHM_V3, temperature: 0, tint: 0, assume_color: null, regions: [] } },
+    // 새 프로젝트는 v2(D-077: 보정 제외·헤드룸 보호 기본 켬). algorithm이 없는 예전 프로젝트는 v1(재현성)
+    { id: 'stabilize', enabled: false, params: { algorithm: STAB_ALGORITHM_V2, mode: 'smooth', smoothing: 1.5, max_crop: 8, headroom_protect: true, auto_intent: true, exclude_ranges: [], analysis: null } },
   ];
 }
 

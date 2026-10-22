@@ -18,6 +18,14 @@ import { validateKey } from './colorkey.mjs';
 import { EngineError } from './tools.mjs';
 
 export const EXPOSURE_ALGORITHM = 'nrs-masked-exposure-2';
+// v3(D-076): params.algorithm이 이 값일 때만. 없으면(예전 프로젝트) v2 그대로 — 결과 재현성.
+//  - 마스크 선택·밑밝기 분석은 언제나 원본 프레임(노이즈·화이트밸런스 앞)에서, 노출은 처리된 프레임에 — 기준 프레임 학습과 같은 기준
+//  - 얼굴 중심 사전(얼굴 안쪽 70%는 색과 관계없이 선택 — 눈·입·수염·그늘진 피부가 빠져 얼룩지지 않게), 색은 바깥(귀·목·머리카락) 판단에만
+//  - 명암 보존(shading): 채움광 밑밝기 반경 = 얼굴 크기 × (1/16 → 1/4) — 높을수록 코·볼 그늘 같은 작은 명암은 두고 큰 그늘만 채운다
+//  - 하이라이트 보호(highlight): 무릎 위를 부드럽게 눌러 이마·코·안경 반사가 갑자기 잘리지 않게(원본보다 어둡게는 안 함)
+//  - 극암부(선형광 0.4% 아래)는 채움광 추가 이득을 줄인다(잡음·검정 증폭 제한)
+export const EXPOSURE_ALGORITHM_V3 = 'nrs-masked-exposure-3';
+export const isV3 = (p) => p?.algorithm === EXPOSURE_ALGORITHM_V3;
 const OETF_EXP = 0.45;
 // 거듭제곱 근사가 성립하는 SDR 전송 특성 (ffprobe color_transfer 이름)
 const POWER_TRANSFERS = new Set(['bt709', 'smpte170m', 'bt470bg', 'bt470m', 'bt2020-10', 'bt2020-12', 'iec61966-2-1', 'gamma22', 'gamma28', 'smpte240m']);
@@ -35,6 +43,10 @@ export const EXPOSURE_LIMITS = {
   mix: [0, 100],
   relight: [0, 100], // 채움광(%) — 0 = 예전처럼 마스크 안 같은 노출
   skin_mask: [0, 100], // 인물 모양 마스크(%) — 0 = 그린 모양 그대로
+  shading: [0, 100], // v3 명암 보존(%)
+  highlight: [0, 100], // v3 하이라이트 보호(%)
+  target_pct: [10, 80], // 자동 제안의 피부 밝은 면 목표(Y′ %) — 렌더에는 쓰지 않음
+  max_ev: [0, 3], // 자동 제안의 최대 보정(스톱) — 렌더에는 쓰지 않음
 };
 
 export function validateExposureParams(p) {
@@ -44,10 +56,11 @@ export function validateExposureParams(p) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw new EngineError('BAD_PARAM', `${k}는 ${lo}~${hi} 사이 숫자여야 합니다.`, 2);
   }
   validateKey(p.key);
+  if (p.algorithm != null && ![EXPOSURE_ALGORITHM, EXPOSURE_ALGORITHM_V3].includes(p.algorithm)) throw new EngineError('BAD_PARAM', `algorithm은 ${EXPOSURE_ALGORITHM} 또는 ${EXPOSURE_ALGORITHM_V3}이어야 합니다.`, 2);
   if (p.assume_transfer != null && p.assume_transfer !== 'bt709') throw new EngineError('BAD_PARAM', 'assume_transfer는 null 또는 "bt709"만 쓸 수 있습니다.', 2);
 }
 
-const full = (p) => ({ ev: 0, shadows: 0, midtones: 0, contrast: 0, saturation: 0, feather: 0, expand: 0, mix: 100, relight: 0, skin_mask: 0, assume_transfer: null, ...p });
+const full = (p) => ({ ev: 0, shadows: 0, midtones: 0, contrast: 0, saturation: 0, feather: 0, expand: 0, mix: 100, relight: 0, skin_mask: 0, shading: 0, highlight: 0, assume_transfer: null, ...p });
 // 값이 모두 중립이거나 혼합 0이면 처리하지 않는다(결과 = 원본)
 export function isExposureActive(filter) {
   if (!filter?.enabled) return false;
@@ -114,11 +127,29 @@ export function makeTone(params, transfer = 'bt709') {
 }
 
 // 채움광 밑밝기: 선형광을 가이드 필터로 부드럽게 한 B와 기준 Bref(마스크 안 중앙값, 목표보다 밝으면 목표보다 어두운 곳들의 중앙값)
-export function relightBase(buf, f, mask, transfer) {
+// shading(v3, 0~100): 밑밝기 반경 = 영역 크기 × (1/16 + 3/16 × shading/100). v2는 언제나 1/16
+export const relightRadius = (w, h, shading = 0) => Math.max(4, Math.round(Math.min(w, h) * (1 / 16 + (3 / 16) * Math.max(0, Math.min(1, shading / 100)))));
+// v3(shading ≠ null): 밑밝기 = 피부 가중 평균(가중 = 마스크 alpha, 마스크 안 중앙값의 40%보다 어두운 픽셀(눈·눈썹·수염·머리카락)은 0) 두 번 —
+//   배경·어두운 부분이 섞여 얼굴 가운데를 어둡게 보지 않게. 반경이 클수록 작은 명암(코 그늘)은 밑밝기에 안 들어가 그대로 남는다.
+// v2(shading = null): 예전 그대로(밝기를 길잡이로 한 가이드 필터, 반경 1/16)
+export function relightBase(buf, f, mask, transfer, shading = null) {
   const curve = TRANSFER_CURVES[transfer] || REC, src = planesOf(buf, f), W = f.width, { x0, y0, w, h, a } = mask;
   const Lin = new Float64Array(w * h);
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) Lin[j * w + i] = curve.inv(Math.max(0, Math.min(1, (src.y[(y0 + j) * W + x0 + i] - f.yBlack) / f.yScale)));
-  const B = guidedFilter(Lin, Lin, w, h, Math.max(4, Math.round(Math.min(w, h) / 16)), 1e-3);
+  let B;
+  if (shading == null) B = guidedFilter(Lin, Lin, w, h, relightRadius(w, h, 0), 1e-3);
+  else {
+    const ins = [];
+    for (let k = 0; k < w * h; k += 3) if (a[k] >= 0.5) ins.push(Lin[k]);
+    ins.sort((p, q) => p - q);
+    const floor = ins.length ? 0.4 * ins[ins.length >> 1] : 0;
+    const wt = Float64Array.from(a, (v, k) => (Lin[k] >= floor ? v : 0)), wl = Float64Array.from(wt, (v, k) => v * Lin[k]);
+    const r = relightRadius(w, h, shading);
+    let num = boxMean(wl, w, h, r), den = boxMean(wt, w, h, r);
+    num = boxMean(num, w, h, r); den = boxMean(den, w, h, r);
+    const all = boxMean(boxMean(Lin, w, h, r), w, h, r); // 가중이 0인 곳(피부 없음)은 보통 평균
+    B = Float64Array.from(num, (v, k) => (den[k] > 1e-6 ? v / den[k] : all[k]));
+  }
   const inside = [];
   for (let k = 0; k < w * h; k += 3) if (a[k] >= 0.5) inside.push(B[k]);
   if (!inside.length) return { B, bref: null };
@@ -199,6 +230,28 @@ export function validateMask(mask) {
       for (const pt of k.points) if (!Array.isArray(pt) || pt.length !== 2 || !pt.every(Number.isFinite)) bad('다각형 점 형식이 올바르지 않습니다.');
     }
   }
+  // 얼굴 추적 유실 구간(D-076, 선택): [[첫 프레임, 끝 프레임], ...]
+  if (mask.lost_ranges != null) {
+    if (!Array.isArray(mask.lost_ranges) || mask.lost_ranges.length > 10000) bad('lost_ranges는 [[시작, 끝], ...] 배열이어야 합니다.');
+    for (const r of mask.lost_ranges) if (!Array.isArray(r) || r.length !== 2 || !r.every(Number.isInteger) || r[0] < 0 || r[1] < r[0]) bad('lost_ranges 구간이 올바르지 않습니다.');
+  }
+}
+
+// 추적 유실 구간에서 노출을 끄는 가중치(v3): 구간 안 0, 앞뒤 ramp 프레임에 걸쳐 1로 — 놓친 얼굴 자리(다른 사람·배경일 수 있음)를 계속 밝히지 않는다
+// 유실 구간 사이에 잠깐(minHit 프레임 미만)만 잡힌 곳도 유실로 합친다 — 켜졌다 꺼지는 깜빡임을 막는다(실측: 검출 8%인 화면 녹화에서 v3가 깜빡임)
+export function lostFade(mask, n, ramp = 6, minHit = 15) {
+  let w = 1;
+  const merged = [];
+  for (const r of [...(mask?.lost_ranges || [])].sort((p, q) => p[0] - q[0])) {
+    const last = merged.at(-1);
+    if (last && r[0] - last[1] - 1 < minHit) last[1] = Math.max(last[1], r[1]);
+    else merged.push([...r]);
+  }
+  for (const [a, b] of merged) {
+    const d = n < a ? a - n : n > b ? n - b : 0;
+    w = Math.min(w, d >= ramp ? 1 : d / ramp);
+  }
+  return w;
 }
 
 // 키프레임 사이는 선형 보간, 처음 앞·마지막 뒤는 그 키프레임을 유지
@@ -343,35 +396,57 @@ const gmmEval = ({ K, mu, vr, wt }) => (y, cb, cr) => {
   return t;
 };
 // 사람·배경 색 모델만 배운다(D-069 — 렌더 전에 몇 프레임에서 미리 배워 두고 모든 프레임이 같은 값을 쓰게). 표본이 모자라면 null
-export function fitPersonModels(m, buf, f) {
+// skinOnly(v3): 사람 표본에서 가장 어두운 15%(눈·눈썹·수염·콧구멍)를 뺀다 — 그것들은 얼굴 중심 사전이 맡고, 같은 색인 머리카락이 사람 쪽으로 분류되지 않게
+export function fitPersonModels(m, buf, f, { skinOnly = false } = {}) {
   if (!m.w || !m.h) return null;
   const p = planesOf(buf, f), W = f.width, H = f.height, { x0, y0, w, h, a } = m;
   const px = (X, Y) => { const ci = Math.floor(Y / f.sy) * f.cw + Math.floor(X / f.sx); return [(p.y[Y * W + X] - f.yBlack) / f.yScale, (p.u[ci] - f.cZero) / f.cScale, (p.v[ci] - f.cZero) / f.cScale]; };
   const alphaAt = (X, Y) => { const i = X - x0, j = Y - y0; return i >= 0 && j >= 0 && i < w && j < h ? a[j * w + i] : 0; };
-  const fg = [], bg = [];
+  let fg = [];
+  const bg = [];
   const stepF = Math.max(1, Math.round(Math.sqrt((w * h * 0.16) / 4000)));
   for (let j = Math.floor(h * 0.3); j < Math.ceil(h * 0.7); j += stepF) for (let i = Math.floor(w * 0.3); i < Math.ceil(w * 0.7); i += stepF) if (a[j * w + i] >= 0.99) fg.push(...px(x0 + i, y0 + j));
   const ex = Math.round(Math.max(w, h) * 0.25), bx0 = Math.max(0, x0 - ex), by0 = Math.max(0, y0 - ex), bx1 = Math.min(W, x0 + w + ex), by1 = Math.min(H, y0 + h + ex);
   const stepB = Math.max(1, Math.round(Math.sqrt(((bx1 - bx0) * (by1 - by0)) / 6000)));
   for (let Y = by0; Y < by1; Y += stepB) for (let X = bx0; X < bx1; X += stepB) if (alphaAt(X, Y) <= 0) bg.push(...px(X, Y));
+  if (skinOnly && fg.length / 3 >= 50) {
+    const ys = []; for (let i = 0; i < fg.length; i += 3) ys.push(fg[i]);
+    ys.sort((p, q) => p - q);
+    var darkCut = ys[Math.floor(0.15 * ys.length)];
+    const cut = darkCut, kept = [];
+    for (let i = 0; i < fg.length; i += 3) if (fg[i] > cut) kept.push(fg[i], fg[i + 1], fg[i + 2]);
+    fg = kept;
+  }
   if (fg.length / 3 < 50 || bg.length / 3 < 50) return null;
-  return { fg: fitGmm(fg), bg: fitGmm(bg), fg_samples: fg.length / 3, bg_samples: bg.length / 3 };
+  return { fg: fitGmm(fg), bg: fitGmm(bg), fg_samples: fg.length / 3, bg_samples: bg.length / 3, ...(skinOnly && { dark_cut: darkCut }) };
 }
 // anchors(선택, D-069): [{ w, models }] — 렌더 전에 0.5초마다 배운 모델 중 이 프레임 앞뒤 두 개와 시간 가중치.
 // 사람일 확률을 둘의 가중 평균으로 → 프레임마다·작업자마다 같은 값이 서서히 바뀐다(깜빡임 없음). 없으면 이 프레임에서 배운다(미리보기)
-export function refineSkinMask(m, buf, f, amount, anchors = null) {
+// 얼굴 중심 사전(v3): 그린/추적한 모양(넓히기 전) 안쪽 약 70% — 경계는 부드럽게(반경 30%에 걸쳐). 색과 관계없이 얼굴로 본다
+export function faceCore(type, shape, W, H) {
+  const raw = rasterizeMask(type, shape, W, H, { feather: 0, expand: 0 });
+  let n = 0;
+  for (const v of raw.a) n += v;
+  const r = Math.sqrt(n / Math.PI); // 같은 넓이 원의 반지름(px)
+  return r >= 2 ? rasterizeMask(type, shape, W, H, { feather: 0.3 * r, expand: -0.3 * r }) : null;
+}
+// opts.core(v3): faceCore 결과 — 얼굴 안쪽은 색 판정과 관계없이 남긴다(눈·입·수염·그늘진 피부). 결과는 여전히 ≤ 원래 alpha
+export function refineSkinMask(m, buf, f, amount, anchors = null, { core = null } = {}) {
   const s = Math.max(0, Math.min(1, amount / 100));
   if (s <= 0 || !m.w || !m.h) return m;
   const p = planesOf(buf, f), W = f.width, { x0, y0, w, h, a } = m;
   const px = (X, Y) => { const ci = Math.floor(Y / f.sy) * f.cw + Math.floor(X / f.sx); return [(p.y[Y * W + X] - f.yBlack) / f.yScale, (p.u[ci] - f.cZero) / f.cScale, (p.v[ci] - f.cZero) / f.cScale]; };
   let parts = (anchors || []).filter((x) => x.models && x.w > 0);
   if (!parts.length) {
-    const own = fitPersonModels(m, buf, f);
+    const own = fitPersonModels(m, buf, f, { skinOnly: !!core });
     if (!own) return m;
     parts = [{ w: 1, models: own }];
   }
   const evals = parts.map((x) => ({ w: x.w, F: gmmEval(x.models.fg), B: gmmEval(x.models.bg) }));
   const wsum = evals.reduce((t, x) => t + x.w, 0);
+  // v3: 피부 어두운 기준(dark_cut)의 절반보다 어두운 곳은 사람 피부로 보지 않는다(머리카락·어두운 옷 — 얼굴 안쪽은 중심 사전이 따로 남김)
+  const cuts = core ? parts.filter((x) => x.models.dark_cut != null) : [];
+  const darkCut = cuts.length ? cuts.reduce((t, x) => t + x.w * x.models.dark_cut, 0) / cuts.reduce((t, x) => t + x.w, 0) : null;
   const I = new Float64Array(w * h), L = new Float64Array(w * h);
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
     const k = j * w + i, [yy, cb, cr] = px(x0 + i, y0 + j);
@@ -380,14 +455,16 @@ export function refineSkinMask(m, buf, f, amount, anchors = null) {
     let v = 0;
     for (const e of evals) { const f1 = e.F(yy, cb, cr), b1 = e.B(yy, cb, cr); v += e.w * (f1 + b1 > 0 ? f1 / (f1 + b1) : 0.5); }
     L[k] = v / wsum;
+    if (darkCut != null && darkCut > 0) { const t = Math.max(0, Math.min(1, (yy - 0.35 * darkCut) / (0.3 * darkCut))); L[k] *= t * t * (3 - 2 * t); }
   }
   // 작은 구멍 메우기(얼굴 폭의 약 1/24 반경 평균) → 사람일 확률이 절반 넘는 곳을 더 또렷하게(0.35~0.65 → 0~1)
   const Ls = boxMean(L, w, h, Math.max(2, Math.round(Math.min(w, h) / 24)));
   const P = new Float64Array(w * h);
+  const coreAt = core ? (k) => { const X = x0 + (k % w) - core.x0, Y = y0 + Math.floor(k / w) - core.y0; return X >= 0 && Y >= 0 && X < core.w && Y < core.h ? core.a[Y * core.w + X] : 0; } : () => 0;
   for (let k = 0; k < w * h; k++) {
     if (a[k] <= 0) continue;
     const t = Math.max(0, Math.min(1, (Ls[k] - 0.35) / 0.3)), sm = t * t * (3 - 2 * t);
-    P[k] = a[k] * (1 - s + s * sm);
+    P[k] = a[k] * (1 - s + s * Math.max(sm, coreAt(k)));
   }
   const r = Math.max(3, Math.round(Math.min(w, h) / 40));
   const q = guidedFilter(I, P, w, h, r, 1e-3);
@@ -414,10 +491,12 @@ export function processFrame(buf, f, mask, params, stats, color = {}) {
   // 채움광(D-063): 픽셀마다 노출 배수. 밑밝기 B(선형광, 가이드 필터로 부드럽게)가 마스크 안 중앙값 Bref보다 어두우면 더, 밝으면 덜.
   // 가중 w = log2(T/B)/log2(T/Bref)를 0~1.5로 자르고 relight%만큼 1에서 옮긴다(T = 목표 42% 밝기). ev ≤ 0이면 쓰지 않는다
   const rl = p.relight / 100;
+  const v3 = isV3(p);
   let evAt = null;
   if (rl > 0 && p.ev > 0 && w && h) {
     const curve = TRANSFER_CURVES[color.transfer] || REC;
-    const { B, bref } = relightBase(buf, f, mask, color.transfer);
+    // v3: 밑밝기는 분석 영상(원본 프레임, color.analysis)에서 — 마스크 선택·기준 밑밝기와 같은 기준. 노출은 buf(처리된 프레임)에 건다
+    const { B, bref } = relightBase(v3 && color.analysis ? color.analysis : buf, f, mask, color.transfer, v3 ? p.shading : null);
     if (bref != null) {
       const T = curve.inv(0.42);
       // 렌더는 미리 정한 기준(앞뒤 기준 프레임에서 시간 보간, D-069)을 쓴다 — 프레임마다 중앙값이 흔들려 밝기가 깜빡이지 않게
@@ -425,12 +504,16 @@ export function processFrame(buf, f, mask, params, stats, color = {}) {
       const span = Math.log2(T / Bref);
       evAt = new Float32Array(w * h);
       for (let k = 0; k < w * h; k++) {
-        const wt = span > 0.05 ? Math.max(0, Math.min(1.5, Math.log2(T / Math.max(1e-4, B[k])) / span)) : 1;
+        let wt = span > 0.05 ? Math.max(0, Math.min(1.5, Math.log2(T / Math.max(1e-4, B[k])) / span)) : 1;
+        if (v3 && wt > 1) { const d = Math.max(0, Math.min(1, (B[k] - 0.0005) / 0.0035)); wt = 1 + (wt - 1) * d * d * (3 - 2 * d); } // 극암부: 추가 이득 줄임
         evAt[k] = p.ev * (1 + (wt - 1) * rl);
       }
     }
   }
-  const toneAt = evAt ? (k, y) => makeToneFast(p, color.transfer, evAt[k], y) : (k, y) => tone(y);
+  // v3 하이라이트 보호: 무릎(1 − 0.3·highlight) 위를 지수 어깨로 — 기울기 1에서 시작해 1에 다가감, 원본보다 어둡게는 안 함
+  const knee = 1 - 0.3 * (p.highlight / 100);
+  const shoulder = v3 && p.highlight > 0 ? (v, y) => (v > knee && v > y ? Math.max(y, knee + (1 - knee) * (1 - Math.exp(-(v - knee) / (1 - knee)))) : v) : (v) => v;
+  const toneAt = evAt ? (k, y) => shoulder(makeToneFast(p, color.transfer, evAt[k], y), y) : (k, y) => shoulder(tone(y), y);
   // 루마
   for (let j = 0; j < h; j++) {
     const row = (y0 + j) * W;
@@ -470,7 +553,7 @@ export function processFrame(buf, f, mask, params, stats, color = {}) {
       const al = (as / n) * mix;
       if (al <= 0) continue;
       const ym = ys / n;
-      const yt = evAt && en ? makeToneFast(p, color.transfer, es / en, ym) : tone(ym);
+      const yt = shoulder(evAt && en ? makeToneFast(p, color.transfer, es / en, ym) : tone(ym), ym);
       const yo = Math.min(Math.max(yt, Math.min(0, ym)), Math.max(1, ym));
       const ratio = ym > 1e-3 ? Math.min(16, Math.max(0, yo / ym)) : Math.pow(2, p.ev * OETF_EXP);
       let k = ratio * sat;
@@ -493,7 +576,7 @@ export function processFrame(buf, f, mask, params, stats, color = {}) {
   return out;
 }
 
-export const newExposureStats = () => ({ frames: 0, mask_px: 0, crushed_px: 0, src_clipped_px: 0, new_clipped_px: 0 });
+export const newExposureStats = () => ({ frames: 0, mask_px: 0, crushed_px: 0, src_clipped_px: 0, new_clipped_px: 0, lost_frames: 0 });
 
 // 클리핑·암부 경고 (F-03 5번, T-06)
 export function exposureWarnings(stats) {
@@ -503,6 +586,7 @@ export function exposureWarnings(stats) {
     return w;
   }
   const pct = (n) => ((100 * n) / stats.mask_px).toFixed(1);
+  if (stats.lost_frames > 0) w.push({ code: 'FACE_TRACK_LOST', message: `얼굴 추적을 놓친 구간(앞뒤 전환 포함) ${stats.lost_frames}프레임은 노출 보정을 줄이거나 껐습니다. 그 구간은 마스크를 직접 고치세요.` });
   if (stats.crushed_px / stats.mask_px > 0.005) w.push({ code: 'SHADOW_CRUSHED', message: `마스크 안 ${pct(stats.crushed_px)}%가 거의 완전한 검정으로 기록되어 있습니다. 기록되지 않은 디테일은 복구할 수 없습니다(밝혀도 평평하게 남음).` });
   if (stats.src_clipped_px / stats.mask_px > 0.005) w.push({ code: 'SOURCE_HIGHLIGHT_CLIPPED', message: `마스크 안 ${pct(stats.src_clipped_px)}%는 원본에서 이미 하이라이트가 잘렸습니다. 잘린 부분은 복구할 수 없습니다.` });
   if (stats.new_clipped_px / stats.mask_px > 0.005) w.push({ code: 'OUTPUT_HIGHLIGHT_CLIPPING', message: `보정 때문에 마스크 안 ${pct(stats.new_clipped_px)}%가 흰색으로 잘립니다. EV를 낮추세요.` });

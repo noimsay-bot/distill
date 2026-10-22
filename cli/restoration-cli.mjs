@@ -57,7 +57,7 @@ async function main() {
         onProgress: (f) => process.stderr.write(`\r진행 ${(f * 100).toFixed(0)}%`),
       });
       process.stderr.write('\n');
-      out({ ok: true, output: report.output.path, sha256: report.output.sha256, sources_unchanged: report.sources.every((s) => s.unchanged), pipeline: report.pipeline, warnings: report.warnings });
+      out({ ok: true, output: report.output.path, sha256: report.output.sha256, sources_unchanged: report.sources.every((s) => s.unchanged), pipeline: report.pipeline, ...(report.separation && { separation: report.separation }), warnings: report.warnings });
       return 0;
     }
     case 'self-test': {

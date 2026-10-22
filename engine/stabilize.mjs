@@ -9,6 +9,7 @@
 import { spawn } from 'node:child_process';
 import { planesOf } from './exposure.mjs';
 import { EngineError, requireTool } from './tools.mjs';
+import { validateStabParamsV2 } from './stabilize_v2.mjs';
 
 export const STAB_ALGORITHM = 'nrs-stabilize-1';
 export const STAB_ANALYSIS_VERSION = 2;
@@ -23,6 +24,7 @@ export function validateStabParams(p) {
   num(p.smoothing, 0.1, 10, 'smoothing');
   num(p.max_crop, 0, 25, 'max_crop');
   num(p.vertical, 0, 100, 'vertical');
+  validateStabParamsV2(p);
   if (p.mode != null && !['smooth', 'tripod'].includes(p.mode)) throw new EngineError('BAD_PARAM', 'mode는 smooth 또는 tripod여야 합니다.', 2);
   if (p.analysis != null && (typeof p.analysis !== 'object' || !Array.isArray(p.analysis.motion))) throw new EngineError('BAD_PARAM', 'analysis 형식이 올바르지 않습니다.', 2);
 }
@@ -209,6 +211,9 @@ function grayStream(file, v, interlaced, onImage, signal) {
 export async function analyzeShake(file, v, { interlaced = false, tff = true, signal, onProgress, totalFrames = 0 } = {}) {
   let prev = null, n = 0, prevOff = 0;
   const motion = [];
+  // 끊은 곳의 종류(D-077, 선택 기록): 앞뒤 화면 밝기 평균 차가 크면 'scene'(장면 전환), 작으면 'fail'(같은 장면인데 정합 실패 — 가림·흐림·질감 부족).
+  // v2 경로 계획만 쓴다(짧은 실패는 이어 붙임). motion 값은 예전과 같아 분석 버전은 그대로
+  const cutKind = {};
   const fieldH = interlaced ? v.height / 2 : v.height;
   let scaleX = 1, scaleY = 1;
   await grayStream(file, v, interlaced, (img, w, h) => {
@@ -227,7 +232,12 @@ export async function analyzeShake(file, v, { interlaced = false, tff = true, si
         return Math.hypot(ca * v.x - sa * y + fit.tx - (v.x + v.vx),
           sa * v.x + ca * y + fit.ty * ay - (v.y + v.vy) * ay) <= 2;
       }).length : 0;
-      if (matched < Math.max(6, vs.length * 0.3)) motion.push([0, 0, 0, 0, 1]); // 장면 전환·분석 불가 → 끊음
+      if (matched < Math.max(6, vs.length * 0.3)) { // 장면 전환·분석 불가 → 끊음
+        let d = 0;
+        for (let i = 0; i < img.length; i += 7) d += Math.abs(img[i] - prev[i]);
+        cutKind[motion.length] = d / Math.ceil(img.length / 7) > 20 ? 'scene' : 'fail';
+        motion.push([0, 0, 0, 0, 1]);
+      }
       else {
         // 인터레이스: 같은 장면도 위→아래 필드로 바뀌면 줄 위치가 1줄 다르므로 겉보기 이동에 (off 차이)를 더해 실제 이동으로
         motion.push([fit.tx * scaleX, fit.ty * scaleY + (off - prevOff), fit.rot, fit.lscale, 0]);
@@ -239,7 +249,7 @@ export async function analyzeShake(file, v, { interlaced = false, tff = true, si
     if (totalFrames) onProgress?.(Math.min(0.99, n / (totalFrames * (interlaced ? 2 : 1))));
   }, signal);
   const r = (x) => Math.round(x * 1000) / 1000;
-  return { version: STAB_ANALYSIS_VERSION, units: interlaced ? 'field' : 'frame', interlaced, width: v.width, height: v.height, fps_num: v.fps_num, fps_den: v.fps_den, motion: motion.map((m) => [r(m[0]), r(m[1]), Math.round(m[2] * 1e6) / 1e6, Math.round(m[3] * 1e6) / 1e6, m[4]]) };
+  return { version: STAB_ANALYSIS_VERSION, units: interlaced ? 'field' : 'frame', interlaced, width: v.width, height: v.height, fps_num: v.fps_num, fps_den: v.fps_den, cut_kind: cutKind, motion: motion.map((m) => [r(m[0]), r(m[1]), Math.round(m[2] * 1e6) / 1e6, Math.round(m[3] * 1e6) / 1e6, m[4]]) };
 }
 
 // ---------------------------------------------------------------- 경로 평활화 (L1 근사)
@@ -262,11 +272,13 @@ function solveBanded(diag, n, rhs) {
 }
 const DIFF = [[-1, 1], [1, -2, 1], [-1, 3, -3, 1]];
 // c: 원래 경로, 반환: 평활 경로. w = [w1, w2, w3] 차분 가중, lam: 원래 경로에 붙잡는 힘, bound: |p−c| 한도
-export function smoothPath(c, { w = [1, 1, 1], lam = 1, bound = Infinity, iters = 12 } = {}) {
+// pinW(v2, 선택): 단위마다 붙잡는 힘 배율(보정 제외 구간은 크게 — 경로가 원래 경로를 따라감). 없으면 예전과 같은 계산
+export function smoothPath(c, { w = [1, 1, 1], lam = 1, bound = Infinity, iters = 12, pinW = null } = {}) {
   const n = c.length;
   if (n < 4) return Float64Array.from(c);
   let p = Float64Array.from(c);
   const pin = new Float64Array(n).fill(lam);
+  if (pinW) for (let i = 0; i < n; i++) pin[i] *= pinW[i];
   for (let round = 0; round < 3; round++) {
     for (let it = 0; it < iters; it++) {
       // 차분별 가중치(IRLS): w_k / max(ε, |D_k p|)

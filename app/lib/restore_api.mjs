@@ -39,31 +39,33 @@ import { inspect, inspectSource, videoTimestamps } from '../../engine/media_io.m
 import { previewAudioIsolated } from '../../engine/preview.mjs';
 import { addSource, createProject, loadProject, saveProject, validateProject } from '../../engine/project_store.mjs';
 import { renderProjectIsolated } from '../../engine/render.mjs';
+import { DFN_VERSION, verifyDeepFilter } from '../../engine/separation.mjs';
 import { EngineError, requireTool } from '../../engine/tools.mjs';
 import { originSha, shotWorkingSource } from './restore_source.mjs';
 import { autoAudio, autoDenoise, autoExposure, autoWb } from '../../engine/auto.mjs';
 import { buildOverview } from '../../engine/overview.mjs';
-import { previewVideoFrame, suggestColorKey, suggestNeutral } from '../../engine/video_render.mjs';
+import { measureWbReference, previewVideoFrame, suggestColorKey, suggestNeutral } from '../../engine/video_render.mjs';
 import { validateDenoiseParams } from '../../engine/denoise.mjs';
 import { validateWbParams } from '../../engine/whitebalance.mjs';
 import { STAB_ANALYSIS_VERSION, analyzeShake, planStabilization, suggestStab, validateStabParams } from '../../engine/stabilize.mjs';
 import { decodeFrame, frameInterlace } from '../../engine/video_render.mjs';
-import { autoFaceMask } from '../../engine/face.mjs';
+import { autoFaceMask, detectHeads, faceDetectorAvailable } from '../../engine/face.mjs';
+import { isStabV2, maskTopFn, planStabilizationV2 } from '../../engine/stabilize_v2.mjs';
 import { magicWand } from '../../engine/wand.mjs';
 import { serveProxy } from './browser_proxy.mjs';
 
 const IMPLEMENTED = new Set(['audio_restore', 'masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
 const VIDEO_FILTERS = new Set(['masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
-const AUDIO_KEYS = ['algorithm', 'strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'eq', 'noise_profile', 'bypass_ranges', 'channels', 'channel_params'];
-const EXPOSURE_KEYS = ['ev', 'shadows', 'midtones', 'contrast', 'saturation', 'feather', 'expand', 'mix', 'relight', 'skin_mask', 'assume_transfer'];
-const MASK_IDS = new Set(['face1', 'wb1', 'wb2']);
+const AUDIO_KEYS = ['algorithm', 'strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'eq', 'noise_profile', 'bypass_ranges', 'channels', 'channel_params', 'separation', 'level', 'level_target_db', 'compress', 'limit_db'];
+const EXPOSURE_KEYS = ['algorithm', 'ev', 'shadows', 'midtones', 'contrast', 'saturation', 'feather', 'expand', 'mix', 'relight', 'skin_mask', 'shading', 'highlight', 'target_pct', 'max_ev', 'assume_transfer'];
+const MASK_IDS = new Set(['face1', 'wb1', 'wb2', 'head1']); // head1: 흔들림 헤드룸 보호 영역(D-077)
 // 효과별로 화면에서 바꿀 수 있는 값과 검사
 const PARAM_RULES = {
   audio_restore: [AUDIO_KEYS, validateAudioParams],
   masked_exposure: [EXPOSURE_KEYS, validateExposureParams],
-  white_balance: [['algorithm', 'temperature', 'tint', 'assume_color', 'regions'], validateWbParams],
+  white_balance: [['algorithm', 'temperature', 'tint', 'assume_color', 'regions', 'reference', 'look', 'strength', 'person'], validateWbParams],
   video_denoise: [['strength', 'chroma', 'spatial', 'temporal_radius', 'mix'], validateDenoiseParams],
-  stabilize: [['mode', 'smoothing', 'max_crop', 'vertical'], validateStabParams],
+  stabilize: [['algorithm', 'mode', 'smoothing', 'max_crop', 'vertical', 'exclude_ranges', 'headroom_protect', 'auto_intent', 'heads_absent'], validateStabParams],
 };
 
 function readJson(req) {
@@ -129,7 +131,10 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     return st.project;
   };
   const workspaceView = () => ({ active: ws.active, dirty: ws.dirty, saved_at: ws.saved_at, items: ws.items.map((it) => ({ path: it.project.sources[0].path, name: it.project.project_name, effects: it.project.clips[0].filters.filter((x) => x.enabled).map((x) => x.id) })) });
-  const view = () => ({ opening: st.opening || null, workspace: workspaceView(), hashing: hashView(st.project), info: st.info, project: st.project, file: st.file, dirty: st.dirty, validation: st.validation, job: st.job, stabJob: st.stabJob, faceJob: st.faceJob, preview: st.preview && { ...st.preview, files: undefined }, frame: st.frame && { ...st.frame, files: undefined }, overview: st.overview && { ...st.overview, thumbs: st.overview.thumbs.map((t) => ({ index: t.index, time: t.time })) } });
+  // 학습형 음성 분리 엔진(연구용, D-073): 있는지·검증한 배포본인지 한 번 확인해 화면에 알린다(없으면 분리를 켜도 미리듣기·렌더가 거부)
+  const sepCap = { available: false, checking: true, message: '확인 중' };
+  verifyDeepFilter().then((v) => Object.assign(sepCap, { available: true, checking: false, message: `${DFN_VERSION} · SHA-256 ${v.sha256.slice(0, 12)}… 확인` }), (e) => Object.assign(sepCap, { available: false, checking: false, code: e.code, message: e.message }));
+  const view = () => ({ capabilities: { separation: sepCap }, opening: st.opening || null, workspace: workspaceView(), hashing: hashView(st.project), info: st.info, project: st.project, file: st.file, dirty: st.dirty, validation: st.validation, job: st.job, stabJob: st.stabJob, faceJob: st.faceJob, preview: st.preview && { ...st.preview, files: undefined }, frame: st.frame && { ...st.frame, files: undefined }, overview: st.overview && { ...st.overview, thumbs: st.overview.thumbs.map((t) => ({ index: t.index, time: t.time })) } });
   const overviewDir = path.join(workDir, 'restore-overview');
   // 파일을 빠르게 바꾸면 이전 파일의 미리보기가 아직 쓰는 중일 수 있다(Windows EPERM) — 지우기는 최선만, 결과는 다음 생성이 덮어쓴다
   const rmQuiet = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 2 }); } catch {} };
@@ -257,7 +262,13 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         const il = await frameInterlace(src.path);
         if (il.interlaced && /yuv420/.test(v.pix_fmt) && v.height % 4 !== 0) throw new EngineError('STAB_PIXEL_FORMAT', '인터레이스 4:2:0 영상은 높이가 4의 배수일 때만 흔들림 보정을 지원합니다.', 3); // D-059
         const a = await analyzeShake(src.path, v, { interlaced: il.interlaced, tff: il.top_field_first, signal: ac.signal,
-          totalFrames: proj.clips[0].out_frame_exclusive, onProgress: (x) => (job.progress = x) });
+          totalFrames: proj.clips[0].out_frame_exclusive, onProgress: (x) => (job.progress = 0.8 * x) });
+        if (ac.signal.aborted || st.project !== proj) return;
+        // 헤드룸 보호(D-077): 얼굴 위치(모든 사람)도 함께 찾아 둔다. Windows가 아니거나 실패하면 heads 없음 → 계획은 '확인 불가'로 보수적으로
+        if (faceDetectorAvailable()) {
+          try { a.heads = await detectHeads(src.path, v, { totalFrames: proj.clips[0].out_frame_exclusive, signal: ac.signal, onProgress: (x) => (job.progress = 0.8 + 0.2 * x) }); }
+          catch (e) { if (ac.signal.aborted) throw e; a.heads_error = e.message; }
+        }
         if (ac.signal.aborted || st.project !== proj) return;
         a.source_sha256 = src.sha256;
         const filter = proj.clips[0].filters.find((x) => x.id === 'stabilize');
@@ -475,7 +486,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         // 검증을 먼저 해서 잘못된 요청이 기존 마스크를 지우지 않게 한다
         let mask = null;
         if (!body.remove) {
-          mask = { id, type: body.type, keyframes: body.keyframes };
+          mask = { id, type: body.type, keyframes: body.keyframes, ...(Array.isArray(body.lost_ranges) && body.lost_ranges.length && { lost_ranges: body.lost_ranges }) };
           validateMask(mask);
           mask.keyframes = [...mask.keyframes].sort((a, b) => a.frame - b.frame);
         }
@@ -498,12 +509,29 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         if (!st.info) throw new EngineError('SOURCE_MISSING', '원본 미디어를 읽을 수 없습니다.', 4);
         // 같은 파일에 쓰므로 미리보기 요청은 한 번에 하나씩
         // max_width: 화면 칸 폭(기기 픽셀) — 그림만 그 크기로 줄인다(D-056). 없으면 원본 크기
-        const job = frameChain.then(() => previewVideoFrame(proj, Number(body.frame), { outDir: frameDir, info: st.info, matte: ['face1', 'wb1', 'wb2'].includes(body.matte) ? body.matte : null, maxWidth: Number(body.max_width) || null }));
+        // wb_try(D-078): 화이트밸런스 제안을 저장하지 않고 이 프레임에만 미리 적용해 본다(프로젝트 사본, 원래 값·활성 상태는 그대로)
+        let pv = proj;
+        if (body.wb_try && typeof body.wb_try === 'object') {
+          pv = structuredClone(proj);
+          const wf = pv.clips[0].filters.find((x) => x.id === 'white_balance');
+          wf.params = { ...wf.params, ...body.wb_try };
+          validateWbParams(wf.params);
+          wf.enabled = true;
+        }
+        const job = frameChain.then(() => previewVideoFrame(pv, Number(body.frame), { outDir: frameDir, info: st.info, matte: ['face1', 'wb1', 'wb2'].includes(body.matte) ? body.matte : null, maxWidth: Number(body.max_width) || null }));
         frameChain = job.catch(() => {});
         const r = await job;
         stillActive(proj);
-        st.frame = { ...r, made_at: Date.now() };
+        st.frame = { ...r, made_at: Date.now(), wb_try: pv !== proj };
         return view();
+      }
+      case '/api/restore/wb/measure': {
+        // 기준 카드(D-078): 상자 아래 원본 픽셀 측정 → 제안(저장하지 않음)
+        const proj = requireProject();
+        if (!st.info) throw new EngineError('SOURCE_MISSING', '원본 미디어를 읽을 수 없습니다.', 4);
+        const box = Array.isArray(body.box) ? body.box.map(Number) : null;
+        if (!box || box.length !== 4 || !box.every(Number.isFinite)) throw new EngineError('BAD_PARAM', '기준 카드 상자(box)가 필요합니다.', 2);
+        return { measurement: await measureWbReference(proj, Math.max(0, Math.round(Number(body.frame) || 0)), box, { info: st.info, target: ['global', 'wb1', 'wb2', 'person'].includes(body.target) ? body.target : 'global' }) };
       }
       case '/api/restore/neutral': {
         // 회색 지점 클릭 → 화이트밸런스 값 제안(적용은 화면에서 사용자가 한다)
@@ -526,6 +554,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
           const a = fx('stabilize').params.analysis;
           if (a?.version !== STAB_ANALYSIS_VERSION) return { analysis_started: true, job: startStabAnalysis() };
           const sg = suggestStab(a);
+          sg.params = { algorithm: 'nrs-stabilize-2', headroom_protect: true, auto_intent: true, ...sg.params };
           r = { ...sg, explain: `원본 이동량에서 평활 시간과 최대 크롭을 제안했습니다.${sg.params.vertical >= 80 ? ' 위아래 흔들림이 더 커서(어깨에 메고 걷기) 세로 보정을 강화합니다.' : ''} 결과 프레임과 가장자리를 확인하세요.`,
             warnings: sg.measured.crop_capped ? [{ code: 'STAB_CROP_CAPPED', message: `흔들림을 다 잡으려면 크롭 ${sg.measured.needed_crop_pct}%가 필요하지만 자동 제안은 10%까지만 합니다. 의도한 큰 움직임(틸트·패닝)이 있는 클립일 수 있습니다 — 필요하면 최대 크롭을 직접 올리세요.` }] : [] };
         }
@@ -554,7 +583,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         const f = requireProject().clips[0].filters.find((x) => x.id === 'stabilize');
         const a = f.params.analysis;
         if (a?.version !== STAB_ANALYSIS_VERSION) throw new EngineError('STAB_ANALYSIS_REQUIRED', '흔들림 분석을 다시 실행하세요.', 2);
-        const plan = planStabilization(a, f.params);
+        const plan = isStabV2(f.params) ? planStabilizationV2(a, f.params, { manualTop: maskTopFn(requireProject().masks.find((m) => m.id === 'head1'), a.width, a.height) }) : planStabilization(a, f.params);
         let x = 0, y = 0;
         const stride = Math.max(1, Math.ceil(a.motion.length / 300));
         const points = [];
@@ -563,7 +592,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
           else { x += a.motion[i][0]; y += a.motion[i][1]; }
           if (i % stride === 0 || i === a.motion.length - 1 || a.motion[i][4]) points.push([i, x, y, x - plan.corr[i][0], y - plan.corr[i][1], a.motion[i][4]]);
         }
-        return { crop_pct: plan.crop_pct, units: plan.units, segments: plan.segments, points };
+        return { crop_pct: plan.crop_pct, zoom: plan.zoom, units: plan.units, segments: plan.segments, points, algorithm: plan.algorithm || 'nrs-stabilize-1', excluded: plan.excluded || null, headroom: plan.headroom || null, heads_error: a.heads_error || null };
       }
       case '/api/restore/stab/cancel':
         st.stabAbort?.abort();

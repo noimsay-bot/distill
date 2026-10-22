@@ -57,7 +57,7 @@ test('WB2 변환표(직선 보간) = 정확한 곡선, 차이는 10비트 한 �
   }
 });
 
-test('WB2 예전 프로젝트(algorithm 없음) = v1, 새 프로젝트 = v2, 값 검사', () => {
+test('WB2 예전 프로젝트(algorithm 없음) = v1, v2 값 그대로, 새 프로젝트 = v3, 값 검사', () => {
   const v = { color_space: 'bt709', color_transfer: 'bt709' };
   const old = resolveColor(v, { temperature: 10 });
   assert.equal(old.algorithm, WB_ALGORITHM);
@@ -65,7 +65,7 @@ test('WB2 예전 프로젝트(algorithm 없음) = v1, 새 프로젝트 = v2, 값
   const neu = resolveColor({ ...v, color_transfer: 'iec61966-2-1' }, { algorithm: WB_ALGORITHM_V2 });
   assert.equal(neu.curve, 'iec61966-2-1');
   assert.doesNotThrow(() => structuredClone(neu), '작업자 스레드로 넘길 수 없음');
-  assert.equal(defaultFilters().find((x) => x.id === 'white_balance').params.algorithm, WB_ALGORITHM_V2);
+  assert.equal(defaultFilters().find((x) => x.id === 'white_balance').params.algorithm, 'nrs-white-balance-3'); // 새 프로젝트 기본은 v3(D-078). v2로 저장된 프로젝트는 v2 그대로
   assert.throws(() => validateWbParams({ algorithm: 'nrs-white-balance-9' }), (e) => e.code === 'BAD_PARAM');
   validateWbParams({ algorithm: WB_ALGORITHM });
   // v1 결과는 예전 식 그대로(감마 영역 이득 = 선형 이득^0.45)

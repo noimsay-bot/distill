@@ -6,6 +6,9 @@
 <title>뉴스 원본 편집기</title>
 <link rel="stylesheet" href="/static/fc-theme.css">
 <style>
+  /* 화이트밸런스 기준 카드·제안(D-078) */
+  .card-panel { border: 1px solid var(--line, #3a414c); border-radius: 6px; padding: 8px; margin: 8px 0; }
+  .swatch { display: inline-block; width: 22px; height: 16px; border: 1px solid #000; border-radius: 3px; vertical-align: middle; margin-right: 4px; }
 /* 편집 모드(기본): 모니터 하나 + 빈/팔레트 + 컷편집 타임라인 — 컷편집과 출력을 빠르게
    복구 모드: 왼쪽 원본(플레이어) | 오른쪽 복구 결과(레코더) + 복구 팔레트 + 클립 타임라인 (EDIUS 배치 참고) */
 html, body { height: 100%; overflow: hidden; }
@@ -265,7 +268,7 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
     <section class="fc-panel monitor" id="pPlayer">
       <div class="fc-tabs"><span class="tab on"><span class="plabel">원본</span>플레이어<span class="listen">듣는 중</span></span>
         <div class="tools">
-          <div class="seg" id="mTarget" title="편집할 마스크"><button data-id="face1" class="on">인물</button><button data-id="wb1">WB1</button><button data-id="wb2">WB2</button></div>
+          <div class="seg" id="mTarget" title="편집할 마스크"><button data-id="face1" class="on">인물</button><button data-id="wb1">WB1</button><button data-id="wb2">WB2</button><button data-id="head1" title="흔들림 헤드룸 보호 영역(머리카락·모자까지 머리 전체를 그리세요)">머리</button></div>
           <div class="seg" id="mType"><button data-m="ellipse" class="on" title="타원">◯</button><button data-m="polygon" title="다각형">⬠</button><button data-m="wand" title="마법봉: 클릭한 곳과 색·밝기가 비슷하고 이어진 영역을 선택">🪄</button></div>
           <span class="row small" id="wandBox" style="display:none;gap:4px" title="허용 범위: 클릭한 색과 얼마나 다른 색까지 포함할지"><span class="hint">허용</span><input type="range" id="wandTol" min="0" max="100" step="1" value="30" style="width:70px"><span class="mono" id="wandTolV">30</span></span>
           <span class="row small" id="angBox" style="display:none;gap:4px" title="타원 회전(도, + = 시계 방향). 지금 프레임에 키프레임으로 저장합니다. 플레이어에서 타원 위 동그란 손잡이를 끌어도 됩니다(Shift: 15° 단위)."><span class="hint">회전</span><input type="number" id="mAngle" min="-180" max="180" step="1" value="0" style="width:56px"><span class="hint">°</span><button class="btn icon" id="mAngle0" title="회전 0°로">0°</button></span>
@@ -311,6 +314,7 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
             <button class="btn primary" id="playBtn" disabled>▶ 재생</button>
             <button class="btn small" id="loopBtn" title="작업 구간(I~O)을 끊김 없이 반복 재생">↻ 반복</button>
             <div class="seg" id="ab"><button data-k="orig">A 원본</button><button data-k="processed" class="on">B 복구</button><button data-k="removed">제거 성분</button></div>
+            <label class="small" title="비교 청취 전용: 복구음을 원본과 같은 라우드니스로 들려줍니다(재생 이득만). 렌더 결과·프로젝트 설정에는 들어가지 않습니다."><input type="checkbox" id="listenMatch"> 청취 음량 맞춤<span class="muted" id="listenMatchDb"></span></label>
             <span class="tc" id="tc">--:--:--:--</span>
             <span class="small muted" id="selInfo"></span>
           </div>
@@ -410,7 +414,18 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
             <div class="chans" id="aChans"></div>
             <div class="pdesc" style="margin-top:3px">체크한 채널만 잡음을 줄이고, 나머지 채널은 원본 그대로 둡니다. 채널마다 다른 목소리가 들어 있으면 채널마다 따로 설정합니다 — 파형 위 CH 탭으로 채널을 고르면 아래 값이 그 채널 것이 됩니다. 자동 복구도 켠 채널마다 따로 잽니다.</div>
             <div class="small" id="aEditCh" style="margin-top:4px"></div>
+            <div class="sect">학습형 음성 분리 <span class="hint">(연구용 · 검증 전)</span></div>
+            <div class="pdesc">로컬에서 DeepFilterNet3를 돌려 말하는 도중 겹친 잡음까지 줄입니다(인터넷 사용 안 함). 기본 '마스크' 방식은 엔진 결과를 보고 원본 소리를 깎기만 합니다(이득 ≤ 1, 원본 위상 그대로 — 소리를 더하지 않음). 일반 잡음 억제이며, <b>주변 사람의 말소리는 잡음이 아니라 말소리로 남습니다</b>(대상 화자 분리는 지원하지 않음). 강하게 하면 작은 말·약한 자음도 함께 줄 수 있으니 '제거 성분'으로 확인하세요.</div>
+            <div class="row" style="flex-wrap:wrap"><select id="sepEngine" title="분리 엔진"><option value="none">끔</option><option value="dfn3">DeepFilterNet3 (연구용)</option></select>
+              <select id="sepMode" title="원본에 쓰는 방법"><option value="mask">마스크 — 원본에서 깎기만 (권장)</option><option value="direct">직접 — 엔진 출력 그대로 (연구)</option></select></div>
+            <div id="sepParams"></div>
+            <div class="small" id="sepStatus"></div>
             <div id="aParams"></div>
+            <div class="sect">음량 (분리·잡음 감소 뒤, 원음 혼합 앞)</div>
+            <div class="pdesc">셋 다 따로 켭니다. 넓은 대역 음량만 바꾸고 소리를 만들지 않습니다. 원음 혼합 0%·바이패스 구간은 원본 그대로입니다.</div>
+            <div id="dynParams"></div>
+            <div class="param"><label for="limitOn"><span>봉우리 제한</span><span class="hint">끄면 제한 없음</span></label><div class="pdesc">샘플 사이 봉우리(트루피크 근사)가 이 값을 넘지 않게 앞서 살짝 줄입니다. 실제 트루피크는 라우드니스 표에서 확인하세요.</div>
+              <div class="row"><input type="checkbox" id="limitOn"> 상한 <input type="number" id="limitDb" min="-20" max="0" step="0.5" style="width:60px"> dBTP</div></div>
             <div class="sect">잡음 샘플 구간</div>
             <div class="pdesc">말소리 없이 잡음만 있는 구간. 이 구간의 소리를 "잡음"으로 보고 전체에서 그만큼 줄입니다. 없으면 자동으로 추정합니다.</div>
             <div class="ranges" id="npBox"></div>
@@ -430,13 +445,13 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
               <button class="btn small" id="clearSk" disabled>키프레임 모두 지우기</button>
             </div>
             <div class="sect">EQ (사용자가 지정한 경우만)</div>
-            <div class="pdesc">특정 주파수를 올리거나 내립니다. 예: 3kHz를 조금 올리면 말소리가 또렷해집니다. 올리면 클리핑에 주의하세요.</div>
+            <div class="pdesc">특정 주파수를 올리거나 내립니다. 먹먹하면 3kHz를 1~3dB, 웅웅거리면 250Hz를 1~3dB 내리는 정도로 조금만 쓰세요(자동 복구는 측정해서 필요할 때만 제안). 올리면 잡음도 함께 커지고 클리핑에 주의하세요.</div>
             <div class="ranges" id="eqBox"></div>
             <div class="sect" style="margin-top:8px" title="다른 때 녹음한 음성(예: 다시 읽은 한 문장)을 기준 음성의 음색·크기에 맞춥니다. 말소리 구간의 평균 스펙트럼 차이로 EQ(±12dB)와 음량을 정해 클립 전체에 똑같이 겁니다. 소리를 만들지 않습니다.">톤 맞추기 (기준 음성)</div>
             <div class="ranges" id="matchBox"></div>
             <div class="row" style="margin-top:4px"><button class="btn small" id="setMatch" disabled>기준 파일…</button><button class="btn small" id="clearMatch" disabled>지우기</button></div>
             <div class="row" style="margin-top:6px"><button class="btn small" id="addEq" disabled>+ EQ 밴드</button><button class="btn small" id="resetAudio" disabled style="margin-left:auto">기본값</button></div>
-            <div class="hint" style="margin-top:8px">감쇠만 합니다(이득 ≤ 1). 녹음되지 않은 말이나 소리를 만들지 않으며, 잡음에 완전히 묻힌 말은 되살릴 수 없습니다.</div>
+            <div class="hint" style="margin-top:8px">잡음 처리는 감쇠만 합니다(이득 ≤ 1, 학습형 분리 '직접' 방식은 예외 — 연구용). 녹음되지 않은 말이나 소리를 만들지 않으며, 잡음에 완전히 묻힌 말은 되살릴 수 없습니다. 근접 마이크로 녹음한 것과 같아진다는 보장은 없습니다.</div>
           </div>
           <div class="vt" data-tab="expo">
             <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
@@ -447,7 +462,7 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
               <div class="row" style="margin-top:6px;gap:6px"><button class="btn small" id="faceAuto" title="클립 전체에서 가장 큰 얼굴을 찾아 따라가는 타원 마스크를 만듭니다">얼굴 자동 마스크</button><button class="btn small" id="facePick" title="플레이어에서 따라갈 얼굴을 클릭합니다">얼굴 골라서</button><button class="btn small" id="faceCancel" style="display:none">취소</button></div>
               <div class="pdesc">Windows 내장 얼굴 검출기로 얼굴 위치만 찾습니다(누구인지 판별하지 않음). 놓친 구간은 마지막 위치를 유지하고 알려 줍니다. 경계 부드럽게(Feather)는 얼굴 폭의 25%로 맞추며 아래에서 조절합니다.</div>
               <div class="autonote" id="faceNote"></div>
-              <div class="fx-head"><input type="checkbox" id="eEnabled"><b>인물 노출 사용</b><span class="tools hint">nrs-masked-exposure-2</span></div>
+              <div class="fx-head"><input type="checkbox" id="eEnabled"><b>인물 노출 사용</b><select id="eAlgo" class="tools" title="노출 알고리즘"><option value="nrs-masked-exposure-3">v3 (원본 기준 마스크·얼굴 중심)</option><option value="nrs-masked-exposure-2">v2 (예전 프로젝트)</option></select></div>
               <label class="enable" id="assumeBox" style="margin-top:8px;display:none"><input type="checkbox" id="eAssume"><span><b>BT.709 감마로 간주</b><br><span class="hint">원본에 전송 특성 정보가 없습니다. 직접 선택해야 계산·렌더합니다.</span></span></label>
               <div class="pdesc" style="margin-top:6px">마스크: 플레이어(원본)에서 "인물"을 고르고 얼굴·상반신을 드래그해 그립니다. 마스크 밖은 바뀌지 않습니다.</div>
               <div id="eParams"></div>
@@ -478,7 +493,16 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
               <div class="autonote" id="autoNote_stab"></div>
               <div class="row" style="margin-top:5px"><button class="btn small" id="stabCancel" style="display:none">분석 취소</button></div>
               <div class="step2">자이로가 없는 영상의 기존 픽셀만 이동합니다. 분석 뒤 원본/결과와 화면 가장자리를 확인하세요.</div>
-              <div class="fx-head"><input type="checkbox" id="sEnabled"><b>흔들림 보정 사용</b><span class="tools hint">nrs-stabilize-1</span></div>
+              <div class="fx-head"><input type="checkbox" id="sEnabled"><b>흔들림 보정 사용</b><select id="sAlgo" class="tools" title="경로 계획"><option value="nrs-stabilize-2">v2 (헤드룸 보호·의도 동작 보존)</option><option value="nrs-stabilize-1">v1 (예전 프로젝트)</option></select></div>
+              <div class="v2only">
+                <label class="enable" style="margin-top:4px"><input type="checkbox" id="sHeadroom"><span><b>헤드룸 보호</b> (기본 켬)<br><span class="hint">머리(머리카락·모자 포함) 위 여백을 원본보다 줄이지 않습니다. 얼굴 검출이 없는 구간은 위 가장자리를 자르지 않습니다. 플레이어에서 "머리" 마스크로 보호 영역을 직접 그릴 수 있습니다.</span></span></label>
+                <label class="enable"><input type="checkbox" id="sAbsent"><span>이 클립에는 사람이 없음(직접 확인) <span class="hint">— 켜면 머리 위 여백 검사를 하지 않습니다</span></span></label>
+                <label class="enable"><input type="checkbox" id="sAutoIntent"><span>급한 팬·틸트·줌 자동으로 보정 제외 <span class="hint">— 의도한 카메라 동작은 그대로 둡니다</span></span></label>
+                <div class="sect">보정 제외 구간 (의도한 동작)</div>
+                <div class="ranges" id="sExBox"></div>
+                <div class="row" style="margin-top:4px"><button class="btn small" id="sExAdd">작업 구간(I~O) → 보정 제외</button></div>
+                <div class="small" id="sPlanInfo" style="margin-top:4px"></div>
+              </div>
               <div class="param"><label for="sMode"><span>모드</span></label><div class="pdesc">부드러운 이동은 패닝을 유지하고, 고정은 삼각대처럼 화면을 고정하려고 합니다.</div><select id="sMode"><option value="smooth">부드러운 이동</option><option value="tripod">고정</option></select></div>
               <div class="row" style="margin:4px 0 6px" title="어깨에 메고 걸으며 찍은 영상처럼 위아래 출렁임이 큰 클립용. 평활 3초 · 세로 보정 강화 100 · 최대 크롭 12%(화면이 약 10% 확대될 수 있음). 실제 0156CB에서 느린 세로 출렁임 16 → 8px(D-070).">
                 <span class="hint" style="margin-right:6px">프리셋</span><button class="btn small" id="stabPresetSmooth">더 부드럽게 (걷기 촬영)</button>
@@ -498,8 +522,14 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
               <div class="step2">자동 복구 뒤 조명이 섞인 곳은 영역(WB1·WB2)으로 따로 맞추세요.</div>
               <div class="fx-head"><input type="checkbox" id="wEnabled"><b>화이트밸런스 사용</b><select id="wAlgo" class="tools" title="계산 방식: v2는 원본 감마 곡선을 정확히 따라 어두운 곳까지 맞습니다. v1은 예전 프로젝트를 같은 결과로 다시 렌더할 때만."><option value="nrs-white-balance-2">v2 (정확한 감마 곡선)</option><option value="nrs-white-balance-1">v1 (근사, 예전 프로젝트)</option></select></div>
               <label class="enable" id="wAssumeBox" style="margin-top:8px;display:none"><input type="checkbox" id="wAssume"><span><b>BT.709로 간주</b><br><span class="hint">원본에 색 행렬·감마 정보가 없습니다. 직접 선택해야 계산·렌더합니다.</span></span></label>
+              <div id="wbCard" class="card-panel" style="display:none">
+                <div class="small" id="wbCardInfo"></div>
+                <div class="pdesc">플레이어의 상자를 <b>실제로 흰색·회색인 물체이며, 기준으로 삼을 조명을 받고 있는 영역</b> 위에 놓으세요(끌어 옮기기·모서리로 크기). 상자 아래 원본 픽셀을 잽니다 — 화면의 카드가 빛을 재는 것은 아닙니다. 노란 벽처럼 색이 있는 물체를 고르면 그 색이 지워지고, 얼굴은 기준이 아닙니다.</div>
+                <div class="row"><button class="btn small primary" id="wbMeasure">기준 측정</button><button class="btn small" id="wbCardClose">카드 닫기</button></div>
+              </div>
+              <div id="wbProp" class="card-panel" style="display:none"></div>
               <div id="wbBlocks"></div>
-              <div class="hint" style="margin-top:8px">선형광 기준 채널 이득(밝기 유지)만 씁니다. 채널이 잘린 곳의 색은 복구할 수 없습니다.</div>
+              <div class="hint" style="margin-top:8px">선형광 기준 채널 이득(밝기 유지)만 씁니다. 채널이 잘린 곳의 색은 복구할 수 없습니다. 영상만으로 조명색·물체 고유색·카메라 설정 오류를 항상 가를 수는 없어, 촬영 당시 눈으로 본 색을 정확히 되살린다고 보장하지 않습니다.</div>
             </div>
           </div>
           <div class="vt" data-tab="scope">
@@ -595,6 +625,7 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
   </main>
 </div>
 <script src="/static/mask_geom.js"></script>
+<script src="/static/card_geom.js"></script>
 <script src="/static/restore.js"></script>
 <script src="/static/seq.js"></script>
 <script src="/static/bin.js"></script>

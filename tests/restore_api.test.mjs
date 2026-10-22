@@ -97,7 +97,7 @@ test('흔들림 API: 비활성 기본값 → 비동기 분석 → 설정·경로
   assert.ok(plan.body.points.length > 0 && plan.body.crop_pct <= s.params.max_crop + .01);
   const frame = await call('/api/restore/frame', { frame: 5 });
   assert.equal(frame.status, 200);
-  assert.ok(frame.body.frame.steps.some((x) => x.startsWith('nrs-stabilize-1')));
+  assert.ok(frame.body.frame.steps.some((x) => x.startsWith('nrs-stabilize-2'))); // 새 프로젝트 기본 = v2(D-077)
   const pf = path.join(ctx.dir, 'stab-project.json');
   assert.equal((await call('/api/restore/save', { file: pf })).status, 200);
   assert.equal((await call('/api/restore/open', { file: pf })).status, 200);
@@ -248,7 +248,8 @@ test('M3-gui WB 영역 마스크·회색 지점·노이즈 → 렌더', async (t
 
   const fr = await call('/api/restore/frame', { frame: 10 });
   assert.equal(fr.body.frame.applied, true);
-  assert.equal(fr.body.frame.steps.length, 3, JSON.stringify(fr.body.frame.steps)); // 노이즈, 전역 WB, 영역 WB
+  assert.equal(fr.body.frame.steps.length, 2, JSON.stringify(fr.body.frame.steps)); // 노이즈, WB v3(전역 + 영역을 한 번에, D-078)
+  assert.ok(fr.body.frame.steps[1].includes('global(t=15 m=0) region=wb1(total t=-30'), fr.body.frame.steps[1]);
   const out = path.join(ctx.dir, 'm3gui.mkv');
   await call('/api/restore/render', { output: out });
   const job = await waitJob();
@@ -395,7 +396,9 @@ test('AUTO-gui 자동 복구 제안 API(측정만 — 프로젝트는 바꾸지 
   for (const tool of ['audio', 'expo', 'dn', 'wb']) {
     const r = await call('/api/restore/auto', { tool, frame: 3 });
     assert.equal(r.status, 200, `${tool}: ${JSON.stringify(r.body)}`);
-    assert.ok(r.body.suggestion.params && r.body.suggestion.explain, tool);
+    // WB v3(새 프로젝트 기본, D-078): 무채색 근거가 없으면 값 없이 이유만(화면 평균 대체 없음)
+    if (tool === 'wb' && !r.body.suggestion.params) assert.ok(r.body.suggestion.warnings.some((w) => w.code === 'WB_NO_EVIDENCE'), JSON.stringify(r.body.suggestion));
+    else assert.ok(r.body.suggestion.params && r.body.suggestion.explain, tool);
   }
   assert.equal(JSON.stringify((await call('/api/restore/state')).body.project.clips[0].filters), before, '제안만 했는데 설정이 바뀜');
   assert.equal((await call('/api/restore/auto', { tool: 'zz' })).body.code, 'BAD_PARAM');

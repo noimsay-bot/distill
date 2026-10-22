@@ -39,7 +39,7 @@ const audioFilter = () => fxOf('audio_restore');
 const expoFilter = () => fxOf('masked_exposure');
 const maskById = (id) => S.project?.masks.find((m) => m.id === id);
 const MASK_LABEL = { face1: '인물 노출', wb1: 'WB 영역 1', wb2: 'WB 영역 2' };
-const MASK_COLOR = { face1: '#f0a040', wb1: '#3fc4b0', wb2: '#d466c8' };
+const MASK_COLOR = { face1: '#f0a040', wb1: '#3fc4b0', wb2: '#d466c8', head1: '#e6e04a' };
 const hasVideo = () => !!source()?.metadata.has_video && !!S.info?.video?.length;
 const totalFrames = () => frameTimes?.length || S.project?.clips[0].out_frame_exclusive || 0;
 const duration = () => S.info?.duration || source()?.metadata.duration || 0;
@@ -323,10 +323,19 @@ const PARAMS = [
   { k: 'attack_ms', name: 'Attack (ms)', min: 1, max: 500, step: 1, desc: '잡음 감쇠가 풀리는(소리가 돌아오는) 빠르기. 짧으면 말 첫소리가 덜 눌리지만, 너무 짧으면 잡음이 순간순간 새어 나올 수 있습니다.' },
   { k: 'release_ms', name: 'Release (ms)', min: 1, max: 2000, step: 10, desc: '잡음 감쇠가 걸리는 빠르기. 길면 부드럽게 이어지지만 말이 끝난 뒤 잡음이 잠깐 남고, 짧으면 말 끝이 툭 끊겨 들릴 수 있습니다.' },
 ];
+// 학습형 분리(D-073): separation = { engine, strength, mode } — 채널별 값
+const SEP_PARAMS = [{ k: 'strength', name: '분리 강도', min: 0, max: 100, step: 1, def: 0, hint: '감쇠 한계 = 0.5 × 값 dB (100 → 50dB)', desc: '엔진이 잡음이라고 본 성분을 얼마나 줄일지. 0이면 처리하지 않습니다. 낮추면 엔진 결과와 원음이 섞여 자연스러워지고 작은 말·자음 손상이 줄어듭니다.' }];
+// 음량 단계(D-073)
+const DYN_PARAMS = [
+  { k: 'level', name: '말소리 레벨링 (%)', min: 0, max: 100, step: 5, def: 0, hint: '목표와의 차이 × 값, ±12dB 안', desc: '말소리 크기를 목표 레벨 쪽으로 천천히(0.4초) 맞춥니다. 말이 없는 곳은 앞 말소리 이득을 그대로 둬 쉼의 잡음을 따로 키우지 않습니다. 작은 목소리를 키우면 남은 잡음도 함께 커집니다.' },
+  { k: 'level_target_db', name: '레벨링 목표 (dBFS)', min: -40, max: -10, step: 1, def: -26, desc: '말하는 동안의 평균 크기(RMS) 목표.' },
+  { k: 'compress', name: '완만한 압축 (%)', min: 0, max: 100, step: 5, def: 0, hint: '최대 3:1', desc: '말소리 중앙 레벨 + 6dB를 넘는 큰 소리만 부드럽게 줄여 크기 차이를 좁힙니다. 줄이기만 합니다.' },
+];
+const sepOf = (p) => ({ engine: 'none', strength: 0, mode: 'mask', ...(p.separation || {}) });
 let audioBuilt = false;
 function renderAudioPanel() {
   const f = audioFilter();
-  for (const id of ['aEnabled', 'aAlgo', 'setNp', 'addBp', 'addEq', 'resetAudio', 'addSk', 'clearSk']) $(id).disabled = !f;
+  for (const id of ['aEnabled', 'aAlgo', 'setNp', 'addBp', 'addEq', 'resetAudio', 'addSk', 'clearSk', 'sepEngine', 'sepMode', 'limitOn', 'limitDb']) $(id).disabled = !f;
   if (!f) { for (const id of ['npBox', 'bpBox', 'eqBox', 'skBox', 'matchBox']) setHtml($(id), '<div class="hint">—</div>'); $('setMatch').disabled = $('clearMatch').disabled = true; return; }
   const p = effP();
   $('aEnabled').checked = f.enabled;
@@ -339,8 +348,21 @@ function renderAudioPanel() {
       고조파 <input type="number" id="notchH" min="0" max="8" step="1" style="width:50px"></div></div>`);
     $('notch').onchange = () => queueParams({ notch_hz: Number($('notch').value) });
     $('notchH').onchange = () => queueParams({ notch_harmonics: Math.min(8, Math.max(0, Math.round(Number($('notchH').value) || 0))) });
+    buildParams($('sepParams'), 's', SEP_PARAMS, (k, v) => queueParams({ separation: { ...sepOf(effP()), engine: $('sepEngine').value, [k]: v } }));
+    buildParams($('dynParams'), 'd', DYN_PARAMS, (k, v) => queueParams({ [k]: v }));
   }
   fillParams('a', PARAMS, p);
+  const sp = sepOf(p);
+  $('sepEngine').value = sp.engine;
+  $('sepMode').value = sp.mode;
+  fillParams('s', SEP_PARAMS, sp);
+  for (const id of ['sepMode', 'sr_strength', 'sn_strength']) $(id).disabled = sp.engine === 'none';
+  const cap = S.capabilities?.separation;
+  setHtml($('sepStatus'), cap ? (cap.available ? `<span class="faint">엔진: ${esc(cap.message)}</span>` : `<span style="color:#f1867b">${esc(cap.message)}</span>`) : '');
+  fillParams('d', DYN_PARAMS, p);
+  $('limitOn').checked = p.limit_db != null;
+  $('limitDb').value = p.limit_db ?? -1;
+  $('limitDb').disabled = p.limit_db == null;
   renderChannels();
   const n = nChannels(), on = selectedChannels().includes(waveCh), own = !!f.params.channel_params?.[waveCh];
   $('aEditCh').innerHTML = n > 1 ? `<b>CH${waveCh + 1} 설정</b> · ${on ? '복구 켜짐' : '<span style="color:#f1867b">이 채널은 복구 꺼짐(원본 그대로)</span>'} · ${own ? '이 채널만의 값' : '공통 값 사용 중(고치면 이 채널만 바뀜)'} — 위 CH 탭으로 채널을 바꿉니다.` : '';
@@ -430,7 +452,11 @@ function renderMatch(p) {
        <div class="row">강도 <input type="number" min="0" max="100" style="width:52px" data-m="amount" value="${m.amount ?? 100}">% <label><input type="checkbox" data-m="level" ${m.level !== false ? 'checked' : ''}> 음량도 맞춤</label></div>`);
 }
 $('addEq').onclick = () => setParams({ eq: [...(effP().eq || []), { freq_hz: 3000, gain_db: 0, q: 1 }] });
-$('resetAudio').onclick = () => setParams({ algorithm: 'nrs-spectral-attenuation-2', strength: 0, strength_keyframes: [], wet: 100, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, bypass_ranges: [], attack_ms: 50, release_ms: 300, speech_protect: 50, tonal_suppress: 0, gate: 0, declick: 0, dereverb: 0, thump: 0, match: null });
+$('resetAudio').onclick = () => setParams({ algorithm: 'nrs-spectral-attenuation-2', strength: 0, strength_keyframes: [], wet: 100, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, bypass_ranges: [], attack_ms: 50, release_ms: 300, speech_protect: 50, tonal_suppress: 0, gate: 0, declick: 0, dereverb: 0, thump: 0, match: null, separation: null, level: 0, level_target_db: -26, compress: 0, limit_db: null });
+$('sepEngine').onchange = () => setParams({ separation: $('sepEngine').value === 'none' ? null : { ...sepOf(effP()), engine: $('sepEngine').value } });
+$('sepMode').onchange = () => setParams({ separation: { ...sepOf(effP()), mode: $('sepMode').value } });
+$('limitOn').onchange = () => setParams({ limit_db: $('limitOn').checked ? Math.min(0, Math.max(-20, Number($('limitDb').value) || -1)) : null });
+$('limitDb').onchange = () => { if ($('limitOn').checked) setParams({ limit_db: Math.min(0, Math.max(-20, Number($('limitDb').value) || -1)) }); };
 $('aEnabled').onchange = () => sendFilter({ enabled: $('aEnabled').checked });
 $('aAlgo').onchange = () => setParams({ algorithm: $('aAlgo').value });
 $('setNp').onclick = () => {
@@ -448,7 +474,7 @@ function flushParams() { clearTimeout(timer); const p = pending; pending = {}; r
 function setParams(p) { sendFilter({ params: routeParams(p) }); }
 // 음성 채널별 설정: 채널이 둘 이상이면 강도·잡음 샘플 등은 지금 고른 채널(waveCh)에만 쓴다(channel_params[채널]).
 // 알고리즘·처리할 채널은 공통. 채널마다 다른 목소리가 들어 있는 P2 4채널을 채널별로 복구하기 위해(사용자 요청)
-const CH_KEYS = ['strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'eq', 'noise_profile', 'bypass_ranges', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match'];
+const CH_KEYS = ['strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'eq', 'noise_profile', 'bypass_ranges', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'separation', 'level', 'level_target_db', 'compress', 'limit_db'];
 const chParams = (ch) => { const b = audioFilter()?.params || {}; return { ...b, ...(b.channel_params?.[ch] || {}) }; };
 const effP = () => (nChannels() > 1 ? chParams(waveCh) : audioFilter()?.params || {});
 function routeParams(p) {
@@ -503,9 +529,10 @@ async function makePreview(keepPos = false) {
     $('playBtn').disabled = false;
     $('pvWarn').innerHTML = pv.warnings.map((w) => `<div>${esc(w.message)}</div>`).join('');
     const st = pv.stats;
-    status($('pvStatus'), `${tcOf(pv.start)} ~ ${tcOf(pv.end)} · ${pv.channels}ch ${pv.sample_rate}Hz · ${pv.samples.toLocaleString()} 샘플 · ${pv.pipeline.join(' → ')}${st ? ` · 최대 이득 ${st.max_gain.toFixed(3)} (≤1)` : ''}`, 'ok');
+    status($('pvStatus'), `${tcOf(pv.start)} ~ ${tcOf(pv.end)} · ${pv.channels}ch ${pv.sample_rate}Hz · ${pv.samples.toLocaleString()} 샘플 · ${pv.pipeline.join(' → ')}${st?.max_gain != null ? ` · 최대 이득 ${st.max_gain.toFixed(3)} (≤1)` : ''}${pv.context?.full_clip ? ' · 클립 전체 문맥으로 처리(렌더와 같음)' : ''}`, 'ok');
     drawAll();
     renderLoudness();
+    renderListenMatch();
     drawTimeline();
     if (wasPlaying) play();
   } catch (e) {
@@ -546,7 +573,7 @@ async function play() {
     const s = ctx.createBufferSource(), g = ctx.createGain(), split = ctx.createChannelSplitter(buffers[k].numberOfChannels), mono = ctx.createGain();
     s.buffer = buffers[k];
     s.loop = loopOn;
-    g.gain.value = k === abKind ? 1 : 0;
+    g.gain.value = k === abKind ? abGain(k) : 0;
     s.connect(split);
     split.connect(mono, Math.min(waveCh, buffers[k].numberOfChannels - 1));
     mono.connect(g).connect(ctx.destination);
@@ -575,11 +602,18 @@ function setAb(k) {
   [...$('ab').children].forEach((b) => b.classList.toggle('on', b.dataset.k === k));
   $('pPlayer').classList.toggle('listening', k === 'orig');
   $('pRecorder').classList.toggle('listening', k !== 'orig');
-  if (nodes) for (const n of nodes) n.g.gain.setValueAtTime(n.k === k ? 1 : 0, ctx.currentTime);
+  if (nodes) for (const n of nodes) n.g.gain.setValueAtTime(n.k === k ? abGain(n.k) : 0, ctx.currentTime);
   document.querySelectorAll('.wave[data-k]').forEach((w) => w.classList.toggle('dimmed', KINDS.includes(w.dataset.k) && w.dataset.k !== k));
   drawSpec();
 }
 $('ab').onclick = (e) => { const k = e.target.dataset.k; if (k) setAb(k); };
+// 비교 청취용 음량 맞춤(D-073): 복구음을 원본과 같은 라우드니스로 — 재생 이득만, 렌더·프로젝트 설정 아님(명세 §4 같은 레벨 비교)
+function abGain(k) {
+  const d = S.preview?.listen_match_db;
+  return k === 'processed' && $('listenMatch').checked && Number.isFinite(d) ? 10 ** (Math.max(-30, Math.min(30, d)) / 20) : 1;
+}
+function renderListenMatch() { const d = S.preview?.listen_match_db; $('listenMatchDb').textContent = Number.isFinite(d) && $('listenMatch').checked ? ` (복구음 ${d >= 0 ? '+' : ''}${d}dB)` : ''; }
+$('listenMatch').onchange = () => { renderListenMatch(); if (nodes) for (const n of nodes) n.g.gain.setValueAtTime(n.k === abKind ? abGain(n.k) : 0, ctx.currentTime); };
 renderOpened();
 // 모니터를 누르면 그쪽 소리로 전환: 원본 플레이어 = A 원본, 복구 레코더 = B 복구(재생 중이면 같은 위치에서 바로 바뀜)
 $('pPlayer').addEventListener('pointerdown', () => setAb('orig'));
@@ -886,9 +920,11 @@ function shapeAt(mask, n) {
   return { points: a.points.map((p, j) => [l(p[0], b.points[j][0]), l(p[1], b.points[j][1])]) };
 }
 const EPARAMS = [
-  { k: 'ev', name: '노출 (EV, 스톱)', min: -3, max: 3, step: 0.05, hint: '선형광 기준 ×2^EV', desc: '마스크 안을 얼마나 밝게(+) 또는 어둡게(−) 할지. +1이면 빛의 양이 두 배인 것처럼 밝아집니다. 역광 얼굴은 보통 +0.5~+1.5.' },
-  { k: 'relight', name: '채움광 (%)', min: 0, max: 100, step: 5, def: 0, desc: '얼굴 전체를 똑같이 밝히지 않고, 그늘진 곳은 더 · 이미 밝은 곳은 덜 올립니다(반사판으로 빛을 채우듯). 피부 결과 입체감이 남아 자연스럽습니다. 0이면 예전처럼 똑같이 밝힙니다.' },
-  { k: 'skin_mask', name: '인물 모양 마스크 (%)', min: 0, max: 100, step: 5, def: 0, desc: '그린 영역 안에서 얼굴 가운데의 실제 피부색과 닮은 곳(얼굴·목·귀)만 밝히고, 원본 윤곽을 따라 경계를 다듬습니다. 동그랗게 밝아지는 대신 얼굴 모양대로 밝아집니다. 영역을 넉넉히 넓혀 두세요.' },
+  { k: 'ev', name: '얼굴 밝기 (EV, 스톱)', min: -3, max: 3, step: 0.05, hint: '선형광 기준 ×2^EV', desc: '마스크 안을 얼마나 밝게(+) 또는 어둡게(−) 할지. +1이면 빛의 양이 두 배인 것처럼 밝아집니다. 역광 얼굴은 보통 +0.5~+1.5.' },
+  { k: 'relight', name: '그늘 보정 — 채움광 (%)', min: 0, max: 100, step: 5, def: 0, desc: '얼굴 전체를 똑같이 밝히지 않고, 그늘진 곳은 더 · 이미 밝은 곳은 덜 올립니다(반사판으로 빛을 채우듯). 피부 결과 입체감이 남아 자연스럽습니다. 0이면 예전처럼 똑같이 밝힙니다.' },
+  { k: 'skin_mask', name: '인물 모양 마스크 (%)', min: 0, max: 100, step: 5, def: 0, desc: '그린 영역 안에서 얼굴 가운데의 실제 피부색과 닮은 곳(얼굴·목·귀)만 밝히고, 원본 윤곽을 따라 경계를 다듬습니다. 동그랗게 밝아지는 대신 얼굴 모양대로 밝아집니다. 영역을 넉넉히 넓혀 두세요. v3는 얼굴 안쪽(눈·입·수염·그늘)을 색과 관계없이 함께 밝혀 얼룩지지 않게 합니다.' },
+  { k: 'shading', name: '명암 보존 (%)', min: 0, max: 100, step: 5, def: 0, hint: 'v3', desc: '그늘 보정이 얼마나 큰 그늘만 채울지. 높을수록 코·볼·턱의 작은 그늘(입체감)은 그대로 두고 얼굴 반쪽 같은 큰 그늘만 밝힙니다. 낮추면 얼굴이 평평해질 수 있습니다.' },
+  { k: 'highlight', name: '하이라이트 보호 (%)', min: 0, max: 100, step: 5, def: 0, hint: 'v3', desc: '이마·코·안경 반사처럼 이미 밝은 곳이 하얗게 잘리지 않도록 위쪽을 부드럽게 누릅니다(원본보다 어둡게는 하지 않음).' },
   { k: 'shadows', name: '그림자', min: -100, max: 100, step: 1, desc: '어두운 부분만 들어 올리거나 눌러 줍니다. 밝은 곳은 거의 그대로라 얼굴 그늘을 펴는 데 좋습니다.' },
   { k: 'midtones', name: '중간톤', min: -100, max: 100, step: 1, desc: '중간 밝기(피부톤 대부분)를 밝게(+) 또는 어둡게(−). 검정과 흰색은 그대로 둡니다.' },
   { k: 'contrast', name: '대비', min: -50, max: 100, step: 1, desc: '밝은 곳과 어두운 곳의 차이. 높이면 또렷해지고, 낮추면 부드럽고 평평해집니다.' },
@@ -896,6 +932,8 @@ const EPARAMS = [
   { k: 'feather', name: 'Feather (px)', min: 0, max: 500, step: 1, hint: '경계 부드럽게', desc: '마스크 가장자리를 몇 픽셀에 걸쳐 부드럽게 섞을지. 0이면 경계가 칼로 자른 듯 보입니다. 플레이어의 가는 점선 두 개가 섞이기 시작하는 곳과 끝나는 곳입니다. 얼굴 자동 마스크는 얼굴 폭의 50%로 시작합니다.' },
   { k: 'expand', name: '마스크 확대/축소 (px)', min: -200, max: 200, step: 1, desc: '그린 마스크를 바깥(+)으로 넓히거나 안쪽(−)으로 줄입니다.' },
   { k: 'mix', name: '효과 강도 (%)', min: 0, max: 100, step: 1, def: 100, desc: '보정 결과와 원본을 섞는 비율. 낮추면 보정이 약해집니다.' },
+  { k: 'target_pct', name: '자동 제안 목표 밝기 (%)', min: 10, max: 80, step: 1, def: 42, hint: '자동 복구에만', desc: '자동 복구(인물 노출)가 피부 밝은 면을 이 밝기(Y′)까지 올리도록 제안합니다. 렌더에 직접 쓰이지 않습니다.' },
+  { k: 'max_ev', name: '자동 제안 최대 보정 (스톱)', min: 0, max: 3, step: 0.1, def: 1.5, hint: '자동 복구에만', desc: '자동 복구가 제안하는 얼굴 밝기의 상한.' },
 ];
 const DPARAMS = [
   { k: 'strength', name: '휘도 노이즈 감소', min: 0, max: 100, step: 1, hint: '잡음 범위 σ = 값 × 6%', desc: '어두운 곳에서 생기는 자글자글한 밝기 잡음을 얼마나 줄일지. 높을수록 매끈하지만 너무 높으면 피부·옷 질감이 뭉개집니다.' },
@@ -909,13 +947,40 @@ const SPARAMS = [
   { k: 'vertical', name: '세로 보정 강화', min: 0, max: 100, step: 5, def: 0, desc: '카메라를 어깨에 메고 걸을 때 생기는 위아래 출렁임을 더 세게 잡습니다. 세로만 더 길게 평활하고, 크롭 여백이 모자라면 가로 보정을 먼저 줄이고 세로 보정은 남깁니다.' },
 ];
 const WPARAMS = [
-  { k: 'temperature', name: '색온도', min: -100, max: 100, step: 1, hint: '− 차갑게 / + 따뜻하게', desc: '화면 색을 파랑(−) 또는 주황(+) 쪽으로 옮깁니다. 전구 조명으로 누렇게 나왔으면 − 쪽으로.' },
+  { k: 'temperature', name: '색온도 (상대값)', min: -100, max: 100, step: 1, hint: '− 차갑게 / + 따뜻하게 · 켈빈 아님', desc: '화면 색을 파랑(−) 또는 주황(+) 쪽으로 옮깁니다. 실제 조명 온도(K)가 아니라 보정량입니다. 전구 조명으로 누렇게 나왔으면 − 쪽으로.' },
   { k: 'tint', name: '틴트', min: -100, max: 100, step: 1, hint: '− 녹색 / + 마젠타', desc: '초록(−)과 분홍(+) 사이를 맞춥니다. 형광등·LED로 초록빛이 돌면 + 쪽으로.' },
 ];
-const RPARAMS = [...WPARAMS,
+// 화이트밸런스 v3(D-078): 블록 = 전역 · WB 영역 1·2 · 인물 우선. 기준 측정이 있으면 '현장 색감'과 '보정 강도'로, 없으면 색온도·틴트를 직접
+const WB_BLOCKS = ['global', 'wb1', 'wb2', 'person'];
+const WB_TITLE = { global: '기본 보정 (화면 전체)', wb1: 'WB 영역 1', wb2: 'WB 영역 2', person: '인물 우선 (선택)' };
+const LPARAMS = [
+  { k: 'look_temperature', name: '현장 색감 — 따뜻함/차가움', min: -60, max: 60, step: 1, hint: '+ 따뜻하게 남김', desc: '보정 뒤 기준 물체에 남길 색 기운입니다. 0이면 기준 물체를 회색으로 맞춥니다. 기본값은 원래 색 기운의 30%를 남깁니다(노란 조명 분위기를 다 지우지 않게).' },
+  { k: 'look_tint', name: '현장 색감 — 틴트', min: -60, max: 60, step: 1, desc: '보정 뒤 남길 초록(−)·분홍(+) 기운.' },
+  { k: 'strength', name: '보정 강도 (%)', min: 0, max: 100, step: 1, def: 100, desc: '원본에서 위 목표 색감까지 얼마나 옮길지. 낮추면 카메라의 잘못된 색 편차도 그만큼 남습니다 — 분위기를 남기려면 강도보다 현장 색감을 쓰세요.' },
+];
+const XPARAMS = [
   { k: 'feather', name: 'Feather (px)', min: 0, max: 500, step: 1, desc: '영역 가장자리를 부드럽게 섞는 폭(픽셀).' },
   { k: 'expand', name: '확대/축소 (px)', min: -200, max: 200, step: 1, desc: '영역을 바깥(+)으로 넓히거나 안쪽(−)으로 줄입니다.' },
-  { k: 'mix', name: '효과 강도 (%)', min: 0, max: 100, step: 1, def: 100, desc: '이 영역 보정을 얼마나 적용할지.' }];
+  { k: 'mix', name: '효과 강도 (%)', min: 0, max: 100, step: 1, def: 100, desc: '이 영역 보정을 얼마나 적용할지(겹친 영역은 더해지지 않고 섞입니다).' },
+];
+function wbBlock(b) { const p = fxOf('white_balance')?.params || {}; return b === 'global' ? p : b === 'person' ? p.person || {} : (p.regions || []).find((r) => r.mask_id === b) || null; }
+function setWbBlock(b, patch) {
+  if (b === 'global') queueFx('white_balance', patch);
+  else if (b === 'person') queueFx('white_balance', { person: { feather: 30, expand: 20, mix: 100, ...(fxOf('white_balance')?.params.person || {}), ...(fxPending.white_balance?.person || {}), ...patch } });
+  else setRegion(b, patch);
+}
+function lookPatch(blk, k, v) {
+  if (k === 'strength') return { strength: v };
+  const look = { temperature: 0, tint: 0, ...(blk?.look || {}) };
+  look[k === 'look_temperature' ? 'temperature' : 'tint'] = v;
+  return { look };
+}
+// 엔진(whitebalance_v3.mjs blockTotal)과 같은 식: 강도 × (중립에 필요 + 현장 색감)
+function wbTotal(blk) {
+  if (!blk?.reference?.needed) return { temperature: blk?.temperature || 0, tint: blk?.tint || 0 };
+  const s = (blk.strength ?? 100) / 100, L = blk.look || {}, c = (v) => Math.max(-100, Math.min(100, v));
+  return { temperature: c(s * (blk.reference.needed.temperature + (L.temperature || 0))), tint: c(s * (blk.reference.needed.tint + (L.tint || 0))) };
+}
 // 색상 범위 키 (HSL 세컨더리) — 마스크 안에서 고른 색만
 const KPARAMS = [
   { k: 'hue', name: '색상 (°)', min: 0, max: 360, step: 1, desc: '고를 색의 종류(색상환 각도). "색 고르기"로 화면을 클릭하면 자동으로 채워집니다.' },
@@ -966,12 +1031,18 @@ function buildVideoPanels() {
   buildParams($('eParams'), 'e', EPARAMS, (k, v) => queueFx('masked_exposure', { [k]: v }));
   buildParams($('dParams'), 'd', DPARAMS, (k, v) => queueFx('video_denoise', { [k]: v }));
   buildParams($('sParams'), 's', SPARAMS, (k, v) => queueFx('stabilize', { [k]: v }));
-  $('wbBlocks').innerHTML = ['global', 'wb1', 'wb2'].map((b) => `<div class="wbb" id="wbb_${b}">
-    <div class="sect">${b === 'global' ? '전역 (화면 전체)' : MASK_LABEL[b]}</div>
-    <div class="row"><button class="btn small" data-pick="${b}">회색 지점</button>${b === 'global' ? '' : `<button class="btn small" data-edit="${b}">마스크 편집</button>`}</div>
-    <div id="wbp_${b}"></div><div class="hint" id="wbh_${b}"></div>${b === 'global' ? '' : `<div class="keybox" id="key_${b}"></div>`}</div>`).join('');
-  buildParams($('wbp_global'), 'wg', WPARAMS, (k, v) => queueFx('white_balance', { [k]: v }));
-  for (const b of ['wb1', 'wb2']) buildParams($('wbp_' + b), 'w' + b, RPARAMS, (k, v) => setRegion(b, { [k]: v }));
+  $('wbBlocks').innerHTML = WB_BLOCKS.map((b) => `<div class="wbb" id="wbb_${b}">
+    <div class="sect">${WB_TITLE[b]}</div>
+    ${b === 'person' ? '<label class="enable"><input type="checkbox" id="wPerson"><span>인물 우선 켜기 <span class="hint">— 지정한 한 사람(얼굴 마스크)에만 추가 보정. 얼굴이 검출돼도 자동으로 켜지지 않습니다. 배경은 위 기본 보정 그대로.</span></span></label><div class="hint" id="wPersonMsg"></div>' : ''}
+    <div class="row"><button class="btn small v3only" data-card="${b}" title="플레이어 위에 상자를 놓고 그 아래 원본 픽셀을 잽니다">기준 카드</button><button class="btn small v2only" data-pick="${b}">회색 지점</button>${b.startsWith('wb') ? `<button class="btn small" data-edit="${b}">마스크 편집</button>` : ''}${b === 'person' ? '<button class="btn small" data-edit="face1">얼굴 마스크 보기</button>' : ''}</div>
+    <div id="wbref_${b}" class="v3only"><div class="small" id="wbri_${b}"></div><div id="wbl_${b}"></div><div class="row"><button class="btn small" data-unref="${b}">기준 해제(직접 조정)</button></div></div>
+    <div id="wbp_${b}"></div><div id="wbx_${b}"></div><div class="hint" id="wbh_${b}"></div>${b.startsWith('wb') ? `<div class="keybox" id="key_${b}"></div>` : ''}</div>`).join('');
+  for (const b of WB_BLOCKS) {
+    buildParams($('wbp_' + b), 'w' + b, WPARAMS, (k, v) => setWbBlock(b, { [k]: v }));
+    buildParams($('wbl_' + b), 'l' + b, LPARAMS, (k, v) => setWbBlock(b, lookPatch(wbBlock(b), k, v)));
+    if (b !== 'global') buildParams($('wbx_' + b), 'x' + b, XPARAMS, (k, v) => setWbBlock(b, { [k]: v }));
+  }
+  $('wPerson').onchange = () => setWbBlock('person', { enabled: $('wPerson').checked });
   for (const o of ['face1', 'wb1', 'wb2']) buildKeyBox(o);
 }
 function setRegion(id, patch) {
@@ -991,6 +1062,7 @@ function renderExpoPanel() {
   const v0 = S.info.video[0];
   const ex = expoFilter(), dn = fxOf('video_denoise'), wb = fxOf('white_balance'), stab = fxOf('stabilize');
   $('eEnabled').checked = ex.enabled;
+  $('eAlgo').value = ex.params.algorithm || 'nrs-masked-exposure-2'; // 값이 없으면 예전 프로젝트(v2)
   $('assumeBox').style.display = !v0.color_transfer || v0.color_transfer === 'unknown' ? '' : 'none';
   $('eAssume').checked = ex.params.assume_transfer === 'bt709';
   fillParams('e', EPARAMS, ex.params);
@@ -998,6 +1070,15 @@ function renderExpoPanel() {
   fillParams('d', DPARAMS, dn.params);
   $('dRadius').value = String(dn.params.temporal_radius || 0);
   $('sEnabled').checked = !!stab?.enabled;
+  // 흔들림 v2(D-077)
+  const sp = stab?.params || {}, v2 = sp.algorithm === 'nrs-stabilize-2';
+  $('sAlgo').value = sp.algorithm || 'nrs-stabilize-1';
+  document.querySelectorAll('.v2only').forEach((e) => (e.style.display = v2 ? '' : 'none'));
+  $('sHeadroom').checked = sp.headroom_protect !== false;
+  $('sAbsent').checked = !!sp.heads_absent;
+  $('sAutoIntent').checked = sp.auto_intent !== false;
+  const fpsS = S.info?.video[0] ? S.info.video[0].fps_num / S.info.video[0].fps_den : 30;
+  setHtml($('sExBox'), (sp.exclude_ranges || []).length ? sp.exclude_ranges.map(([a, b], i) => `<div><span class="mono">${tcOf(a / fpsS)} ~ ${tcOf((b + 1) / fpsS)}</span> (프레임 ${a}~${b})<button class="x" data-sx="${i}">✕</button></div>`).join('') : '<div class="hint">없음 — 자동 판정만</div>');
   $('sMode').value = stab?.params.mode || 'smooth';
   fillParams('s', SPARAMS, stab?.params || {});
   if (S.stabJob && !S.stabJob.finished) {
@@ -1009,15 +1090,7 @@ function renderExpoPanel() {
   $('wAssumeBox').style.display = needAssume ? '' : 'none';
   $('wAssume').checked = wb.params.assume_color === 'bt709';
   $('wAlgo').value = wb.params.algorithm || 'nrs-white-balance-1'; // 값이 없으면 예전 프로젝트(v1)
-  fillParams('wg', WPARAMS, wb.params);
-  for (const b of ['wb1', 'wb2']) {
-    const r = (wb.params.regions || []).find((x) => x.mask_id === b);
-    $('wbp_' + b).style.display = r ? '' : 'none';
-    $('key_' + b).style.display = r ? '' : 'none';
-    $('wbh_' + b).textContent = r ? '' : '마스크가 없습니다. "마스크 편집"을 누르고 소스 모니터에 영역을 그리세요.';
-    document.querySelector(`[data-pick="${b}"]`).disabled = !r;
-    if (r) fillParams('w' + b, RPARAMS, r);
-  }
+  renderWbBlocks(wb);
   for (const o of ['face1', 'wb1', 'wb2']) fillKeyBox(o);
   const m = maskObj();
   if (m && maskFamily(F.mtype) !== m.type) F.mtype = m.type;
@@ -1091,6 +1164,13 @@ async function runAuto(tool) {
         F.target = 'face1';
         await api('/api/restore/mask', { id: 'face1', ...s.proposed_mask }).then((v) => apply(v, { meta: false }));
       }
+      if (tool === 'wb' && fxOf('white_balance').params.algorithm === 'nrs-white-balance-3') {
+        // v3(D-078): 자동 추정은 제안만 — 미리보기로 보고 사용자가 적용(저장 값·활성 상태는 그대로)
+        W3.prop = { owner: 'global', kind: 'auto', m: { warnings: s.warnings }, patch: s.params ? structuredClone(s.params) : null, explain: s.explain };
+        renderWbProp();
+        note.innerHTML = `<b>제안만 했습니다(적용 안 함)</b> — ${esc(s.explain)}`;
+        return;
+      }
       await sendFx(id, { enabled: true, params: s.params });
     }
     note.innerHTML = `<b>자동 값 적용</b> — ${esc(s.explain)}${s.warnings.length ? '<br>' + s.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}`;
@@ -1128,9 +1208,9 @@ async function runFace(point) {
     const r = job.result;
     F.target = 'face1';
     F.mtype = 'ellipse';
-    apply(await api('/api/restore/mask', { id: 'face1', type: 'ellipse', keyframes: r.keyframes }), { meta: false });
+    apply(await api('/api/restore/mask', { id: 'face1', type: 'ellipse', keyframes: r.keyframes, lost_ranges: r.lost_ranges }), { meta: false });
     await sendFx('masked_exposure', { params: { feather: r.feather_px, expand: r.expand_px } });
-    note.innerHTML = `<b>얼굴 마스크 적용</b> — 키프레임 ${r.keyframes.length}개, 검출 성공률 ${r.confidence}%, Feather ${r.feather_px}px·확대 ${r.expand_px}px(얼굴 폭의 50%·40%). 플레이어에서 마스크가 얼굴을 따라가는지 확인하세요.${r.warnings.length ? '<br>' + r.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}`;
+    note.innerHTML = `<b>얼굴 마스크 적용</b> — 키프레임 ${r.keyframes.length}개, 검출 성공률 ${r.confidence}%, Feather ${r.feather_px}px·확대 ${r.expand_px}px(얼굴 폭의 50%·40%). 플레이어에서 마스크가 얼굴을 따라가는지 확인하세요.${r.lost_ranges?.length ? ` 얼굴을 놓친 ${r.lost_ranges.length}구간은 노출 v3에서 보정을 끕니다(잘못된 자리를 밝히지 않게).` : ''}${r.warnings.length ? '<br>' + r.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}`;
   } catch (e) {
     note.innerHTML = `<span style="color:#f1867b">${esc(e.message)}</span>`;
   } finally {
@@ -1208,7 +1288,7 @@ async function loadFrame(n, { seekAudio = true } = {}) {
   try {
     // 그림은 화면 칸 크기(기기 픽셀)로 받는다 — 처리·스코프는 서버에서 원본 해상도 그대로(D-056). 4K 원본 PNG 2장 약 10MB → 약 2MB
     const maxWidth = Math.ceil(Math.max($('viewer').clientWidth, $('pviewer').clientWidth) * (window.devicePixelRatio || 1) / 64) * 64 || undefined;
-    const v = await api('/api/restore/frame', { frame: F.frame, matte: F.view === 'matte' ? F.target : undefined, max_width: maxWidth });
+    const v = await api('/api/restore/frame', { frame: F.frame, matte: F.view === 'matte' ? F.target : undefined, max_width: maxWidth, ...(F.wbTry && { wb_try: F.wbTry }) });
     apply(v, { meta: false });
     const fr = v.frame, t = fr.made_at;
     const sar = (fr.sample_aspect_ratio || '1:1').split(':').map(Number);
@@ -1222,7 +1302,7 @@ async function loadFrame(n, { seekAudio = true } = {}) {
     $('frameImg').dataset.processed = `/api/restore/image/processed?t=${t}`;
     $('frameImg').dataset.matte = fr.matte ? `/api/restore/image/matte?t=${t}` : '';
     showView();
-    status($('frStatus'), fr.applied ? `처리: ${fr.steps.map((s) => s.split(' ')[0].replace('nrs-', '')).join(' → ')}${fr.interlaced ? ' · 인터레이스' : ''}` : '영상 효과 꺼짐 — 처리 = 원본', fr.applied ? 'ok' : '');
+    status($('frStatus'), (fr.wb_try ? '화이트밸런스 제안 미리보기(저장 안 됨) · ' : '') + (fr.applied ? `처리: ${fr.steps.map((s) => s.split(' ')[0].replace('nrs-', '')).join(' → ')}${fr.interlaced ? ' · 인터레이스' : ''}` : '영상 효과 꺼짐 — 처리 = 원본'), fr.applied ? 'ok' : '');
   } catch (e) {
     status($('frStatus'), e.message, 'err');
   } finally {
@@ -1319,19 +1399,36 @@ async function updateStabPlan() {
         ctx.stroke();
       });
     }
-    $('stabSummary').textContent = `필요 크롭 ${plan.crop_pct}% · ${plan.units === 'field' ? '필드별' : '프레임별'} 분석 · 장면 구간 ${plan.segments}개`;
+    $('stabSummary').textContent = `필요 크롭 ${plan.crop_pct}%(확대 ×${(plan.zoom || 1).toFixed(3)}) · ${plan.units === 'field' ? '필드별' : '프레임별'} 분석 · 장면 구간 ${plan.segments}개`;
+    const x = plan.excluded, hr = plan.headroom, fr = (rs) => rs.map(([a, b]) => `${a}~${b}`).join(', ');
+    setHtml($('sPlanInfo'), plan.algorithm !== 'nrs-stabilize-2' ? '' : [
+      x && `보정 제외 — 자동(의도한 동작): ${x.auto.length ? fr(x.auto) : '없음'} · 수동: ${x.manual.length ? fr(x.manual) : '없음'}${x.long_fail.length ? ` · 분석 실패(보정 해제): ${fr(x.long_fail)}` : ''}${x.bridged_fail.length ? ` · 짧은 분석 실패 이어 붙임: ${fr(x.bridged_fail)}` : ''}`,
+      hr && (hr.protect ? `헤드룸 보호: 검출 ${hr.auto} · 직접 지정 ${hr.manual} · 확인 불가 ${hr.unknown}${hr.absent ? ` · 사람 없음 확인 ${hr.absent}` : ''}${plan.units === 'field' ? '(필드)' : '(프레임)'}${hr.original_cut ? ` · <b>원본부터 머리가 잘린 곳 ${hr.original_cut}</b>(더 자르지 않음)` : ''} · <b>헤드룸 때문에 보정을 줄인 곳 ${hr.limited}</b>${hr.violations ? ` · <span style="color:#f1867b">지킬 수 없는 곳 ${hr.violations} — 최대 크롭을 낮추세요</span>` : ''}${hr.unknown ? ' · 확인 불가 구간은 위 가장자리를 자르지 않아 세로 보정이 거의 없습니다' : ''}${plan.heads_error ? ` · 얼굴 검출 실패: ${esc(plan.heads_error)}` : ''}` : '<span style="color:#f1867b">헤드룸 보호 꺼짐</span>'),
+    ].filter(Boolean).map((t) => `<div>${t}</div>`).join(''));
   } catch (e) { if (seq === stabPlanSeq) $('stabSummary').textContent = e.message; }
 }
 $('eEnabled').onchange = () => sendFx('masked_exposure', { enabled: $('eEnabled').checked });
+$('eAlgo').onchange = () => sendFx('masked_exposure', { params: { algorithm: $('eAlgo').value } });
 $('eAssume').onchange = () => sendFx('masked_exposure', { params: { assume_transfer: $('eAssume').checked ? 'bt709' : null } });
 $('dEnabled').onchange = () => sendFx('video_denoise', { enabled: $('dEnabled').checked });
 $('dRadius').onchange = () => sendFx('video_denoise', { params: { temporal_radius: Number($('dRadius').value) } });
 $('sEnabled').onchange = () => sendFx('stabilize', { enabled: $('sEnabled').checked });
+$('sAlgo').onchange = () => sendFx('stabilize', { params: { algorithm: $('sAlgo').value } });
+$('sHeadroom').onchange = () => { if (!$('sHeadroom').checked && !confirm('헤드룸 보호를 끄면 머리 위가 잘릴 수 있습니다. 끌까요?')) { $('sHeadroom').checked = true; return; } sendFx('stabilize', { params: { headroom_protect: $('sHeadroom').checked } }); };
+$('sAbsent').onchange = () => sendFx('stabilize', { params: { heads_absent: $('sAbsent').checked } });
+$('sAutoIntent').onchange = () => sendFx('stabilize', { params: { auto_intent: $('sAutoIntent').checked } });
+$('sExAdd').onclick = () => {
+  const v0 = S.info?.video[0]; if (!v0) return;
+  const fps = v0.fps_num / v0.fps_den, a = Math.max(0, Math.round(T.in * fps)), b = Math.max(a, Math.round(T.out * fps) - 1);
+  const cur = fxOf('stabilize')?.params.exclude_ranges || [];
+  sendFx('stabilize', { params: { exclude_ranges: [...cur, [a, b]].sort((p, q) => p[0] - q[0]) } });
+};
+$('sExBox').onclick = (e) => { const i = e.target.dataset.sx; if (i === undefined) return; const cur = fxOf('stabilize')?.params.exclude_ranges || []; sendFx('stabilize', { params: { exclude_ranges: cur.filter((_, j) => j !== Number(i)) } }); };
 // 프리셋(D-070): 어깨에 메고 걷기 — 평활 3초, 세로 보정 강화 100, 최대 크롭 12%. 분석이 있으면 바로 켠다
 $('stabPresetSmooth').onclick = async () => {
   const stab = S.project?.clips[0].filters.find((x) => x.id === 'stabilize');
   const ready = !!stab?.params.analysis;
-  await sendFx('stabilize', { params: { mode: 'smooth', smoothing: 3, vertical: 100, max_crop: 12 }, ...(ready ? { enabled: true } : {}) });
+  await sendFx('stabilize', { params: { algorithm: 'nrs-stabilize-2', mode: 'smooth', smoothing: 3, vertical: 100, max_crop: 12 }, ...(ready ? { enabled: true } : {}) });
   if (!ready) status($('fxStatus'), '프리셋 값을 넣었습니다. 흔들림 분석을 먼저 실행한 뒤 "흔들림 보정 사용"을 켜세요.');
 };
 $('sMode').onchange = () => sendFx('stabilize', { params: { mode: $('sMode').value } });
@@ -1344,6 +1441,144 @@ $('wbBlocks').onclick = (e) => {
   if (pick) { F.pick = F.pick?.owner === pick && F.pick.type === 'neutral' ? null : { type: 'neutral', owner: pick }; renderExpoPanel(); }
   if (edit) setTarget(edit);
 };
+
+// ---------------------------------------------------------------- 화이트밸런스 v3(D-078): 블록 표시 · 기준 카드 · 제안
+const W3 = { card: null, prop: null }; // card: { owner, box }, prop: { owner, kind: 'card'|'auto', m(측정), patch: { reference, look, strength } }
+const r1w = (v) => Math.round(v * 10) / 10;
+function renderWbBlocks(wb) {
+  const v3 = wb.params.algorithm === 'nrs-white-balance-3';
+  document.querySelectorAll('#wbBlocks .v3only').forEach((e) => (e.style.display = v3 ? '' : 'none'));
+  document.querySelectorAll('#wbBlocks .v2only').forEach((e) => (e.style.display = v3 ? 'none' : ''));
+  $('wbb_person').style.display = v3 ? '' : 'none';
+  for (const b of WB_BLOCKS) {
+    const blk = wbBlock(b), hasRef = v3 && !!blk?.reference?.needed;
+    const exists = b === 'global' || b === 'person' || !!blk;
+    $('wbp_' + b).style.display = exists && !hasRef ? '' : 'none';
+    $('wbref_' + b).style.display = hasRef ? '' : 'none';
+    if ($('wbx_' + b)) $('wbx_' + b).style.display = exists && b !== 'global' ? '' : 'none';
+    if ($('key_' + b)) $('key_' + b).style.display = blk ? '' : 'none';
+    const card = document.querySelector(`[data-card="${b}"]`), pick = document.querySelector(`[data-pick="${b}"]`);
+    if (card) card.disabled = !exists;
+    if (pick) pick.disabled = !exists;
+    if (b.startsWith('wb')) $('wbh_' + b).textContent = blk ? '' : '마스크가 없습니다. "마스크 편집"을 누르고 소스 모니터에 영역을 그리세요.';
+    if (!exists) continue;
+    fillParams('w' + b, WPARAMS, blk);
+    if (b !== 'global') fillParams('x' + b, XPARAMS, { feather: 30, expand: 20, mix: 100, ...blk });
+    if (hasRef) {
+      const r = blk.reference, t = wbTotal(blk);
+      setHtml($('wbri_' + b), `기준: ${r.box ? `기준 카드(프레임 ${r.frame})` : `자동 추정(프레임 ${r.frame})`} · 측정 신뢰도 ${({ high: '높음', medium: '보통', low: '낮음', auto: '자동 — 낮게 봄' })[r.confidence] || r.confidence}${r.n_valid ? ` · 유효 ${r.n_valid}픽셀` : ''}<br>중립까지 필요: 색온도 ${r.needed.temperature} · 틴트 ${r.needed.tint} → <b>적용 보정 색온도 ${r1w(t.temperature)} · 틴트 ${r1w(t.tint)}</b> <span class="hint">(상대값, 켈빈 아님${b !== 'global' ? ' · 원본 대비 이 영역 전체 — 기본 보정과 중복되지 않게 차이만 더함' : ''})</span>`);
+      fillParams('l' + b, LPARAMS, { look_temperature: blk.look?.temperature || 0, look_tint: blk.look?.tint || 0, strength: blk.strength ?? 100 });
+    }
+  }
+  if (v3) {
+    const pb = wbBlock('person'), face = S.project?.masks.find((m) => m.id === 'face1');
+    $('wPerson').checked = !!pb.enabled;
+    $('wPersonMsg').innerHTML = !face ? '<span style="color:#f1867b">얼굴 마스크가 없습니다 — 인물 노출 탭의 "얼굴 찾기"나 플레이어의 "인물" 마스크로 대상 인물 한 명을 지정하세요. 그 전에는 기본 보정만 씁니다.</span>'
+      : `대상: 얼굴 마스크(face1${face.lost_ranges?.length ? ` · 추적 유실 ${face.lost_ranges.length}구간은 보정을 줄여 끔` : ''}). 얼굴은 흰색 기준이 아닙니다 — 기준 카드는 그 사람과 같은 빛을 받는 흰 셔츠·종이 등에 놓거나, 직접 미세 조정하세요.`;
+  }
+  renderWbProp();
+}
+function renderWbProp() {
+  const box = $('wbProp'), cardBox = $('wbCard');
+  if (!box) return;
+  if (W3.card) {
+    cardBox.style.display = '';
+    const [W, H] = frameSize(), px = CardGeom.pixels(W3.card.box, W, H);
+    setHtml($('wbCardInfo'), `<b>${WB_TITLE[W3.card.owner]}</b> 기준 카드 · 프레임 ${F.frame} · 상자 ${px.x1 - px.x0}×${px.y1 - px.y0}px (${px.x0},${px.y0})`);
+  } else cardBox.style.display = 'none';
+  const P = W3.prop;
+  if (!P) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  const m = P.m, sw = (c) => (c ? `<span class="swatch" style="background:rgb(${c.map((v) => Math.round(v * 255)).join(',')})"></span>` : '');
+  let html = `<div class="sect">제안 — ${WB_TITLE[P.owner]} <span class="hint">(아직 저장 안 됨)</span></div>`;
+  if (P.kind === 'card' && !m.ok) {
+    html += `<div style="color:#f1867b">${esc(m.reason || m.warnings?.[0]?.message || '측정할 수 없습니다.')}</div><div class="hint">이전 설정을 그대로 둡니다. 다른 기준 영역을 지정하세요.</div>`;
+  } else if (!P.patch) {
+    html += `<div>${esc(P.explain || '')}</div>`;
+  } else {
+    const t = wbTotal(P.patch);
+    if (m?.swatch) html += `<div class="row" style="gap:10px;margin:4px 0">${sw(m.swatch.measured)} 측정색 ${sw(m.swatch.proposed)} 보정 후 예상 ${sw(m.swatch.neutral)} 완전 중립 <span class="hint">(화면 견본 — 출력에 들어가지 않음, 색은 참고)</span></div>`;
+    html += `<div class="small">${P.kind === 'card' ? `측정 신뢰도 <b>${({ high: '높음', medium: '보통' })[m.confidence] || m.confidence}</b> — 유효 ${m.n_valid}/${m.n_total}픽셀, 흩어짐 ${m.spread}, 프레임 ${m.frames_used}장. 통계가 좋다는 뜻일 뿐 그 물체가 실제 흰색·회색이라는 증명은 아닙니다.` : esc(P.explain || '')}</div>`;
+    html += `<div class="small">중립까지 필요: 색온도 ${P.patch.reference.needed.temperature} · 틴트 ${P.patch.reference.needed.tint} → 적용 보정 <b>색온도 ${r1w(t.temperature)} · 틴트 ${r1w(t.tint)}</b> <span class="hint">(상대값, 켈빈 아님)</span>${m?.predicted_clip_pct != null ? ` · 이 프레임 새 잘림 ${m.predicted_clip_pct}%` : ''}</div>`;
+    html += `<div id="wbPropL"></div><div class="row" style="margin-top:6px"><button class="btn small" id="wbTry">미리보기</button><button class="btn small primary" id="wbApply">적용</button><button class="btn small" id="wbPropClose">닫기</button></div>`;
+  }
+  if (m?.warnings?.length || P.warnings?.length) html += `<div class="warnlist">${[...(m?.warnings || []), ...(P.warnings || [])].map((w) => `<div>${esc(w.message)}</div>`).join('')}</div>`;
+  if (!P.patch) html += `<div class="row"><button class="btn small" id="wbPropClose">닫기</button></div>`;
+  setHtml(box, html);
+  if (P.patch) {
+    buildParams($('wbPropL'), 'p', LPARAMS, (k, v) => { Object.assign(P.patch, lookPatch(P.patch, k, v)); renderWbProp(); if (F.wbTry) tryWb(); });
+    fillParams('p', LPARAMS, { look_temperature: P.patch.look.temperature, look_tint: P.patch.look.tint, strength: P.patch.strength });
+    $('wbTry').onclick = tryWb;
+    $('wbApply').onclick = applyWbProp;
+  }
+  $('wbPropClose').onclick = closeWbProp;
+}
+// 제안을 해당 블록 값으로 바꾼 WB 변경분(저장 안 한 미리보기·적용 공용)
+function wbPatchFor(owner, patch) {
+  const p = fxOf('white_balance').params;
+  if (owner === 'global') return { ...patch };
+  if (owner === 'person') return { person: { feather: 30, expand: 20, mix: 100, ...(p.person || {}), enabled: true, ...patch } };
+  return { regions: (p.regions || []).map((r) => (r.mask_id === owner ? { ...r, ...patch } : r)) };
+}
+function tryWb() { if (!W3.prop?.patch) return; F.wbTry = wbPatchFor(W3.prop.owner, W3.prop.patch); loadFrame(F.frame); }
+async function applyWbProp() {
+  const P = W3.prop;
+  if (!P?.patch) return;
+  F.wbTry = null;
+  await sendFx('white_balance', { enabled: true, params: wbPatchFor(P.owner, P.patch) });
+  W3.prop = null; W3.card = null;
+  drawMask();
+  renderWbProp();
+  renderExpoPanel();
+  status($('fxStatus'), `${WB_TITLE[P.owner]}에 적용했습니다(저장 전). 같은 기준을 다시 재도 값이 쌓이지 않습니다.`, 'ok');
+}
+function closeWbProp() { W3.prop = null; W3.card = null; if (F.wbTry) { F.wbTry = null; loadFrame(F.frame); } drawMask(); renderWbProp(); }
+function startCard(owner) {
+  if (!S.frame) return status($('fxStatus'), '먼저 플레이어에 프레임을 띄우세요.', 'err');
+  const [W, H] = frameSize();
+  W3.card = { owner, box: W3.card?.box || CardGeom.initial([0.5, 0.5], W, H) };
+  W3.prop = null;
+  setTarget(F.target); // 플레이어로
+  drawMask();
+  renderWbProp();
+}
+async function measureCard() {
+  if (!W3.card) return;
+  try {
+    status($('fxStatus'), '기준 측정 중…');
+    const { measurement: m } = await api('/api/restore/wb/measure', { frame: F.frame, box: W3.card.box, target: W3.card.owner });
+    W3.prop = { owner: W3.card.owner, kind: 'card', m, patch: m.ok ? structuredClone(m.proposal) : null };
+    status($('fxStatus'), m.ok ? '측정했습니다. 현장 색감·강도를 맞추고 미리보기로 확인한 뒤 적용하세요.' : '측정 근거가 부족합니다 — 이전 설정은 그대로입니다.', m.ok ? 'ok' : 'err');
+  } catch (e) { status($('fxStatus'), e.message, 'err'); }
+  renderWbProp();
+}
+$('wbBlocks').addEventListener('click', (e) => {
+  const c = e.target.dataset.card, u = e.target.dataset.unref;
+  if (c) startCard(c);
+  if (u) { const blk = wbBlock(u), t = wbTotal(blk); setWbBlock(u, { reference: null, look: null, strength: null, temperature: r1w(t.temperature), tint: r1w(t.tint) }); }
+});
+// 카드 그리기·끌기(측정용 오버레이 — 프레임 그림·출력에 들어가지 않음)
+function drawCard(add) {
+  if (!W3.card) return;
+  const b = W3.card.box;
+  add('rect', { x: b[0], y: b[1], width: b[2], height: b[3], fill: 'none', stroke: '#ffffff', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' });
+  add('rect', { x: b[0], y: b[1], width: b[2], height: b[3], fill: 'none', stroke: '#000000', 'stroke-width': 1, 'stroke-dasharray': '4 4', 'vector-effect': 'non-scaling-stroke' });
+  const r = $('maskSvg').getBoundingClientRect(), hw = r.width ? 6 / r.width : 0.006, hh = r.height ? 6 / r.height : 0.01;
+  for (const [x, y] of CardGeom.corners(b)) add('rect', { x: x - hw, y: y - hh, width: 2 * hw, height: 2 * hh, fill: '#ffffff', stroke: '#000', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' });
+}
+function cardPointer(e, p0) {
+  const b0 = W3.card.box, r = $('maskSvg').getBoundingClientRect();
+  const corner = CardGeom.corners(b0).findIndex(([x, y]) => Math.abs((x - p0[0]) * r.width) <= 9 && Math.abs((y - p0[1]) * r.height) <= 9);
+  let onMove;
+  if (corner >= 0) onMove = (p) => { W3.card.box = CardGeom.resize(b0, corner, p); };
+  else if (CardGeom.inside(b0, p0)) onMove = (p) => { W3.card.box = CardGeom.move(b0, p[0] - p0[0], p[1] - p0[1]); };
+  else { const [W, H] = frameSize(); W3.card.box = CardGeom.initial(p0, W, H); drawMask(); renderWbProp(); return; }
+  const mv = (ev) => { onMove(svgPoint(ev)); drawMask(); renderWbProp(); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+}
+$('wbMeasure').onclick = measureCard;
+$('wbCardClose').onclick = closeWbProp;
 
 // ---------------------------------------------------------------- 마스크 (소스 모니터에서 그린다)
 function setTarget(id) {
@@ -1398,6 +1633,7 @@ function drawMask() {
   const handle = (x, y) => add('rect', { x: x - 0.006, y: y - 0.01, width: 0.012, height: 0.02, fill: MASK_COLOR[F.target] });
   const shapeEl = (type, shape, st) => (type === 'ellipse' ? ellipseEl(add, shape, st) : add('polygon', { ...st, points: shape.points.map((p) => p.join(',')).join(' ') }));
   for (const m of S.project?.masks || []) if (m.id !== F.target) shapeEl(m.type, shapeAt(m, F.frame), style(m.id, false, false));
+  drawCard(add);
   if (F.building) {
     add('polyline', { ...style(F.target, true, true), fill: 'none', points: F.building.map((p) => p.join(',')).join(' ') });
     F.building.forEach((p) => handle(...p));
@@ -1495,6 +1731,7 @@ $('maskSvg').addEventListener('pointerdown', (e) => {
   if (!S.frame) return;
   e.preventDefault();
   const p0 = svgPoint(e);
+  if (W3.card) return cardPointer(e, p0);
   if (F.pick) return pickPoint(p0);
   if (F.mtype === 'wand') return wandAt(p0);
   const m = maskObj();

@@ -18,6 +18,7 @@
 import path from 'node:path';
 import { EngineError } from './tools.mjs';
 import { applyMatch, matchSummary } from './audio_match.mjs';
+import { interSamplePeaks } from './loudness.mjs';
 
 export const AUDIO_ALGORITHM = 'nrs-spectral-attenuation-1';
 const N_FFT = 2048;
@@ -25,10 +26,20 @@ const HOP = 512; // 75% 겹침, sqrt-Hann 분석/합성 창 → 이득 1이면 �
 
 // 채널마다 따로 둘 수 있는 값(channel_params[채널] = 이 키들 중 일부). 없는 키는 공통 값을 쓴다.
 // P2 4채널처럼 채널마다 다른 목소리·잡음이 들어 있을 때 채널별로 강도·잡음 샘플 등을 따로 정한다.
-export const CHANNEL_KEYS = ['strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'eq', 'noise_profile', 'bypass_ranges', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match'];
+export const CHANNEL_KEYS = ['strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'eq', 'noise_profile', 'bypass_ranges', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'separation', 'level', 'level_target_db', 'compress', 'limit_db'];
 export const channelParams = (p, ci) => ({ ...p, ...(p.channel_params?.[ci] || {}) });
 const maxStrength = (p) => (p.strength_keyframes?.length ? Math.max(...p.strength_keyframes.map((k) => k.strength)) : p.strength || 0);
-const paramsActive = (p) => (p.wet ?? 100) > 0 && (maxStrength(p) > 0 || (p.highpass_hz || 0) > 0 || (p.notch_hz || 0) > 0 || (p.eq || []).some((b) => b.gain_db) || ((p.tonal_suppress || 0) > 0 && !!p.noise_profile && p.algorithm === AUDIO_ALGORITHM_V2) || (p.gate || 0) > 0 || (p.declick || 0) > 0 || (p.dereverb || 0) > 0 || (p.thump || 0) > 0 || (p.match?.amount || 0) > 0);
+// 학습형 분리를 이 채널에 쓰는가(D-073): 엔진을 고르고 강도 > 0
+export const separationActive = (p) => !!p.separation && p.separation.engine !== 'none' && (p.separation.strength || 0) > 0;
+const dynamicsActive = (p) => (p.level || 0) > 0 || (p.compress || 0) > 0 || p.limit_db != null;
+const paramsActive = (p) => (p.wet ?? 100) > 0 && (maxStrength(p) > 0 || (p.highpass_hz || 0) > 0 || (p.notch_hz || 0) > 0 || (p.eq || []).some((b) => b.gain_db) || ((p.tonal_suppress || 0) > 0 && !!p.noise_profile && p.algorithm === AUDIO_ALGORITHM_V2) || (p.gate || 0) > 0 || (p.declick || 0) > 0 || (p.dereverb || 0) > 0 || (p.thump || 0) > 0 || (p.match?.amount || 0) > 0 || separationActive(p) || dynamicsActive(p));
+// 처리하는 채널 중 분리를 쓰는 채널 번호(미리 엔진을 돌려야 하는 채널). 채널 수 n
+export function separationChannels(params, n) {
+  const only = Array.isArray(params.channels) ? new Set(params.channels) : null;
+  return Array.from({ length: n }, (_, ci) => ci).filter((ci) => (!only || only.has(ci)) && separationActive(channelParams(params, ci)) && (channelParams(params, ci).wet ?? 100) > 0);
+}
+// 미리듣기를 클립 전체 문맥으로 해야 하는가(D-073): 분리(모델 상태가 길게 남음)나 음량 단계(말소리 레벨 추적)를 쓰면
+export const needsFullContext = (params) => [params, ...(params.channel_params || []).filter(Boolean).map((c) => ({ ...params, ...c }))].some((p) => separationActive(p) || dynamicsActive(p));
 // 처리하는 채널(channels, 없으면 전부) 중 하나라도 실제로 바꾸면 켜진 것. 채널 수를 모르면 공통 값과 채널별 값을 모두 본다
 export function isAudioActive(filter) {
   if (!filter?.enabled) return false;
@@ -70,6 +81,17 @@ export function validateAudioParams(p) {
     if (m.ref_start_sec != null && m.ref_end_sec != null && !(m.ref_end_sec > m.ref_start_sec)) bad('match 기준 구간이 올바르지 않습니다.');
     if (m.level != null && typeof m.level !== 'boolean') bad('match.level은 참/거짓이어야 합니다.');
   }
+  if (p.separation != null) {
+    const s = p.separation;
+    if (typeof s !== 'object' || Array.isArray(s)) bad('separation은 { engine, strength, mode } 형식이어야 합니다.');
+    if (!['none', 'dfn3'].includes(s.engine)) bad("separation.engine은 'none' 또는 'dfn3'이어야 합니다.");
+    num(s.strength, 0, 100, 'separation.strength');
+    if (s.mode != null && !SEPARATION_MODES.includes(s.mode)) bad(`separation.mode는 ${SEPARATION_MODES.join(', ')} 중 하나여야 합니다.`);
+  }
+  num(p.level, 0, 100, 'level');
+  num(p.level_target_db, -40, -10, 'level_target_db');
+  num(p.compress, 0, 100, 'compress');
+  num(p.limit_db, -20, 0, 'limit_db');
   if (p.algorithm != null && !AUDIO_ALGORITHMS.includes(p.algorithm)) bad(`algorithm은 ${AUDIO_ALGORITHMS.join(', ')} 중 하나여야 합니다.`);
   if (p.channels != null && (!Array.isArray(p.channels) || !p.channels.every((c) => Number.isInteger(c) && c >= 0 && c < 64))) bad('channels는 채널 번호(0부터) 배열이어야 합니다.');
   if (p.notch_hz && ![50, 60].includes(p.notch_hz)) bad('notch_hz는 0(끔), 50, 60 중 하나여야 합니다.');
@@ -877,6 +899,148 @@ export function spectralAttenuateV2(x, sr, opts) {
   return { y, shadow: shadow?.result(), stats: { mode, att_db: attDb, beta, gmin: 10 ** (-attDb / 20), max_gain: maxGain, n_fft: N, hop: H, ...(opts.strengthAt && { keyframed: true }) } };
 }
 
+// ---------------------------------------------------------------- 학습형 음성 분리 적용(연구용, D-073)
+// d = 분리 엔진 출력(engine/separation.mjs, 같은 길이·시간축). 원본 x에 쓰는 방법 두 가지:
+//  mask(기본): 짧은 창(약 21ms) STFT에서 bin마다 G = min(1, |D|/|X|)를 원본 X에 곱한다. 위상은 원본 그대로 → 기존 엔진과 같은 불변식(이득 ≤ 1,
+//    입력에 없는 성분이 생기지 않음)을 이 단계에서 직접 강제한다. 엔진이 키운 곳(|D| > |X|)은 1로 묶인다.
+//  direct(연구): y = lim·x + (1−lim)·d — 엔진 출력을 그대로 쓴다. DFN의 복소 필터는 이웃 프레임을 섞어 크기를 키우고 위상을 바꿀 수 있다
+//    (이득 ≤ 1이 보장되지 않음). 그래서 기본값이 아니고, 키운 에너지 비율을 보고서에 남긴다.
+// 강도(0~100) → 감쇠 한계 att = 0.5 × 강도 dB(100 → 50dB), lim = 10^(−att/20). mask: G' = lim + (1−lim)·G. 강도 0 → 원본 그대로(처리 안 함).
+export const SEPARATION_MODES = ['mask', 'direct'];
+export function applySeparation(x, d, sr, { mode = 'mask', strength = 0 } = {}) {
+  if (!(strength > 0)) return { y: x, stats: null };
+  if (!d || d.length !== x.length) throw new EngineError('SEPARATION_NOT_PREPARED', '음성 분리 결과가 없거나 길이가 원본과 다릅니다.', 5);
+  const attDb = 0.5 * Math.min(100, strength), lim = 10 ** (-attDb / 20);
+  const N = 2 ** Math.round(Math.log2(0.0213 * sr)), H = N / 4, bins = N / 2 + 1, pad = N, len = x.length;
+  const fft = makeFft(N), win = new Float64Array(N);
+  for (let i = 0; i < N; i++) win[i] = Math.sqrt(0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
+  const norm = (2 * H) / N, frames = Math.ceil((len + 2 * pad - N) / H) + 1;
+  const xr = new Float64Array(N), xi = new Float64Array(N), dr = new Float64Array(N), di = new Float64Array(N);
+  const ola = mode === 'mask' ? overlapAdd(len, pad, N, H) : null;
+  let eX = 0, eD = 0, eUp = 0, sumG = 0, cnt = 0, maxGain = 0;
+  for (let f = 0; f < frames; f++) {
+    frameInput(x, pad, xr, xi, win, f * H, N);
+    frameInput(d, pad, dr, di, win, f * H, N);
+    fft(xr, xi, false);
+    fft(dr, di, false);
+    for (let b = 0; b < bins; b++) {
+      const px = xr[b] * xr[b] + xi[b] * xi[b], pd = dr[b] * dr[b] + di[b] * di[b];
+      eX += px; eD += pd;
+      if (pd > px) eUp += pd - px; // 엔진이 원본보다 키운 에너지
+      if (!ola) continue;
+      const g = px > 0 ? Math.min(1, Math.sqrt(pd / px)) : 1;
+      const v = lim + (1 - lim) * g;
+      if (v > maxGain) maxGain = v;
+      sumG += v; cnt++;
+      xr[b] *= v; xi[b] *= v;
+    }
+    if (!ola) continue;
+    for (let b = 1; b < bins - 1; b++) { xr[N - b] = xr[b]; xi[N - b] = -xi[b]; }
+    fft(xr, xi, true);
+    ola.add(xr, win, norm);
+  }
+  if (maxGain > 1 + 1e-6) throw new EngineError('SAFETY_VIOLATION', '분리 마스크 이득이 1을 넘었습니다(증폭 금지 위반).', 5);
+  const y = ola ? ola.finish() : Float32Array.from(x, (v, i) => lim * v + (1 - lim) * d[i]);
+  const r1 = (v) => Math.round(v * 10) / 10;
+  return { y, stats: { mode, strength, att_limit_db: attDb, n_fft: ola ? N : null, engine_level_change_db: r1(10 * Math.log10((eD + 1e-30) / (eX + 1e-30))), engine_amplified_energy_pct: Math.round((1e4 * eUp) / (eD + 1e-30)) / 100, ...(ola && { mean_gain_db: r1(20 * Math.log10(sumG / Math.max(1, cnt))), max_gain: maxGain }) } };
+}
+
+// ---------------------------------------------------------------- 음량 단계(D-073): 분리·잡음 감소 뒤, 원음 혼합 앞. 셋 다 따로 켠다(기본 0/끔)
+// 넓은 대역 이득 하나만 바꾼다(주파수별 모양·위상 그대로) — 소리를 만들지 않는다.
+// 말소리 레벨링(level 0~100, level_target_db 기본 −26dBFS): 말 구간(voicingTrack keep)의 ±0.75초 파워 평균을 목표로
+//   (목표 − 레벨) × level/100 dB, ±12dB 안. 말이 없는 곳은 앞뒤 말소리 이득을 그대로 둔다(쉼에서 잡음을 따로 키우지 않음).
+//   이득은 τ 0.4초로 천천히(펌핑 방지).
+export function levelSpeech(x, sr, amount, targetDb = -26, track = voicingTrack(x, sr)) {
+  const a = Math.max(0, Math.min(1, amount / 100));
+  const { frames, hopS, keep, en } = track;
+  if (a <= 0 || !frames) return { y: x, stats: { speech_sec: 0 } };
+  const W = 75, pk = new Float64Array(frames + 1), ck = new Float64Array(frames + 1);
+  for (let f = 0; f < frames; f++) { pk[f + 1] = pk[f] + (keep[f] ? 10 ** (en[f] / 10) : 0); ck[f + 1] = ck[f] + keep[f]; }
+  const want = new Float64Array(frames).fill(NaN);
+  const levels = [];
+  for (let f = 0; f < frames; f++) {
+    if (!keep[f]) continue;
+    const lo = Math.max(0, f - W), hi = Math.min(frames, f + W + 1), c = ck[hi] - ck[lo];
+    if (c < 20) continue;
+    const L = 10 * Math.log10((pk[hi] - pk[lo]) / c + 1e-30);
+    levels.push(L);
+    want[f] = Math.max(-12, Math.min(12, a * (targetDb - L)));
+  }
+  if (!levels.length) return { y: x, stats: { speech_sec: 0 } };
+  // 말 없는 프레임: 앞 말소리 값(처음 말 앞은 첫 말소리 값)
+  let last = want.find((v) => !Number.isNaN(v));
+  for (let f = 0; f < frames; f++) { if (Number.isNaN(want[f])) want[f] = last; else last = want[f]; }
+  const c = Math.exp(-0.01 / 0.4), gdb = new Float64Array(frames);
+  let g = want[0];
+  for (let f = 0; f < frames; f++) { g = c * g + (1 - c) * want[f]; gdb[f] = g; }
+  const y = new Float32Array(x.length);
+  let gmin = Infinity, gmax = -Infinity;
+  for (let i = 0; i < x.length; i++) {
+    const fp = i / hopS - 0.5, f0 = Math.max(0, Math.min(frames - 1, Math.floor(fp))), f1 = Math.min(frames - 1, f0 + 1), t = Math.max(0, Math.min(1, fp - f0));
+    const d = gdb[f0] + (gdb[f1] - gdb[f0]) * t;
+    if (d < gmin) gmin = d;
+    if (d > gmax) gmax = d;
+    y[i] = x[i] * 10 ** (d / 20);
+  }
+  levels.sort((p, q) => p - q);
+  const r1 = (v) => Math.round(v * 10) / 10;
+  return { y, stats: { amount: Math.round(a * 100), target_db: targetDb, speech_level_median_db: r1(levels[levels.length >> 1]), gain_db_min: r1(gmin), gain_db_max: r1(gmax) } };
+}
+// 완만한 컴프레서(compress 0~100): RMS(10ms) 검출, 문턱 = 말소리 중앙 레벨 + 6dB, 비율 1 + 2·compress/100(최대 3:1), 무릎 6dB,
+// 어택 5ms·릴리스 150ms. 줄이기만 한다(이득 ≤ 1).
+export function compressSpeech(x, sr, amount, track = voicingTrack(x, sr)) {
+  const a = Math.max(0, Math.min(1, amount / 100));
+  if (a <= 0) return { y: x, stats: null };
+  const sp = [];
+  for (let f = 0; f < track.frames; f++) if (track.keep[f]) sp.push(track.en[f]);
+  if (!sp.length) return { y: x, stats: { reduced_db_max: 0 } };
+  sp.sort((p, q) => p - q);
+  const T = sp[sp.length >> 1] + 6, R = 1 + 2 * a, K = 6;
+  const ce = Math.exp(-1 / (0.01 * sr)), ca = Math.exp(-1 / (0.005 * sr)), cr = Math.exp(-1 / (0.15 * sr));
+  const y = new Float32Array(x.length);
+  let e = 0, gr = 0, maxGr = 0;
+  for (let i = 0; i < x.length; i++) {
+    e = ce * e + (1 - ce) * x[i] * x[i];
+    const L = 10 * Math.log10(e + 1e-30), over = L - T;
+    const want = over <= -K / 2 ? 0 : over >= K / 2 ? (1 - 1 / R) * over : ((1 - 1 / R) * (over + K / 2) ** 2) / (2 * K);
+    const c = want > gr ? ca : cr;
+    gr = c * gr + (1 - c) * want;
+    if (gr > maxGr) maxGr = gr;
+    y[i] = x[i] * 10 ** (-gr / 20);
+  }
+  return { y, stats: { amount: Math.round(a * 100), threshold_db: Math.round(T * 10) / 10, ratio: Math.round(R * 100) / 100, reduced_db_max: Math.round(maxGr * 10) / 10 } };
+}
+// 봉우리 제한(limit_db −20~0, 없으면 끔): 샘플 사이 봉우리를 라우드니스 측정과 같은 4배 오버샘플링(48탭 sinc)으로 찾아 ceiling을 넘지 않게
+// 앞보기 2ms 최솟값 + 평균으로 이득을 만들고(봉우리 앞에서 미리 줄임), 50ms에 걸쳐 되돌린다. 이득 ≤ 1.
+// 결과 트루피크는 보고서 loudness에서 다시 잰다(이득이 샘플 사이에서 조금 바뀌어 상한을 아주 조금 넘을 수 있음).
+export function limitPeaks(x, sr, ceilingDb) {
+  const c = 10 ** (ceilingDb / 20), n = x.length, L = Math.max(1, Math.round(0.002 * sr));
+  const pk = interSamplePeaks(x), r = new Float32Array(n);
+  let hit = 0;
+  for (let i = 0; i < n; i++) { r[i] = pk[i] > c ? c / pk[i] : 1; if (r[i] < 1) hit++; }
+  if (!hit) return { y: x, stats: { ceiling_db: ceilingDb, limited_samples: 0 } };
+  // m[i] = r의 [i−L, i+L] 최솟값(단조 덱) → [i−L, i+L] 평균은 r[i] 이하
+  const m = new Float32Array(n), q = new Int32Array(n);
+  let h = 0, t = 0;
+  for (let i = 0, j = 0; i < n; i++) {
+    for (; j <= Math.min(n - 1, i + L); j++) { while (t > h && r[q[t - 1]] >= r[j]) t--; q[t++] = j; }
+    while (q[h] < i - L) h++;
+    m[i] = r[q[h]];
+  }
+  const y = new Float32Array(n), cr = Math.exp(-1 / (0.05 * sr));
+  let s = 0, g = 1, minG = 1;
+  for (let i = 0; i < Math.min(n, L); i++) s += m[i];
+  for (let i = 0; i < n; i++) {
+    if (i + L < n) s += m[i + L];
+    if (i - L - 1 >= 0) s -= m[i - L - 1];
+    const avg = s / (Math.min(n - 1, i + L) - Math.max(0, i - L) + 1);
+    g = Math.min(avg, cr * g + (1 - cr));
+    if (g < minG) minG = g;
+    y[i] = x[i] * g;
+  }
+  return { y, stats: { ceiling_db: ceilingDb, limited_samples: hit, max_reduction_db: Math.round(-200 * Math.log10(minG)) / 10 } };
+}
+
 // ---------------------------------------------------------------- 전체 처리
 // 구간별 강도: 키프레임(원본 시각) → 샘플 위치의 강도 함수. 키프레임이 없으면 {}(고정 강도 그대로)
 export function strengthCurve(keyframes, sr, clipStartSec = 0) {
@@ -892,12 +1056,15 @@ export function strengthCurve(keyframes, sr, clipStartSec = 0) {
   };
   return { strengthAt, strengthMax: Math.max(...ks.map((k) => k[1])) };
 }
-const strengthLabel = (p, st) => (p.strength_keyframes?.length ? `strength 키프레임 ×${p.strength_keyframes.length} (${p.strength_keyframes.map((k) => `${k.time_sec}s:${k.strength}`).join(' ')}${st.att_db != null ? `, ${st.mode}, max ${st.att_db.toFixed(1)}dB` : ', 모두 0'})` : p.strength > 0 ? `strength=${p.strength} (${st.mode}, max ${st.att_db.toFixed(1)}dB)` : 'strength=0')
+const strengthLabel = (p, st) => (st.separation ? `separation=${st.separation.engine} ${st.separation.mode} ${st.separation.strength} (감쇠 한계 ${st.separation.att_limit_db}dB, 엔진 입력 이득 ${st.separation.run?.input_gain_db ?? 0}dB${st.separation.run?.resampled ? `, ${st.separation.run.resampled}` : ''}) · ` : '') + (p.strength_keyframes?.length ? `strength 키프레임 ×${p.strength_keyframes.length} (${p.strength_keyframes.map((k) => `${k.time_sec}s:${k.strength}`).join(' ')}${st.att_db != null ? `, ${st.mode}, max ${st.att_db.toFixed(1)}dB` : ', 모두 0'})` : p.strength > 0 ? `strength=${p.strength} (${st.mode}, max ${st.att_db.toFixed(1)}dB)` : 'strength=0')
   + (st.thump ? ` · thump=${st.thump.amount} (${st.thump.thumps}곳)` : '')
   + (st.dereverb ? ` · dereverb=${st.dereverb.amount} (RT60 ${st.dereverb.rt60_ms}ms${st.dereverb.rt60_estimated ? ' 측정' : ' 기본값'}, 바닥 −${st.dereverb.floor_db}dB)` : '')
   + (st.declick ? ` · declick=${st.declick.amount} (${st.declick.clicks}곳)` : '')
   + (st.gate ? ` · gate=${st.gate.amount} (말 없는 ${st.gate.gated_sec}s −${st.gate.depth_db}dB)` : '')
-  + (st.tonal ? ` · tonal=${st.tonal.amount} (${st.tonal.peaks.length ? st.tonal.peaks.slice(0, 6).map((t) => `${t.hz}Hz −${t.db}dB`).join(', ') : '봉우리 없음'})` : '');
+  + (st.tonal ? ` · tonal=${st.tonal.amount} (${st.tonal.peaks.length ? st.tonal.peaks.slice(0, 6).map((t) => `${t.hz}Hz −${t.db}dB`).join(', ') : '봉우리 없음'})` : '')
+  + (st.level ? ` · level=${st.level.amount ?? 0} (목표 ${st.level.target_db ?? '-'}dBFS, 이득 ${st.level.gain_db_min ?? 0}~${st.level.gain_db_max ?? 0}dB)` : '')
+  + (st.compress ? ` · compress=${st.compress.amount} (${st.compress.ratio}:1, 최대 −${st.compress.reduced_db_max}dB)` : '')
+  + (st.limit ? ` · limit=${st.limit.ceiling_db}dB (${st.limit.limited_samples}샘플)` : '');
 // channels: Float32Array[] (채널별), sr: 샘플레이트, clipStartSec: 클립이 원본에서 시작하는 시각
 export function processAudio(channels, sr, params, opts = {}) { // opts.matchRefs: 톤 맞추기를 켰으면 prepareMatch 결과
   const proc = audioProcessor(sr, params, opts);
@@ -908,7 +1075,8 @@ export function processAudio(channels, sr, params, opts = {}) { // opts.matchRef
 // 채널 하나씩 처리하는 처리기(긴 파일 렌더는 채널을 하나씩 읽고 처리하고 써서 메모리를 채널 하나 분량으로, D-049).
 // channel(ci, x)는 채널 번호 순서대로 부른다. 처리하지 않는 채널은 x 그대로 돌려준다. finish() = pipeline·warnings·stats
 // matchRefs: prepareMatch(audio_match.mjs) 결과(톤 맞추기를 켠 채널만). 켰는데 없으면 처리하지 않고 거부(fail closed)
-export function audioProcessor(sr, params, { clipStartSec = 0, matchRefs = null } = {}) {
+// separations[ci]: 분리를 켠 채널의 엔진 출력(engine/separation.mjs prepareSeparation). 켰는데 없으면 거부(fail closed, 다른 엔진으로 대신하지 않음).
+export function audioProcessor(sr, params, { clipStartSec = 0, matchRefs = null, separations = null } = {}) {
   validateAudioParams(params);
   const base = { strength: 0, wet: 100, attack_ms: 50, release_ms: 300, speech_protect: 50, ...params };
   // 알고리즘을 지정하지 않은 예전 프로젝트는 v1 그대로(재현성)
@@ -921,7 +1089,7 @@ export function audioProcessor(sr, params, { clipStartSec = 0, matchRefs = null 
   // channels: 처리할 채널 번호(0부터). 없으면 전부. 빠진 채널은 원본 그대로(샘플 동일)
   const only = Array.isArray(base.channels) ? new Set(base.channels) : null;
   const perChannel = Array.isArray(base.channel_params) && base.channel_params.some(Boolean);
-  const channel = (ci, x) => {
+  const channel = (ci, x, sepD = separations?.[ci]) => {
     if (only && !only.has(ci)) return x;
     // 이 채널의 값 = 공통 값 + 채널별 값(channel_params[ci])
     const p = channelParams(base, ci);
@@ -931,6 +1099,14 @@ export function audioProcessor(sr, params, { clipStartSec = 0, matchRefs = null 
     const wet = p.wet / 100;
     const bypass = (p.bypass_ranges || []).map((r) => [toSample(r.start_sec), toSample(r.end_sec)]);
     let y = x;
+    // 학습형 음성 분리(D-073): 맨 앞 — 엔진은 원본 채널 그대로를 받았다(미리듣기·렌더 같은 입력)
+    let sep = null;
+    if (separationActive(p) && wet > 0) {
+      if (!sepD) throw new EngineError('SEPARATION_NOT_PREPARED', `음성 분리 결과를 준비하지 못했습니다(CH${ci + 1}). 다른 엔진으로 대신 처리하지 않습니다.`, 5);
+      const s = applySeparation(x, sepD.d, sr, { mode: p.separation.mode || 'mask', strength: p.separation.strength });
+      y = s.y;
+      sep = { ...s.stats, engine: p.separation.engine, run: sepD.info };
+    }
     for (const f of filters) y = applyBiquad(y, f.k, sr);
     const keyed = strengthCurve(p.strength_keyframes, sr, clipStartSec);
     // 톤성 잡음 억제(tonal_suppress, D-060): v2에서 잡음 샘플이 있을 때만, 본 감쇠 앞에(v1은 재현성 때문에 그대로)
@@ -967,6 +1143,27 @@ export function audioProcessor(sr, params, { clipStartSec = 0, matchRefs = null 
       const gt = speechGate(r.y, sr, p.gate, track);
       r.y = gt.y;
       r.stats = { ...r.stats, gate: { amount: p.gate, ...gt.stats } };
+    }
+    if (sep) r.stats = { ...r.stats, separation: sep };
+    // 음량 단계(D-073): 말소리 레벨링 → 컴프레서 → 봉우리 제한, 원음 혼합 앞(원음 혼합 0 / 바이패스 = 원본 그대로)
+    if ((p.level || 0) > 0 || (p.compress || 0) > 0) {
+      const tr = voicingTrack(r.y, sr);
+      if ((p.level || 0) > 0) {
+        const lv = levelSpeech(r.y, sr, p.level, p.level_target_db ?? -26, tr);
+        r.y = lv.y;
+        r.stats = { ...r.stats, level: lv.stats };
+      }
+      if ((p.compress || 0) > 0) {
+        // 레벨링한 만큼 에너지가 바뀌었으니 말소리 레벨을 다시 잰다
+        const cp = compressSpeech(r.y, sr, p.compress, (p.level || 0) > 0 ? voicingTrack(r.y, sr) : tr);
+        r.y = cp.y;
+        r.stats = { ...r.stats, compress: cp.stats };
+      }
+    }
+    if (p.limit_db != null) {
+      const lm = limitPeaks(r.y, sr, p.limit_db);
+      r.y = lm.y;
+      r.stats = { ...r.stats, limit: lm.stats };
     }
     stats = r.stats;
     channelStats[ci] = r.stats;
@@ -1008,7 +1205,7 @@ export function audioProcessor(sr, params, { clipStartSec = 0, matchRefs = null 
     const ms = stats?.match;
     const pipeline = perChannel ? [`${algorithm} 채널별`, ...channelPipelines] : [
       ...filters.filter((f) => f.name).map((f) => f.name),
-      (maxStrength(p) > 0 || stats?.tonal || stats?.gate || stats?.declick || stats?.dereverb || stats?.thump || stats?.match) && stats ? `${algorithm} ${strengthLabel(p, stats)}` : null,
+      (maxStrength(p) > 0 || stats?.tonal || stats?.gate || stats?.declick || stats?.dereverb || stats?.thump || stats?.match || stats?.separation || stats?.level || stats?.compress || stats?.limit) && stats ? `${algorithm} ${strengthLabel(p, stats)}` : null,
       p.bypass_ranges?.length ? `bypass ranges ×${p.bypass_ranges.length}` : null,
       `wet=${p.wet}%`,
       ms ? `match=${ms.amount} (기준 ${path.basename(ms.ref.path)} CH${ms.ref.channel}, 음량 ${ms.level_db >= 0 ? '+' : ''}${ms.level_db}dB, EQ ${ms.eq})` : null,
