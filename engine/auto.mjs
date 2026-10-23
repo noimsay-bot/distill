@@ -1,7 +1,8 @@
 // 자동 복구 값 제안 — 원본을 측정해 각 복구 도구의 시작 값을 계산한다(측정 → 값만 돌려줌).
 // 결과는 제안일 뿐이다: 화면에서 사용자가 보고 적용·조정한다(명세 §4 "사용자가 승인하지 않은 자동 보정 금지").
 // 값을 만드는 데 생성형 모델을 쓰지 않는다 — 신호 통계(RMS·분위수·MAD·무채색 평균)만 쓴다.
-import { AUDIO_ALGORITHM_V2, TONAL_N, tonalDepthDb, tonalPeaks } from './audio.mjs';
+import { blockMotion, DENOISE_ALGORITHM_V2 } from './denoise.mjs';
+import { AUDIO_ALGORITHM_V2, TONAL_N, tonalDepthDb, tonalPeaks, separationActive } from './audio.mjs';
 import { neutralFromRgb, resolveColor, toLinear, WB_ALGORITHM_V3 } from './whitebalance.mjs';
 import { blockTotal, defaultLook } from './whitebalance_v3.mjs';
 import { EXPOSURE_ALGORITHM_V3, faceCore, maskShapeAt, pixelFormat, planesOf, rasterizeMask, refineSkinMask, resolveTransfer, TRANSFER_CURVES } from './exposure.mjs';
@@ -20,7 +21,8 @@ const r1 = (v) => Math.round(v * 10) / 10;
 // 3) 강도 = 95 − 2.5 × SNR(dB), 20~85로 제한 (SNR 30dB 이상이면 약하게, 5dB 이하면 강하게)
 // 4) 하이패스 80Hz(목소리 아래 저역 잡음), 원음 혼합 100%, 음성 대역 보호 50%
 // 채널: 측정할 채널(없으면 전부). 분석은 최대 앞 180초.
-export async function autoAudio(src, { channels = null, maxSec = 180 } = {}) {
+// current(D-079): 지금 음성 설정. 학습형 분리가 켜져 있으면 억제를 겹쳐 올리지 않는다 — 감쇠 강도는 절반(10~50), 게이트·튀는 소리는 제안하지 않음(지금 값 그대로)
+export async function autoAudio(src, { channels = null, maxSec = 180, current = null } = {}) {
   if (!src.metadata.has_audio) throw new EngineError('NO_AUDIO', '원본에 음성이 없습니다.', 3);
   const end = Math.min(src.metadata.duration || maxSec, maxSec);
   const pcm = await decodePcm(sourceAudioPath(src), { start: 0, end });
@@ -70,7 +72,9 @@ export async function autoAudio(src, { channels = null, maxSec = 180 } = {}) {
   const tones = noiseTones(pcm, use, best * win, (best + 10) * win, sr);
   if (tones.length) params.tonal_suppress = 80;
   // 말소리 또렷하게(D-064·D-065): 신호 대 잡음비가 30dB 미만이면 짧은 튀는 소리 낮추기 60, 말 사이 게이트 50
-  const clarity = snr < 30;
+  const separated = !!current && [current, ...(current.channel_params || []).filter(Boolean).map((c) => ({ ...current, ...c }))].some(separationActive);
+  if (separated) params.strength = Math.round(clamp(strength * 0.5, 10, 50));
+  const clarity = snr < 30 && !separated;
   if (clarity) Object.assign(params, { declick: 60, gate: 50 });
   // 음색(D-073): 예전에는 모든 음성에 3kHz +2dB를 걸었다. 이제 말소리 장기 스펙트럼을 재서 먹먹할(고역 부족) 때만 3kHz를,
   // 웅웅거릴(저역 과다) 때만 250Hz를 1~3dB 안에서 바꾼다. 기준 기울기는 근접 마이크 말소리 평균(LTASS 근사)이며 경험값이다
@@ -83,7 +87,7 @@ export async function autoAudio(src, { channels = null, maxSec = 180 } = {}) {
     tool: 'audio',
     params,
     measured: { noise_floor_dbfs: r1(noiseDb), speech_level_dbfs: r1(speechDb), snr_db: r1(snr), analyzed_sec: r1(end), channels: use.map((c) => c + 1), tonal_peaks: tones.slice(0, 8), ...(tone && { tone }) },
-    explain: `가장 조용한 1초(${params.noise_profile.start_sec}~${params.noise_profile.end_sec}초)를 잡음 샘플로 잡았습니다. 잡음 바닥 ${r1(noiseDb)} dBFS, 음성 ${r1(speechDb)} dBFS → 신호 대 잡음비 ${r1(snr)} dB → 감쇠 강도 ${strength}.${tones.length ? ` 잡음에 일정한 높은 소리(${tones.slice(0, 4).map((t) => `${t.hz}Hz`).join('·')})가 있어 그 주파수만 더 깎습니다(톤성 잡음 억제 80).` : ''}${clarity ? ' 말 사이의 소리와 짧게 튀는 소리를 낮춥니다(게이트 50·튀는 소리 60).' : ''}${eq.length ? ` 말소리가 ${eq.map((b) => (b.gain_db > 0 ? `먹먹해(고역이 평균보다 ${tone.presence_deficit_db}dB 부족) 3kHz +${b.gain_db}dB` : `웅웅거려(저역이 평균보다 ${tone.boom_excess_db}dB 많음) 250Hz ${b.gain_db}dB`)).join(', ')}를 제안합니다.` : tone ? ' 말소리 음색은 평균 범위라 EQ는 넣지 않았습니다.' : ''} 목소리가 씹히면 강도를 낮추세요.`,
+    explain: `가장 조용한 1초(${params.noise_profile.start_sec}~${params.noise_profile.end_sec}초)를 잡음 샘플로 잡았습니다. 잡음 바닥 ${r1(noiseDb)} dBFS, 음성 ${r1(speechDb)} dBFS → 신호 대 잡음비 ${r1(snr)} dB → 감쇠 강도 ${params.strength}.${separated ? ` 음성 분리가 켜져 있어 억제가 겹치지 않게 감쇠 강도를 절반(원래 ${strength})으로 낮추고 게이트·튀는 소리 값은 제안하지 않았습니다.` : ''}${tones.length ? ` 잡음에 일정한 높은 소리(${tones.slice(0, 4).map((t) => `${t.hz}Hz`).join('·')})가 있어 그 주파수만 더 깎습니다(톤성 잡음 억제 80).` : ''}${clarity ? ' 말 사이의 소리와 짧게 튀는 소리를 낮춥니다(게이트 50·튀는 소리 60).' : ''}${eq.length ? ` 말소리가 ${eq.map((b) => (b.gain_db > 0 ? `먹먹해(고역이 평균보다 ${tone.presence_deficit_db}dB 부족) 3kHz +${b.gain_db}dB` : `웅웅거려(저역이 평균보다 ${tone.boom_excess_db}dB 많음) 250Hz ${b.gain_db}dB`)).join(', ')}를 제안합니다.` : tone ? ' 말소리 음색은 평균 범위라 EQ는 넣지 않았습니다.' : ''} 목소리가 씹히면 강도를 낮추세요.`,
     warnings: snr < 6 ? [{ code: 'LOW_SNR', message: '음성과 잡음 차이가 6dB 미만입니다. 강하게 줄이면 말소리도 함께 깎일 수 있습니다.' }] : [],
   };
 }
@@ -274,23 +278,92 @@ export function madSigma(pa, pb, scale) {
 }
 
 // ---------------------------------------------------------------- 영상 노이즈
-// 연속 두 프레임 루마 차이의 중앙 절대 편차(MAD)로 잡음 σ를 추정(움직임이 있어도 중앙값이라 덜 흔들림).
-// σ = MAD/0.6745/√2. 잡음 범위 문턱(σ_th = 6%·강도)이 잡음 σ의 3배가 되게: 강도 = 3σ/0.06, 10~100.
-export async function autoDenoise(project, info, n) {
+// v2 추정(D-080): 두 프레임을 블록 정합(노이즈 v2와 같은 정합)으로 맞춘 뒤의 차이로 잰다 — 같은 자리 차이는 움직임을 잡음으로 셌다.
+//   블록마다 차이의 평균(조명·노출 변화 = 블록 전체가 같이 움직이는 값)을 빼고, 정합된 블록 중 질감이 낮은 절반(어긋남이 잡음처럼 보이지 않게)의
+//   블록 중앙 절대 차로 σ = MAD/0.6745/√2. 밝기 구간(어두움 < 25% ≤ 중간 < 60% ≤ 밝음)별 σ도 보고한다. 색은 같은 움직임(반올림)으로.
+//   근거 블록이 10개보다 적으면 제안하지 않는다(움직임·장면 전환이 큰 곳 — 다른 프레임에서 다시). σ < 0.2%면 노이즈 감소가 필요 없다고 제안(끄기).
+//   강도 = 3σ/0.06(최솟값 고정 없음, 0~100). 잡음 범위 문턱(σ_th = 6%·강도)이 잡음 σ의 3배가 되게.
+// exposure(D-079): 인물 노출 설정·마스크. 켜져 있으면 얼굴 안 잡음도 따로 재고, 노출이 그 잡음을 얼마나 키우는지(선형 ×2^EV) 알려 준다.
+// 강도는 원본 잡음 기준 그대로 — 밝기 배율만큼 기계적으로 올리지 않는다(질감 손실). 노출 값도 바꾸지 않는다
+export function alignedNoise(fa, fb, f) {
+  const a = planesOf(fa, f), b = planesOf(fb, f), W = f.width, H = f.height;
+  const m = blockMotion(a.y, b.y, W, H, { dc: true }); // 조명·노출 변화에도 같은 자리를
+  const blocks = [];
+  for (let by = 0; by < m.bh; by++) for (let bx = 0; bx < m.bw; bx++) {
+    const k = by * m.bw + bx, dx = m.mv[2 * k], dy = m.mv[2 * k + 1];
+    if (dx === 0x7fff) continue;
+    const x0 = bx * m.B, y0 = by * m.B, x1 = Math.min(W, x0 + m.B), y1 = Math.min(H, y0 + m.B);
+    if (x1 - x0 < 4 || y1 - y0 < 4) continue;
+    const d = [];
+    let mean = 0, ysum = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const v = a.y[y * W + x] - b.y[(y + dy) * W + x + dx];
+      d.push(v); mean += v; ysum += a.y[y * W + x];
+    }
+    // 질감 = 4×4 평균끼리의 차(잡음이 4배 줄어 '잡음이 적게 나온 블록'만 고르는 치우침이 작다)
+    const cell = Math.max(1, (m.B >> 2)), means = [];
+    for (let cy = y0; cy + cell <= y1; cy += cell) { const row = []; for (let cx = x0; cx + cell <= x1; cx += cell) { let t = 0; for (let y = cy; y < cy + cell; y++) for (let x = cx; x < cx + cell; x++) t += a.y[y * W + x]; row.push(t / (cell * cell)); } means.push(row); }
+    let tex = 0, tc = 0;
+    for (let i = 0; i < means.length; i++) for (let j = 0; j < means[i].length; j++) { if (j + 1 < means[i].length) { tex += Math.abs(means[i][j + 1] - means[i][j]); tc++; } if (i + 1 < means.length) { tex += Math.abs(means[i + 1][j] - means[i][j]); tc++; } }
+    tex /= Math.max(1, tc);
+    mean /= d.length;
+    const ad = d.map((v) => Math.abs(v - mean)).sort((p, q) => p - q);
+    // 색(같은 움직임 반올림, 블록 평균 뺌)
+    const cd = [];
+    for (const key of ['u', 'v']) {
+      const cx0 = Math.floor(x0 / f.sx), cx1 = Math.ceil(x1 / f.sx), cy0 = Math.floor(y0 / f.sy), cy1 = Math.ceil(y1 / f.sy), ox = Math.round(dx / f.sx), oy = Math.round(dy / f.sy), cv = [];
+      for (let y = cy0; y < Math.min(f.ch, cy1); y++) for (let x = cx0; x < Math.min(f.cw, cx1); x++) { const X = x + ox, Y = y + oy; if (X >= 0 && Y >= 0 && X < f.cw && Y < f.ch) cv.push(a[key][y * f.cw + x] - b[key][Y * f.cw + X]); }
+      const cm = cv.reduce((s, v) => s + v, 0) / Math.max(1, cv.length);
+      for (const v of cv) cd.push(Math.abs(v - cm));
+    }
+    cd.sort((p, q) => p - q);
+    blocks.push({ mad: ad[ad.length >> 1], cmad: cd.length ? cd[cd.length >> 1] : null, tex, y: (ysum / d.length - f.yBlack) / f.yScale });
+  }
+  blocks.sort((p, q) => p.tex - q.tex);
+  // 질감이 큰 위 1/4만 뺀다(소수 화소 어긋남이 잡음처럼 보이는 곳). 절반만 쓰면 평평한 화면에서 잡음이 적게 나온 블록만 골라 10% 넘게 작게 쟀다
+  const flat = blocks.slice(0, Math.ceil(blocks.length * 0.75));
+  const med = (xs) => { const s = xs.filter((v) => v != null).sort((p, q) => p - q); return s.length ? s[s.length >> 1] : null; };
+  const toSigma = (mad, scale) => (mad == null ? null : mad / 0.6745 / Math.SQRT2 / scale);
+  const band = (lo, hi) => { const bs = flat.filter((x) => x.y >= lo && x.y < hi); return bs.length >= 3 ? { blocks: bs.length, luma_pct: r1(toSigma(med(bs.map((x) => x.mad)), f.yScale) * 1000) / 10 } : null; };
+  return { blocks_total: m.bw * m.bh, blocks_aligned: blocks.length, blocks_used: flat.length, sy: toSigma(med(flat.map((x) => x.mad)), f.yScale), sc: toSigma(med(flat.map((x) => x.cmad)), f.cScale), bands: { dark: band(-1, 0.25), mid: band(0.25, 0.6), bright: band(0.6, 2) } };
+}
+export async function autoDenoise(project, info, n, { exposure = null, mask = null } = {}) {
   const src = project.sources[0];
   const { frames, f } = await frameAt(src, info, n, 2);
   if (frames.length < 2) throw new EngineError('TOO_SHORT', '프레임이 2장 이상 필요합니다.', 2);
   const a = planesOf(frames[0], f), b = planesOf(frames[1], f);
-  const sy = madSigma(a.y, b.y, f.yScale), sc = (madSigma(a.u, b.u, f.cScale) + madSigma(a.v, b.v, f.cScale)) / 2;
-  const strength = Math.round(clamp((3 * sy) / 0.06 * 100, 10, 100));
-  const chroma = Math.round(clamp((3 * sc) / 0.06 * 100, 10, 100));
+  const est = alignedNoise(frames[0], frames[1], f);
+  if (est.blocks_used < 10 || est.sy == null) {
+    return { tool: 'dn', params: null, measured: { blocks_aligned: est.blocks_aligned, blocks_total: est.blocks_total, frames: [n, n + 1] },
+      explain: `프레임 ${n}·${n + 1}에서 맞출 수 있는 블록이 ${est.blocks_used}개뿐이라(움직임·장면 전환·조명 변화가 큼) 잡음을 잴 근거가 부족합니다. 움직임이 적은 다른 프레임에서 다시 누르세요. 설정은 바꾸지 않았습니다.`,
+      warnings: [{ code: 'DN_NO_EVIDENCE', message: '잡음을 잴 수 있는 안정된 영역이 부족해 노이즈 감소를 제안하지 않았습니다.' }] };
+  }
+  const sy = est.sy, sc = est.sc ?? 0;
+  const strength = sy < 0.002 ? 0 : Math.round(clamp((3 * sy) / 0.06 * 100, 0, 100));
+  const chroma = sc < 0.002 ? 0 : Math.round(clamp((3 * sc) / 0.06 * 100, 0, 100));
   const radius = sy > 0.004 ? 2 : 1;
+  let face = null;
+  const ev = exposure?.enabled && mask ? exposure.params.ev || 0 : 0;
+  if (ev > 0) {
+    const m = rasterizeMask(mask.type, maskShapeAt(mask, n), f.width, f.height, { feather: 0 }), idx = [];
+    for (let j = 0; j < m.h; j += 2) for (let i = 0; i < m.w; i += 2) if (m.a[j * m.w + i] >= 0.99) idx.push((m.y0 + j) * f.width + m.x0 + i);
+    if (idx.length >= 200) {
+      const fs1 = madSigma(Float64Array.from(idx, (k) => a.y[k]), Float64Array.from(idx, (k) => b.y[k]), f.yScale);
+      face = { luma_noise_pct: r1(fs1 * 1000) / 10, exposure_ev: ev, linear_gain: r1(2 ** ev * 100) / 100, note: '얼굴 안 같은 자리 차이(움직임이 섞이면 크게 나올 수 있음)' };
+    }
+  }
+  const measured = { luma_noise_pct: r1(sy * 1000) / 10, chroma_noise_pct: r1(sc * 1000) / 10, bands: est.bands, blocks_used: est.blocks_used, blocks_aligned: est.blocks_aligned, blocks_total: est.blocks_total, frames: [n, n + 1], method: 'aligned-blocks', ...(face && { face }) };
+  if (!strength && !chroma) {
+    return { tool: 'dn', params: null, enable: false, measured,
+      explain: `정합한 두 프레임(${n}·${n + 1})의 안정된 블록 ${est.blocks_used}개에서 잡음이 휘도 ${measured.luma_noise_pct}%·색 ${measured.chroma_noise_pct}%로 거의 없습니다. 노이즈 감소가 필요 없다고 봅니다(끈 상태 권장). 설정은 바꾸지 않았습니다.`,
+      warnings: [{ code: 'LOW_NOISE', message: '잡음이 거의 없습니다. 노이즈 감소가 필요 없습니다.' }] };
+  }
   return {
     tool: 'dn',
-    params: { strength, chroma, spatial: 20, temporal_radius: radius, mix: 100 },
-    measured: { luma_noise_pct: r1(sy * 1000) / 10, chroma_noise_pct: r1(sc * 1000) / 10, frames: [n, n + 1] },
-    explain: `프레임 ${n}·${n + 1} 차이로 잡음을 추정했습니다: 휘도 ${r1(sy * 1000) / 10}%, 색 ${r1(sc * 1000) / 10}% → 휘도 ${strength}, 색 ${chroma}, 앞뒤 ${radius}프레임. 질감이 뭉개지면 강도나 공간 필터를 낮추세요.`,
-    warnings: sy < 0.002 ? [{ code: 'LOW_NOISE', message: '잡음이 거의 없습니다. 노이즈 감소가 필요 없을 수 있습니다.' }] : [],
+    params: { algorithm: DENOISE_ALGORITHM_V2, strength, chroma, spatial: strength ? 20 : 0, temporal_radius: radius, mix: 100 },
+    measured,
+    explain: `프레임 ${n}·${n + 1}를 블록 정합으로 맞춘 뒤 안정된 블록 ${est.blocks_used}개(움직임·조명 변화 뺌)에서 잡음을 쟀습니다: 휘도 ${measured.luma_noise_pct}%, 색 ${measured.chroma_noise_pct}%${est.bands.dark ? `(어두운 곳 ${est.bands.dark.luma_pct}%)` : ''} → 휘도 ${strength}, 색 ${chroma}, 앞뒤 ${radius}프레임(v2: 움직임 정렬·디테일 보호). 질감이 뭉개지면 강도나 공간 필터를 낮추세요.${face ? ` 인물 노출(+${ev} 스톱)이 얼굴을 선형광 약 ×${face.linear_gain}로 밝혀 얼굴 잡음(원본 σ ${face.luma_noise_pct}%)도 함께 커집니다. 강도는 원본 잡음 기준 그대로 두었습니다(밝기만큼 올리면 피부·머리카락 질감이 뭉개짐) — 얼굴을 확대해 보며 조절하세요.` : ''}`,
+    warnings: [],
   };
 }
 

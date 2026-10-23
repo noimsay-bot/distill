@@ -196,14 +196,16 @@ export function applyWbV3(src, dst, f, color, layers, stats) {
 export function wbV3Plan(p) {
   const global = blockTotal(p);
   const regions = (p.regions || []).filter((r) => (r.mix ?? 100) > 0).map((r) => ({ mask_id: r.mask_id, total: blockTotal(r), mix: r.mix ?? 100, feather: r.feather || 0, expand: r.expand || 0, key: r.key || null }));
-  const person = p.person?.enabled ? { total: blockTotal(p.person), mix: p.person.mix ?? 100, feather: p.person.feather ?? 30, expand: p.person.expand ?? 20 } : null;
+  // tracking 'shared'(D-079): 인물 노출과 같은 인물 기준(0.5초 기준 프레임의 사람·배경 색 모델)을 쓴다. 값이 없는 예전 설정은 프레임마다 따로(그대로 재현)
+  const person = p.person?.enabled ? { total: blockTotal(p.person), mix: p.person.mix ?? 100, feather: p.person.feather ?? 30, expand: p.person.expand ?? 20, shared: p.person.tracking === 'shared' } : null;
   const same = (a, b) => Math.abs(a.temperature - b.temperature) < 1e-9 && Math.abs(a.tint - b.tint) < 1e-9;
   const active = !!(global.temperature || global.tint) || regions.some((r) => !same(r.total, global)) || (person && !same(person.total, global));
   return { global, regions, person, active };
 }
 
 // 프레임 하나의 영역 래스터(원본 프레임 orig로 색상 키·인물 피부 판정): 인물 = 얼굴 마스크(face1) + 인물 모양(피부) + 얼굴 중심 사전, 추적 유실 구간은 줄임
-export function wbV3Parts(plan, { orig, f, n, masks }) {
+// personParts: 공유 인물 기준(anchorAt 결과의 parts) — plan.person.shared일 때만 쓴다
+export function wbV3Parts(plan, { orig, f, n, masks, personParts = null }) {
   const parts = [];
   for (const r of plan.regions) {
     const m = masks[r.mask_id];
@@ -217,8 +219,8 @@ export function wbV3Parts(plan, { orig, f, n, masks }) {
     if (fade > 0) {
       const shape = maskShapeAt(fm, n), raw = rasterizeMask(fm.type, shape, f.width, f.height, { feather: plan.person.feather, expand: plan.person.expand });
       // 얼굴·목·귀는 피부 연결로(인물 모양 마스크), 머리카락·배경은 빼고 경계는 원본 밝기로 다듬는다(노출 v3와 같은 선택 규칙)
-      const ras = refineSkinMask(raw, orig, f, 100, null, { core: faceCore(fm.type, shape, f.width, f.height) });
-      parts.push({ raster: ras, total: plan.person.total, mix: plan.person.mix * fade });
+      const ras = refineSkinMask(raw, orig, f, 100, plan.person.shared && personParts?.length ? personParts : null, { core: faceCore(fm.type, shape, f.width, f.height) });
+      parts.push({ raster: ras, total: plan.person.total, mix: plan.person.mix * fade, kind: 'person' });
     }
   }
   return parts;

@@ -1,21 +1,53 @@
 // PCM 입출력: FFmpeg로 원본 채널·샘플레이트를 보존한 채 32비트 부동소수점으로 디코드/인코드
 import fs from 'node:fs';
+import { audioTimeline } from './media_io.mjs';
 import { EngineError, requireTool, run } from './tools.mjs';
+
+// 시간 기준(D-081)
+//   미디어 시각 = 원본 PTS − 형식 시작 시각(format start_time). 화면 시간축(재생 위치·인/아웃)·clipRange·키프레임·잡음 샘플이 모두 이 기준이다.
+//   디코드 결과 표본 i의 미디어 시각 = startSec + i / sampleRate. startSec = 음성 첫 표본 시각과 자른 시작 중 늦은 쪽(음성 앞은 비워 둠 — 무음을 채우지 않는다).
+// 자르기는 입력 -ss/-to(찾기)로 하지 않는다: 매트로스카는 음성 찾기가 목표를 넘어가(실측 -ss 0.5 → 첫 표본 0.556초) 표본 위치가 틀렸다.
+// 앞당겨 찾은 뒤(-ss 시작−10초, 빠름) 원래 PTS(-copyts) 그대로 atrim으로 자르고, 나온 표본 수를 원본 음성 시간축과 맞춰 본다(다르면 실패).
+const PREROLL_SEC = 10;
+async function trimPlan(file, start, end, streamIndex, signal) {
+  const tl = await audioTimeline(file, { streamIndex, signal });
+  const sr = tl.sample_rate, a0 = tl.start - tl.origin, a1 = tl.end - tl.origin;
+  const i0 = Math.max(0, Math.round((start - a0) * sr)), i1 = Math.min(tl.samples, Math.round((end - a0) * sr));
+  if (!(i1 > i0)) throw new EngineError('NO_AUDIO_IN_RANGE', `${start.toFixed(3)}~${end.toFixed(3)}초에는 원본 음성이 없습니다(음성은 ${a0.toFixed(3)}~${a1.toFixed(3)}초).`, 2);
+  const seek = Math.max(0, Math.min(start, a0) - PREROLL_SEC);
+  // atrim 경계는 원래 PTS(초)로: 표본 i0·i1의 시각에서 1/4 표본 앞(초→표본 반올림이 어느 쪽이든 i0부터 i1 앞까지)
+  const abs = (i) => (tl.start + (i - 0.25) / sr).toFixed(9);
+  return {
+    args: ['-copyts', '-ss', seek.toFixed(6), '-noaccurate_seek'],
+    filter: ['-af', `atrim=start=${abs(i0)}:end=${abs(i1)}`],
+    startSec: a0 + i0 / sr, frames: i1 - i0, checked: tl.issue_count === 0,
+  };
+}
+const checkFrames = (plan, n) => {
+  if (plan?.checked && Math.abs(n - plan.frames) > 1) throw new EngineError('DECODE_FAILED', `자른 음성 표본 수(${n})가 원본 시간축에서 기대한 수(${plan.frames})와 다릅니다. 표본 위치를 보장할 수 없어 중단합니다.`, 5);
+};
+// 자르지 않은 디코드의 첫 표본 미디어 시각(원본 음성 시간축 기준)
+export async function audioStartSec(file, { streamIndex = 0, signal } = {}) {
+  const tl = await audioTimeline(file, { streamIndex, signal });
+  return tl.start - tl.origin;
+}
 
 export async function decodePcm(file, { start = null, end = null, streamIndex = 0, signal } = {}) {
   const ffmpeg = requireTool('ffmpeg');
-  const trim = start != null ? ['-ss', start.toFixed(6), '-to', end.toFixed(6)] : [];
   // 채널 수와 샘플레이트를 바꾸지 않는다(-ac/-ar 지정 없음)
   const probe = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', `a:${streamIndex}`, '-show_entries', 'stream=sample_rate,channels', '-of', 'csv=p=0', file]);
   const [sr, ch] = probe.stdout.trim().split(',').map(Number);
   if (!sr || !ch) throw new EngineError('NO_AUDIO', '음성 스트림을 찾을 수 없습니다.', 3);
-  const r = await run(ffmpeg, ['-v', 'error', '-nostdin', ...trim, '-i', file, '-map', `0:a:${streamIndex}`, '-f', 'f32le', '-c:a', 'pcm_f32le', '-'], { binary: true, signal });
+  const plan = start != null ? await trimPlan(file, start, end, streamIndex, signal) : null;
+  const r = await run(ffmpeg, ['-v', 'error', '-nostdin', ...(plan?.args || []), '-i', file, '-map', `0:a:${streamIndex}`, ...(plan?.filter || []), '-f', 'f32le', '-c:a', 'pcm_f32le', '-'], { binary: true, signal });
   if (r.code !== 0) throw new EngineError('DECODE_FAILED', `음성 디코드 실패: ${r.stderr.slice(-300)}`, 5);
   const all = new Float32Array(r.stdout.buffer.slice(r.stdout.byteOffset, r.stdout.byteOffset + r.stdout.length));
   const n = Math.floor(all.length / ch);
+  checkFrames(plan, n);
   const channels = Array.from({ length: ch }, () => new Float32Array(n));
   for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) channels[c][i] = all[i * ch + c];
-  return { channels, sampleRate: sr };
+  // startSec: 자른 경우만(자르지 않은 디코드는 audioStartSec로)
+  return { channels, sampleRate: sr, ...(plan && { startSec: plan.startSec }) };
 }
 
 export function writeRawF32(file, channels) {
@@ -29,13 +61,15 @@ export function writeRawF32(file, channels) {
 // 디코드: decodePcm과 같은 ffmpeg 출력(인터리브 32비트 부동소수점)을 파일로. 반환 { sampleRate, channels(수), frames }
 export async function decodePcmToFile(file, out, { start = null, end = null, streamIndex = 0, signal } = {}) {
   const ffmpeg = requireTool('ffmpeg');
-  const trim = start != null ? ['-ss', start.toFixed(6), '-to', end.toFixed(6)] : [];
   const probe = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', `a:${streamIndex}`, '-show_entries', 'stream=sample_rate,channels', '-of', 'csv=p=0', file]);
   const [sr, ch] = probe.stdout.trim().split(',').map(Number);
   if (!sr || !ch) throw new EngineError('NO_AUDIO', '음성 스트림을 찾을 수 없습니다.', 3);
-  const r = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', ...trim, '-i', file, '-map', `0:a:${streamIndex}`, '-f', 'f32le', '-c:a', 'pcm_f32le', out], { signal });
+  const plan = start != null ? await trimPlan(file, start, end, streamIndex, signal) : null;
+  const r = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', ...(plan?.args || []), '-i', file, '-map', `0:a:${streamIndex}`, ...(plan?.filter || []), '-f', 'f32le', '-c:a', 'pcm_f32le', out], { signal });
   if (r.code !== 0) { fs.rmSync(out, { force: true }); throw new EngineError('DECODE_FAILED', `음성 디코드 실패: ${r.stderr.slice(-300)}`, 5); }
-  return { sampleRate: sr, channels: ch, frames: Math.floor(fs.statSync(out).size / 4 / ch) };
+  const frames = Math.floor(fs.statSync(out).size / 4 / ch);
+  try { checkFrames(plan, frames); } catch (e) { fs.rmSync(out, { force: true }); throw e; }
+  return { sampleRate: sr, channels: ch, frames, ...(plan && { startSec: plan.startSec }) };
 }
 
 const BLOCK = 1 << 16; // 한 번에 읽고 쓰는 샘플 프레임 수

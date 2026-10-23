@@ -10,11 +10,11 @@ import { loudnessMeter } from './loudness.mjs';
 import { decodePcmToFile, interleaveF32Files, readChannelF32, writeMonoF32 } from './pcm.mjs';
 import { prepareMatch } from './audio_match.mjs';
 import { sha256File } from './hash.mjs';
-import { inspect, inspectCacheEntries, inspectSource, sourceAudioPath, videoTimestamps } from './media_io.mjs';
+import { AUDIO_ISSUE_LABEL, audioTimeline, inspect, inspectCacheEntries, inspectSource, sourceAudioPath, videoTimestamps } from './media_io.mjs';
 import { validateProject } from './project_store.mjs';
 import { EngineError, requireTool, run } from './tools.mjs';
 import { ENGINE_VERSION, ffmpegVersion } from './version.mjs';
-import { frameInterlace, isVideoChainActive, renderVideoChain, videoChainSetup } from './video_render.mjs';
+import { comboSummary, frameInterlace, isVideoChainActive, renderVideoChain, videoChainSetup, videoTimeline } from './video_render.mjs';
 
 const sameFile = (a, b) => {
   const na = path.resolve(a), nb = path.resolve(b);
@@ -36,7 +36,9 @@ export function clipRange(clip, src) {
   const m = src.metadata;
   if (clip.in_frame != null) {
     const fps = m.fps_num / m.fps_den;
-    return { start: clip.in_frame / fps, end: clip.out_frame_exclusive / fps, full: clip.in_frame === 0 && Math.abs(clip.out_frame_exclusive / fps - (m.duration || 0)) < 1 / fps };
+    // 원본 프레임 수를 기록한 프로젝트(D-080)는 그 수로 전체 구간을 판단(음성이 영상보다 길어도 전체). 예전 프로젝트는 예전 규칙
+    const full = clip.in_frame === 0 && (m.video_frames ? clip.out_frame_exclusive === m.video_frames : Math.abs(clip.out_frame_exclusive / fps - (m.duration || 0)) < 1 / fps);
+    return { start: clip.in_frame / fps, end: m.video_frames && full ? Math.max(clip.out_frame_exclusive / fps, m.duration || 0) : clip.out_frame_exclusive / fps, full };
   }
   const sr = m.sample_rate || 48000;
   return { start: clip.in_sample / sr, end: clip.out_sample_exclusive / sr, full: clip.in_sample === 0 && Math.abs(clip.out_sample_exclusive / sr - (m.duration || 0)) < 0.001 };
@@ -48,6 +50,23 @@ const IMPLEMENTED = new Set(['audio_restore', 'masked_exposure', 'white_balance'
 async function countVideoPackets(file) {
   const r = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file]);
   return Number(r.stdout.trim()) || 0;
+}
+
+// 영상 효과 렌더에 넣은 처리 음성 확인(D-079): 시작 시각·샘플 수·채널 수. 샘플 수는 디코드한 바이트를 세어(메모리에 담지 않음) 확인한다
+export async function verifyProcessedAudio(file, audio, { signal } = {}) {
+  const q = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=start_time,channels,sample_rate', '-of', 'json', file], { signal });
+  const st = JSON.parse(q.stdout || '{}').streams?.[0];
+  if (!st) throw new EngineError('AUDIO_SYNC_MISMATCH', '출력에 처리된 음성 스트림이 없습니다.', 5);
+  // 출력도 디코드한 음성 프레임 시각으로(D-080): 시작·끝 시각이 원본 음성 시간축(audio.timeline)과 같고, 중간에 공백·겹침이 없고, 샘플 수가 같아야 한다.
+  // 시작 시각과 총 샘플 수만 같아도 중간 공백이 사라진 출력이 통과했다(재현: 1초 뒤 200ms 공백 → 출력 끝 3.2초 → 3.0초)
+  const out = await audioTimeline(file, { signal });
+  const src = audio.timeline || { start: audio.start || 0, end: (audio.start || 0) + audio.frames / audio.sampleRate };
+  const err = Math.abs(out.start - src.start), endErr = Math.abs(out.end - src.end), tol = Math.max(0.000501, out.tolerance_seconds);
+  const res = { source_start_seconds: src.start, output_start_seconds: out.start, start_error_seconds: Math.round(err * 1e6) / 1e6, source_end_seconds: src.end, output_end_seconds: out.end, end_error_seconds: Math.round(endErr * 1e6) / 1e6, tolerance_seconds: tol,
+    output_timeline_issues: out.issue_count, samples_source: audio.frames, samples_output: out.samples, channels_source: audio.channels, channels_output: Number(st.channels), sample_rate_output: Number(st.sample_rate) };
+  if (err > tol || endErr > tol || out.issue_count || out.samples !== audio.frames || Number(st.channels) !== audio.channels || Number(st.sample_rate) !== audio.sampleRate)
+    throw new EngineError('AUDIO_SYNC_MISMATCH', `처리된 음성의 시작·끝 시각·연속성·샘플 수·채널이 원본과 달라 출력하지 않았습니다: ${JSON.stringify(res)}`, 5, res);
+  return res;
 }
 
 export async function renderProject(project, output, { reportPath, overwrite = false, signal, onProgress, removedOutput } = {}) {
@@ -89,10 +108,25 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     range.end = info.duration ?? pts.at(-1);
   }
   const ext = path.extname(out).toLowerCase();
+  // 음성 시간축 사전 검사(D-080): 처리할 음성에 공백·겹침·역행이 있으면 오래 처리하기 전에 거부한다. 음성을 이어 붙인 PCM으로 처리하면
+  // 공백 뒤 소리가 앞당겨지고(영상과 어긋남) 무음으로 채우면 없던 시간이 생긴다 — 둘 다 하지 않는다. 음성 효과를 끄면 원본 음성 복사(시각 그대로)
+  let audioStart = 0, audioTl = null;
+  if (audioActive && info.audio.length) {
+    audioTl = await audioTimeline(sourceAudioPath(src), { signal });
+    if (audioTl.issue_count) {
+      const i = audioTl.issues[0];
+      throw new EngineError('AUDIO_TIMELINE_UNSUPPORTED', `원본 음성 시간축에 ${AUDIO_ISSUE_LABEL[i.kind]}${i.size_ms != null ? ` ${i.size_ms}ms` : ''}이(가) ${i.at.toFixed(3)}초에 있습니다${audioTl.issue_count > 1 ? `(모두 ${audioTl.issue_count}곳)` : ''}. 공백을 압축하거나 무음으로 채우면 그 뒤 소리가 영상과 어긋나거나 없던 시간이 생기므로 음성 처리를 하지 않습니다. 음성 효과를 끄면 원본 음성을 그대로 두고 영상 효과만 렌더할 수 있습니다.`, 3, { issues: audioTl.issues });
+    }
+  }
+  // 영상 복사 + 처리 음성 경로는 음성을 0초에 둔다(시각 경로 없음) — 음성이 0초가 아닌 시각에 시작하면 미리 거부(D-080)
+  if (audioActive && !videoActive && ext !== '.wav' && audioTl && Math.abs(audioTl.start) > 0.000501)
+    throw new EngineError('TIMESTAMP_UNSUPPORTED', `원본 음성이 ${audioTl.start.toFixed(3)}초에 시작합니다. 영상 복사 + 처리 음성 출력은 이 시각을 보존하지 못합니다. 영상 효과를 하나 켜서(.mkv) 원래 시각 경로로 렌더하세요.`, 3);
   if (videoActive) {
     if (!range.full) throw new EngineError('NOT_IMPLEMENTED', '부분 구간 영상 렌더는 M4에서 지원합니다.', 2);
     if (ext !== '.mkv') throw new EngineError('UNSUPPORTED_OUTPUT', '영상 보정 결과는 무손실 중간 파일(.mkv, FFV1)로만 렌더합니다. 출력 확장자를 .mkv로 지정하세요.', 3);
     await videoChainSetup(project, clip, info, { strict: true, anchors: false }); // 마스크·픽셀 형식·색 정보를 먼저 확인(오래 걸리는 음성 처리 전에 실패)
+    audioStart = audioTl?.start ?? 0;
+    await videoTimeline(src, info.video[0], clip, { audio: audioActive, audioStart, signal }); // 시간축 제한도 음성 처리 전에(D-079)
   }
   mark('setup');
   const ffmpeg = requireTool('ffmpeg');
@@ -106,7 +140,7 @@ export async function renderProject(project, output, { reportPath, overwrite = f
   const cleanup = () => tempFiles.forEach((f) => fs.rmSync(f, { force: true }));
   let audioStats = null;
   let loudness = null; // 음성 처리 시 원음·결과 라우드니스(BS.1770-4, 측정만)
-  let processedAudio = null;
+  let processedAudio = null, copyAudioCheck = null, audioTime = null;
   const sepRuns = []; // 학습형 분리 실행 기록(엔진·버전·해시·지연·입력 이득·시간)
   if (audioActive) {
     if (!info.audio.length) throw new EngineError('NO_AUDIO', '원본에 음성 스트림이 없습니다.', 3);
@@ -123,7 +157,10 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     mark('audio_decode');
     // 톤 맞추기(D-068) 기준은 렌더 전에 한 번(미리듣기와 같은 값)
     const matchRefs = await prepareMatch(audioFilter.params, sourceAudioPath(src), { channels: pcm.channels, signal }).catch((e) => { cleanup(); throw e; });
-    const proc = audioProcessor(pcm.sampleRate, audioFilter.params, { clipStartSec: range.full ? 0 : range.start, matchRefs });
+    // 처리 버퍼 첫 표본의 미디어 시각(D-081): 키프레임·잡음 샘플·구간 바이패스 위치 기준. 예전 0/range.start는 음성이 늦게 시작하면 그만큼 어긋났다
+    const audioStartSec = pcm.startSec ?? audioTl.start - audioTl.origin;
+    audioTime = { media_start_seconds: audioStartSec, media_origin_seconds: audioTl.origin, samples: pcm.frames, sample_rate: pcm.sampleRate };
+    const proc = audioProcessor(pcm.sampleRate, audioFilter.params, { clipStartSec: audioStartSec, matchRefs });
     const lin = loudnessMeter(pcm.channels, pcm.sampleRate), lout = loudnessMeter(pcm.channels, pcm.sampleRate);
     const chFiles = [], remFiles = [];
     const sepChannels = new Set(separationChannels(audioFilter.params, pcm.channels));
@@ -162,14 +199,17 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     const rawIn = ['-f', 'f32le', '-ar', String(pcm.sampleRate), '-ac', String(pcm.channels), '-i', raw];
     if (videoActive) {
       // 영상 프레임 처리 인코더가 이 음성을 함께 넣는다
-      processedAudio = { raw, sampleRate: pcm.sampleRate, channels: pcm.channels };
+      processedAudio = { raw, sampleRate: pcm.sampleRate, channels: pcm.channels, frames: pcm.frames, start: audioStart, timeline: audioTl };
     } else if (ext === '.wav') {
       // 처리 결과는 32비트 부동소수점 WAV(클리핑을 숨기지 않음)
       args.push(...rawIn, '-c:a', 'pcm_f32le');
+      // WAV에는 시작 시각이 없다: 첫 표본이 구간 시작과 다르면(음성이 늦게 시작) 알린다 — 보고서 audio_time에 실제 시각
+      if (Math.abs(audioStartSec - range.start) > 0.0005) warnings.push({ code: 'AUDIO_START_OFFSET', message: `이 WAV의 첫 표본은 원본 ${audioStartSec.toFixed(6)}초입니다(구간 시작 ${range.start.toFixed(6)}초). WAV는 시작 시각을 담지 못하므로 영상과 맞출 때 이 차이만큼 띄워야 합니다.` });
     } else {
       // 영상은 그대로 복사, 처리된 음성만 교체 → 립싱크 유지
       args.push('-i', src.path, ...rawIn, '-map', '0:v?', '-map', '1:a', '-c:v', 'copy', '-c:a', ext === '.mxf' ? 'pcm_s24le' : 'pcm_f32le', '-map_metadata', '0');
       pipeline.unshift('video:stream-copy');
+      copyAudioCheck = { sampleRate: pcm.sampleRate, channels: pcm.channels, frames: pcm.frames, start: audioStart, timeline: audioTl }; // 출력 뒤 음성 시각 확인(D-080)
     }
     if (removedOutput) {
       // 제거된 성분(원본 − 결과) 따로 듣기
@@ -253,6 +293,14 @@ export async function renderProject(project, output, { reportPath, overwrite = f
         for (let i = 0; i < pts.length; i++) maxError = Math.max(maxError, Math.abs(outPts[i] - pts[i]));
         if (outPts.length !== pts.length || !Number.isFinite(maxError) || maxError > 0.000501)
           throw new EngineError('TIMESTAMP_MISMATCH', '출력 프레임의 원본 표시 시각·순서 검증에 실패했습니다.', 5);
+        frameCheck.timestamps = { source: 'decoded-frame-PTS', frames: pts.length, max_error_seconds: maxError, tolerance_seconds: 0.000501 };
+      } catch (e) {
+        cleanup();
+        throw e;
+      }
+    }
+    if (videoResult.sourcePts && !processedAudio) {
+      try {
         // 스트림 복사 음성은 패킷 내용·순서와 PTS를 모두 확인한다(음성 추가/누락·싱크 변경 금지).
         const packets = async (file) => {
           const q = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', 'a', '-show_packets', '-show_data_hash', 'sha256', '-show_entries', 'packet=stream_index,pts_time,data_hash', '-of', 'json', file], { signal });
@@ -263,12 +311,25 @@ export async function renderProject(project, output, { reportPath, overwrite = f
         const [a, b] = await Promise.all([packets(sourceAudioPath(src)), packets(tmp)]);
         if (a.length !== b.length || a.some((p, i) => p.data_hash !== b[i].data_hash || !Number.isFinite(Number(p.pts_time)) || !Number.isFinite(Number(b[i].pts_time)) || Math.abs(Number(p.pts_time) - Number(b[i].pts_time)) > 0.000501))
           throw new EngineError('TIMESTAMP_MISMATCH', '원본 음성 패킷·표시 시각이 달라 출력하지 않았습니다.', 5);
-        frameCheck.timestamps = { source: 'decoded-frame-PTS', frames: pts.length, max_error_seconds: maxError, tolerance_seconds: 0.000501, audio_packets_verified: a.length };
+        frameCheck.timestamps.audio_packets_verified = a.length;
       } catch (e) {
         cleanup();
         throw e;
       }
     }
+    if (processedAudio) {
+      // 처리된 음성(D-079): 표시 시각 = 원본 음성 첫 샘플 시각, 샘플 수·채널 수 = 원본 디코드(자르기·늘이기·채움 없음)
+      try {
+        frameCheck.audio = await verifyProcessedAudio(tmp, processedAudio, { signal });
+      } catch (e) {
+        cleanup();
+        throw e;
+      }
+    }
+  }
+  if (copyAudioCheck) {
+    // 영상 스트림 복사 + 처리 음성(D-080): 원본 음성 시간축(시작·끝·연속)과 같은지 확인하고 다르면 내보내지 않는다
+    try { frameCheck = { audio: await verifyProcessedAudio(tmp, copyAudioCheck, { signal }) }; } catch (e) { cleanup(); throw e; }
   }
   mark('verify_output');
   const v = await deepCheck.catch((e) => { cleanup(); if (removedOutput) fs.rmSync(path.resolve(removedOutput), { force: true }); throw e; });
@@ -301,11 +362,13 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     range_seconds: { start: range.start, end: range.end },
     filters: clip.filters.map((f) => ({ id: f.id, enabled: f.enabled, params: f.params })),
     pipeline,
+    audio_time: audioTime, // 처리 음성 첫 표본의 미디어 시각(D-081)
     audio_algorithm: audioActive ? audioFilter.params.algorithm || AUDIO_ALGORITHM : null,
     audio_stats: audioStats,
     ...(sepRuns.length && { separation: { status: 'research', note: '학습형 음성 분리(DeepFilterNet3) — 연구용, 제품 기본 경로 아님(D-073)', runs: sepRuns } }),
     loudness,
     video_stats: videoResult?.stats ?? null,
+    video_combo: videoResult ? comboSummary(videoResult.stats?.combo) : null, // 효과 조합 검사(D-079): 원본부터 잘린 곳·새로 잘린 곳(WB·노출 단계별)·얼굴 색 기운·밝기 배율
     masks: videoResult ? project.masks : undefined,
     frame_check: frameCheck,
     output: { path: out, sha256: outSha, container: outInfo.container, duration: outInfo.duration, video: outInfo.video, audio: outInfo.audio },

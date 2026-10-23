@@ -15,7 +15,7 @@ import { requireTool, run } from './tools.mjs';
 import { applyKey, suggestKey, validateKey } from './colorkey.mjs';
 import { denoiseFrame, newDenoiseStats } from './denoise.mjs';
 import { measureLoudness } from './loudness.mjs';
-import { autoAudio, autoDenoise, autoExposure, autoWb, madSigma } from './auto.mjs';
+import { alignedNoise, autoAudio, autoDenoise, autoExposure, autoWb, madSigma } from './auto.mjs';
 import { computeScopes } from './scopes.mjs';
 import { decodeFrame, decodeFrames, newChainStats, processChainFrame, videoChainSetup } from './video_render.mjs';
 import { applyWbStep, neutralFromRgb, newWbStats, resolveColor, sampleLinearRgb, WB_MATRICES, wbGains } from './whitebalance.mjs';
@@ -731,7 +731,9 @@ export const CHECKS = [
       const { p: pv } = await projectFor(ctx, ctx.files.video422);
       const info = await inspect(ctx.files.video422);
       const dn = await autoDenoise(pv, info, 5);
-      assert.ok(dn.params.strength >= 10 && dn.params.strength <= 100);
+      // 노이즈 v2 자동(D-080): 잡음이 없는 합성 영상이면 제안 없음(예전: 최소 강도 10)
+      if (dn.params) assert.ok(dn.params.strength >= 0 && dn.params.strength <= 100);
+      else assert.ok(dn.warnings.some((w) => ['LOW_NOISE', 'DN_NO_EVIDENCE'].includes(w.code)), JSON.stringify(dn));
       const wb = await autoWb(pv, info, 5, {});
       assert.ok(Number.isFinite(wb.params.temperature));
       const ex = await autoExposure(pv, info, 5, {});
@@ -744,10 +746,13 @@ export const CHECKS = [
       const sigmaPct = (() => {
         const a = Buffer.alloc(f.frameSize), b = Buffer.alloc(f.frameSize), pa = planesOf(a, f), pb = planesOf(b, f);
         for (let i = 0; i < pa.y.length; i++) { pa.y[i] = Math.round(500 + 8 * g()); pb.y[i] = Math.round(500 + 8 * g()); }
+        // 정렬 추정(D-080)도 같은 잡음을 같게 잰다(평평한 화면: 모든 블록이 0 움직임)
+        const al = alignedNoise(a, b, f).sy * f.yScale;
+        assert.ok(Math.abs(al - 8) < 0.8, `정렬 잡음 추정 ${al}`);
         return madSigma(pa.y, pb.y, 1);
       })();
       assert.ok(Math.abs(sigmaPct - 8) < 0.6, `MAD 잡음 추정 ${sigmaPct}`);
-      return { audio: { noise_profile: np, strength: au.params.strength, snr_db: au.measured.snr_db }, denoise: dn.params, wb: wb.params, expo_ev: ex.params.ev, mad_sigma_codes: Math.round(sigmaPct * 10) / 10 };
+      return { audio: { noise_profile: np, strength: au.params.strength, snr_db: au.measured.snr_db }, denoise: dn.params ?? dn.explain, wb: wb.params, expo_ev: ex.params.ev, mad_sigma_codes: Math.round(sigmaPct * 10) / 10 };
     },
   },
   {

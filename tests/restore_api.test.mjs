@@ -97,7 +97,7 @@ test('흔들림 API: 비활성 기본값 → 비동기 분석 → 설정·경로
   assert.ok(plan.body.points.length > 0 && plan.body.crop_pct <= s.params.max_crop + .01);
   const frame = await call('/api/restore/frame', { frame: 5 });
   assert.equal(frame.status, 200);
-  assert.ok(frame.body.frame.steps.some((x) => x.startsWith('nrs-stabilize-2'))); // 새 프로젝트 기본 = v2(D-077)
+  assert.ok(frame.body.frame.steps.some((x) => x.startsWith('nrs-stabilize-3'))); // 새 프로젝트 기본 = v3(D-080, 예전 v2 프로젝트는 v2 그대로)
   const pf = path.join(ctx.dir, 'stab-project.json');
   assert.equal((await call('/api/restore/save', { file: pf })).status, 200);
   assert.equal((await call('/api/restore/open', { file: pf })).status, 200);
@@ -398,6 +398,8 @@ test('AUTO-gui 자동 복구 제안 API(측정만 — 프로젝트는 바꾸지 
     assert.equal(r.status, 200, `${tool}: ${JSON.stringify(r.body)}`);
     // WB v3(새 프로젝트 기본, D-078): 무채색 근거가 없으면 값 없이 이유만(화면 평균 대체 없음)
     if (tool === 'wb' && !r.body.suggestion.params) assert.ok(r.body.suggestion.warnings.some((w) => w.code === 'WB_NO_EVIDENCE'), JSON.stringify(r.body.suggestion));
+    // 노이즈 v2 자동(D-080): 잡음이 없는 합성 화면이면 값 없이 '필요 없음'(예전엔 최소 강도 10을 제안)
+    else if (tool === 'dn' && !r.body.suggestion.params) assert.ok(r.body.suggestion.warnings.some((w) => ['LOW_NOISE', 'DN_NO_EVIDENCE'].includes(w.code)), JSON.stringify(r.body.suggestion));
     else assert.ok(r.body.suggestion.params && r.body.suggestion.explain, tool);
   }
   assert.equal(JSON.stringify((await call('/api/restore/state')).body.project.clips[0].filters), before, '제안만 했는데 설정이 바뀜');

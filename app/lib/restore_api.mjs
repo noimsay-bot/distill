@@ -16,7 +16,7 @@
 //   GET  /api/restore/video                       원본 영상 재생용(브라우저가 못 여는 형식이면 표시 전용 H.264 프록시)
 //   POST /api/restore/frame    {frame}            프레임 1장 원본/보정 미리보기
 //   POST /api/restore/timestamps                 VFR 프레임별 재생 시각(파일 시작 기준 초)
-//   GET  /api/restore/image/(orig|processed|matte|<orig|processed>_<waveform|parade|vectorscope|histogram>)
+//   GET  /api/restore/image/(orig|orig_geom|processed|matte|<orig|processed>_<waveform|parade|vectorscope|histogram>)  orig_geom = 흔들림 보정과 같은 기하 변환만 한 원본(분할 비교용)
 //   POST /api/restore/auto     {tool, frame, channels?}  자동 복구 값 제안(audio | expo | dn | wb)
 //   POST /api/restore/colorkey {frame, x, y}     고른 지점 색 → 색상 범위 키 제안
 //   POST /api/restore/overview                    타임라인용 전체 음성 파형 + 썸네일(표시 전용)
@@ -64,7 +64,7 @@ const PARAM_RULES = {
   audio_restore: [AUDIO_KEYS, validateAudioParams],
   masked_exposure: [EXPOSURE_KEYS, validateExposureParams],
   white_balance: [['algorithm', 'temperature', 'tint', 'assume_color', 'regions', 'reference', 'look', 'strength', 'person'], validateWbParams],
-  video_denoise: [['strength', 'chroma', 'spatial', 'temporal_radius', 'mix'], validateDenoiseParams],
+  video_denoise: [['algorithm', 'strength', 'chroma', 'spatial', 'temporal_radius', 'mix'], validateDenoiseParams],
   stabilize: [['algorithm', 'mode', 'smoothing', 'max_crop', 'vertical', 'exclude_ranges', 'headroom_protect', 'auto_intent', 'heads_absent'], validateStabParams],
 };
 
@@ -546,15 +546,15 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         const n = Math.max(0, Math.round(Number(body.frame) || 0));
         const fx = (id) => proj.clips[0].filters.find((x) => x.id === id);
         let r;
-        if (body.tool === 'audio') r = await autoAudio(proj.sources[0], { channels: Array.isArray(body.channels) ? body.channels : null });
+        if (body.tool === 'audio') r = await autoAudio(proj.sources[0], { channels: Array.isArray(body.channels) ? body.channels : null, current: fx('audio_restore').params });
         else if (body.tool === 'expo') r = await autoExposure(proj, st.info, n, { mask: proj.masks.find((m) => m.id === 'face1') || null, transferParams: fx('masked_exposure').params });
-        else if (body.tool === 'dn') r = await autoDenoise(proj, st.info, n);
+        else if (body.tool === 'dn') r = await autoDenoise(proj, st.info, n, { exposure: fx('masked_exposure'), mask: proj.masks.find((m) => m.id === fx('masked_exposure').mask_id) || null });
         else if (body.tool === 'wb') r = await autoWb(proj, st.info, n, fx('white_balance').params);
         else if (body.tool === 'stab') {
           const a = fx('stabilize').params.analysis;
           if (a?.version !== STAB_ANALYSIS_VERSION) return { analysis_started: true, job: startStabAnalysis() };
           const sg = suggestStab(a);
-          sg.params = { algorithm: 'nrs-stabilize-2', headroom_protect: true, auto_intent: true, ...sg.params };
+          sg.params = { algorithm: 'nrs-stabilize-3', headroom_protect: true, auto_intent: true, ...sg.params };
           r = { ...sg, explain: `원본 이동량에서 평활 시간과 최대 크롭을 제안했습니다.${sg.params.vertical >= 80 ? ' 위아래 흔들림이 더 커서(어깨에 메고 걷기) 세로 보정을 강화합니다.' : ''} 결과 프레임과 가장자리를 확인하세요.`,
             warnings: sg.measured.crop_capped ? [{ code: 'STAB_CROP_CAPPED', message: `흔들림을 다 잡으려면 크롭 ${sg.measured.needed_crop_pct}%가 필요하지만 자동 제안은 10%까지만 합니다. 의도한 큰 움직임(틸트·패닝)이 있는 클립일 수 있습니다 — 필요하면 최대 크롭을 직접 올리세요.` }] : [] };
         }
@@ -667,7 +667,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
       }
       return true;
     }
-    const image = p.match(/^\/api\/restore\/image\/(orig|processed|matte|(?:orig|processed)_(?:waveform|parade|vectorscope|histogram))$/);
+    const image = p.match(/^\/api\/restore\/image\/(orig|orig_geom|processed|matte|(?:orig|processed)_(?:waveform|parade|vectorscope|histogram))$/);
     if (image) {
       const file = st.frame?.files[image[1]];
       if (!file || !fs.existsSync(file)) sendJson(res, 404, { error: '프레임 미리보기를 먼저 만드세요.', code: 'NO_FRAME' });

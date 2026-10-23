@@ -56,7 +56,12 @@ test('VFR 흔들림 렌더: 프레임별 PTS·순서·음성 패킷·원본 SHA 
   assert.equal(await sha256File(mp4), s.sha256);
   const audioFx = p.clips[0].filters.find((x) => x.id === 'audio_restore');
   audioFx.enabled = true; audioFx.params.highpass_hz = 80;
-  await assert.rejects(renderProject(p, path.join(dir, 'unsupported-audio.mkv')), { code: 'TIMESTAMP_UNSUPPORTED' });
+  // D-079: VFR + 처리된 음성도 원래 시각 경로로 지원(예전에는 TIMESTAMP_UNSUPPORTED) — 프레임 PTS 그대로, 음성 시작 시각·샘플 수 그대로
+  const withAudio = await renderProject(p, path.join(dir, 'vfr-audio.mkv'));
+  assert.equal(withAudio.frame_check.timestamps.frames, a.motion.length);
+  assert.ok(withAudio.frame_check.timestamps.max_error_seconds <= 0.000501);
+  assert.equal(withAudio.frame_check.audio.samples_output, withAudio.frame_check.audio.samples_source);
+  assert.ok(withAudio.frame_check.audio.start_error_seconds <= 0.000501);
   t.diagnostic(JSON.stringify(report.frame_check.timestamps));
 });
 
@@ -175,7 +180,15 @@ test('합성 질감 영상 → 분석 → 미리보기 체인 → FFV1 렌더: �
       sum += (a.motion[i][0] - a.motion[i - 1][0]) ** 2 + (a.motion[i][1] - a.motion[i - 1][1]) ** 2;
     return Math.sqrt(sum / (a.motion.length - 2));
   };
-  assert.ok(jitter(afterAnalysis) < jitter(analysis) * .75, `잔여 흔들림 ${jitter(afterAnalysis)} vs ${jitter(analysis)}`);
+  const jd = (a, d) => { let sum = 0; for (let i = 2; i < a.motion.length; i++) if (!a.motion[i][4] && !a.motion[i - 1][4]) sum += (a.motion[i][d] - a.motion[i - 1][d]) ** 2; return Math.sqrt(sum / (a.motion.length - 2)); };
+  t.diagnostic(JSON.stringify({ jx: [jd(analysis, 0), jd(afterAnalysis, 0)], jy: [jd(analysis, 1), jd(afterAnalysis, 1)], hr: { ...chain.steps.stabilize.plan.headroom, limited_ranges: undefined }, zoom: chain.steps.stabilize.plan.zoom }));
+  // D-081: 새 프로젝트 기본(v3, 헤드룸 보호 켬)에서 이 화면은 얼굴 검출 정보가 없어 모든 프레임이 '확인 불가 = 머리가 맨 위'다.
+  // 예전에는 0.002 × 높이 허용치(180p 0.36px)만큼 위를 깎으며 세로도 조금 보정해 전체 잔여 흔들림 0.73배로 통과했다 — 그 깎임이 결함이었다.
+  // 이제 세로는 보정하지 않고(크롭 창을 위에 붙임, 출력 세로 움직임 = 원본 × 확대) 가로만 보정한다. 인물 없음으로 바꿔 통과시키지 않는다
+  const plan = chain.steps.stabilize.plan;
+  assert.ok(plan.headroom.unknown === N && plan.headroom.worst_margin_px >= -1e-6, JSON.stringify(plan.headroom));
+  assert.ok(jd(afterAnalysis, 0) < jd(analysis, 0) * .25, `가로 잔여 흔들림 ${jd(afterAnalysis, 0)} vs ${jd(analysis, 0)}`);
+  assert.ok(jd(afterAnalysis, 1) <= jd(analysis, 1) * plan.zoom * 1.01, `세로 흔들림이 확대 이상으로 늘어남 ${jd(afterAnalysis, 1)} vs ${jd(analysis, 1)}`);
   assert.equal(report.frame_check.output, N);
   assert.deepEqual(await frameInterlace(output), il);
   assert.equal(await sha256File(input), originalHash);

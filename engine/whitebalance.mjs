@@ -59,6 +59,7 @@ export function validateWbParams(p) {
       if (typeof p.person !== 'object') throw new EngineError('BAD_PARAM', 'person은 설정 객체여야 합니다.', 2);
       num(p.person.temperature, -100, 100, 'person.temperature'); num(p.person.tint, -100, 100, 'person.tint'); num(p.person.mix, 0, 100, 'person.mix');
       num(p.person.feather, 0, 500, 'person.feather'); num(p.person.expand, -200, 200, 'person.expand');
+      if (p.person.tracking != null && !['frame', 'shared'].includes(p.person.tracking)) throw new EngineError('BAD_PARAM', "person.tracking은 'frame' 또는 'shared'여야 합니다.", 2);
       validateWbV3Block(p.person, '인물');
     }
   }

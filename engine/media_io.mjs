@@ -14,6 +14,50 @@ const bitDepthOf = (st) => {
   return m ? Number(m[1]) : st.pix_fmt ? 8 : null;
 };
 
+// 음성 시간축(D-080): 디코드한 음성 프레임마다 표시 시각과 샘플 수로 연속성을 검사한다(원본 음성 기준 — 평탄화한 PCM을 정답으로 쓰지 않음).
+// 다음 프레임의 기대 시각 = 이 프레임 시각 + 샘플 수 / 샘플레이트. 차이가 허용오차(2샘플과 컨테이너 시간 단위 중 큰 값)를 넘으면
+//   gap(공백) / overlap(겹침), 시각이 앞 프레임보다 이르면 backward(역행), 시각이 없거나 숫자가 아니면 invalid, 샘플레이트가 바뀌면 rate_change.
+// 디코더가 압축 음성의 priming·skip_samples를 처리한 뒤의 프레임을 보므로 그것을 공백으로 세지 않는다(실측: 휴대폰 AAC 510프레임 연속).
+const audioTimelineCache = new Map();
+export async function audioTimeline(file, { streamIndex = 0, signal } = {}) {
+  const fst = fs.statSync(file);
+  const key = `${path.resolve(file)}|${fst.size}|${fst.mtimeMs}|${streamIndex}`;
+  if (audioTimelineCache.has(key)) return structuredClone(audioTimelineCache.get(key));
+  const probe = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', `a:${streamIndex}`, '-show_entries', 'stream=time_base,sample_rate:format=start_time', '-of', 'json', file], { signal });
+  const pj = JSON.parse(probe.stdout || '{}'), s = pj.streams?.[0];
+  if (!s) throw new EngineError('NO_AUDIO', '음성 스트림을 찾을 수 없습니다.', 3);
+  const sr = Number(s.sample_rate), tb = ratio(s.time_base).value;
+  const r = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', `a:${streamIndex}`, '-show_entries', 'frame=best_effort_timestamp_time,nb_samples,sample_rate', '-of', 'compact=p=0', file], { signal });
+  if (r.code !== 0) throw new EngineError('DECODE_FAILED', `음성 시각을 읽지 못했습니다: ${r.stderr.slice(-200)}`, 5);
+  const tol = Math.max(2 / sr, (tb || 0) * 1.01, 2e-6);
+  const issues = [];
+  let prev = null, samples = 0, start = null, end = null, frames = 0;
+  for (const line of r.stdout.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    // 이름=값 형식(항목 순서·있는 항목이 ffprobe 판마다 다르다 — 이 판은 프레임 sample_rate를 내지 않음)
+    const kv = Object.fromEntries(line.split('|').map((x) => x.split('=')));
+    const n = Number(kv.nb_samples), rate = kv.sample_rate ? Number(kv.sample_rate) : sr, t = kv.best_effort_timestamp_time === 'N/A' || kv.best_effort_timestamp_time == null ? NaN : Number(kv.best_effort_timestamp_time);
+    frames++;
+    if (!Number.isFinite(t)) { issues.push({ kind: 'invalid', at: prev ? prev.end : 0, frame: frames - 1 }); continue; }
+    if (rate !== sr) issues.push({ kind: 'rate_change', at: t, sample_rate: rate });
+    if (prev) {
+      const d = t - prev.end;
+      if (t < prev.t - tol) issues.push({ kind: 'backward', at: t, size_ms: Math.round((prev.t - t) * 1e6) / 1e3 });
+      else if (d > tol) issues.push({ kind: 'gap', at: prev.end, size_ms: Math.round(d * 1e6) / 1e3 });
+      else if (d < -tol) issues.push({ kind: 'overlap', at: t, size_ms: Math.round(-d * 1e6) / 1e3 });
+    }
+    start ??= t;
+    samples += n;
+    prev = { t, end: t + n / rate };
+    end = prev.end;
+  }
+  // origin: 형식 시작 시각(format start_time). 미디어 시각(화면 시간축·ffmpeg -ss·clipRange 기준) = PTS − origin (D-081)
+  const res = { start: start ?? 0, end: end ?? 0, samples, sample_rate: sr, frames, tolerance_seconds: tol, issues: issues.slice(0, 50), issue_count: issues.length, origin: Number(pj.format?.start_time) || 0 };
+  audioTimelineCache.set(key, res);
+  return structuredClone(res);
+}
+export const AUDIO_ISSUE_LABEL = { gap: '시간 공백', overlap: '시간 겹침', backward: '시각 역행', invalid: '시각 없음', rate_change: '샘플레이트 변경' };
+
 // 평균 FPS로 시간축을 재구성하지 않는다. 디코드 순서의 실제 표시 PTS를 사용한다.
 // 먼저 디코드 없이 패킷 PTS(버려지는 패킷 제외)를 표시 순서로 정렬해 쓴다 — 4K에서 수십 배 빠르다.
 // 패킷 1개 = 프레임 1개임이 확인될 때만(패킷 수 = nb_frames, 또는 nb_frames가 없으면 프로그레시브) 이 값을 쓰고,

@@ -1084,7 +1084,8 @@ export function audioProcessor(sr, params, { clipStartSec = 0, matchRefs = null,
   const toSample = (sec) => Math.round((sec - clipStartSec) * sr);
   const xfade = Math.round(0.01 * sr); // 바이패스 경계 10ms 크로스페이드
   let stats;
-  const channelStats = [], channelPipelines = [];
+  const channelStats = [], channelPipelines = [], extraWarnings = [];
+  const warnOnce = (w) => { if (!extraWarnings.some((x) => x.code === w.code && x.message === w.message)) extraWarnings.push(w); };
   let clipIn = 0, clipOut = 0;
   // channels: 처리할 채널 번호(0부터). 없으면 전부. 빠진 채널은 원본 그대로(샘플 동일)
   const only = Array.isArray(base.channels) ? new Set(base.channels) : null;
@@ -1195,6 +1196,26 @@ export function audioProcessor(sr, params, { clipStartSec = 0, matchRefs = null,
       if (Math.abs(x[i]) >= 1) clipIn++;
       if (Math.abs(out[i]) >= 1) clipOut++;
     }
+    // 겹친 처리 검사(D-079, 측정·경고만 — 값은 바꾸지 않음)
+    // ① 학습형 분리 뒤에도 강한 잡음 감쇠·게이트가 그대로 걸리면 억제가 겹친다
+    if (sep && ((p.strength || 0) >= 40 || (p.gate || 0) >= 50))
+      warnOnce({ code: 'AUDIO_STACKED_SUPPRESSION', message: `음성 분리 뒤에도 잡음 감쇠 강도 ${p.strength || 0}${(p.gate || 0) > 0 ? `·말 사이 게이트 ${p.gate}` : ''}가 그대로 적용됩니다. 억제가 겹쳐 자음·말끝이 깎일 수 있으니 분리만 켠 소리와 비교해 듣고 감쇠 강도를 낮춰 보세요(자동으로 바꾸지 않음).` });
+    // ② 레벨링·톤 맞추기는 이득을 올릴 수 있다 — 말 사이(원본 기준 말 구간 밖)의 남은 잡음이 원본보다 커졌는지 잰다
+    if ((p.level || 0) > 0 || (p.compress || 0) > 0 || (p.match?.amount || 0) > 0) {
+      const tr = voicingTrack(x, sr);
+      let ep0 = 0, ep1 = 0, es0 = 0, es1 = 0;
+      for (let fr = 0; fr < tr.frames; fr++) {
+        let a0 = 0, a1 = 0;
+        for (let i = fr * tr.hopS, e = Math.min(x.length, i + tr.hopS); i < e; i++) { a0 += x[i] * x[i]; a1 += out[i] * out[i]; }
+        if (tr.keep[fr]) { es0 += a0; es1 += a1; } else { ep0 += a0; ep1 += a1; }
+      }
+      const dB = (a, b) => (a > 0 && b > 0 ? Math.round(100 * Math.log10(b / a)) / 10 : null);
+      const pause = { pause_change_db: dB(ep0, ep1), speech_change_db: dB(es0, es1) };
+      channelStats[ci] = { ...channelStats[ci], pause };
+      stats = channelStats[ci];
+      if (pause.pause_change_db != null && pause.pause_change_db > 1)
+        warnOnce({ code: 'AUDIO_PAUSE_NOISE_RAISED', message: `CH${ci + 1}: 말 사이 소리(남은 잡음·처리 흔적)가 원본보다 ${pause.pause_change_db}dB 커졌습니다(말소리 ${pause.speech_change_db}dB). 레벨링 목표·톤 맞추기 음량을 낮추거나 잡음 감소를 먼저 확인하세요.` });
+    }
     return out;
   };
   return { channel, finish: () => finishAudio() };
@@ -1210,11 +1231,11 @@ export function audioProcessor(sr, params, { clipStartSec = 0, matchRefs = null,
       `wet=${p.wet}%`,
       ms ? `match=${ms.amount} (기준 ${path.basename(ms.ref.path)} CH${ms.ref.channel}, 음량 ${ms.level_db >= 0 ? '+' : ''}${ms.level_db}dB, EQ ${ms.eq})` : null,
     ].filter(Boolean);
-    const warnings = [];
+    const warnings = [...extraWarnings];
     if (clipOut > 0) warnings.push({ code: 'OUTPUT_CLIPPING', message: `출력에 클리핑 샘플 ${clipOut}개(0dBFS 이상)가 있습니다. EQ 부스트를 줄이세요.` });
     if ((p.notch_hz || 0) > 0 && (p.notch_harmonics || 0) >= 1) warnings.push({ code: 'NOTCH_SPEECH_OVERLAP', message: `노치 고조파(${p.notch_hz * 2}Hz 이상)는 남성 목소리 기본음(약 85~180Hz)과 겹쳐 음성 성분도 깎을 수 있습니다. 험이 실제로 있을 때만 쓰세요.` });
     if (clipIn > 0) warnings.push({ code: 'SOURCE_CLIPPING', message: `원본에 이미 클리핑된 샘플 ${clipIn}개가 있습니다. 잘린 파형은 복구할 수 없습니다.` });
-    return { pipeline, warnings, stats: { ...stats, algorithm, clip_in: clipIn, clip_out: clipOut, ...(perChannel && { channels: channelStats.map((s, ci) => s && { channel: ci + 1, mode: s.mode, att_db: s.att_db, max_gain: s.max_gain }).filter(Boolean) }) } };
+    return { pipeline, warnings, stats: { ...stats, algorithm, clip_in: clipIn, clip_out: clipOut, ...(perChannel && { channels: channelStats.map((s, ci) => s && { channel: ci + 1, mode: s.mode, att_db: s.att_db, max_gain: s.max_gain, ...(s.pause && { pause: s.pause }) }).filter(Boolean) }) } };
   }
 }
 

@@ -509,6 +509,8 @@ function schedulePreview() { clearTimeout(pvTimer); pvTimer = setTimeout(() => m
 function clearPreview() { stop(); buffers = null; S.preview = null; specCache = {}; offset = 0; sel = null; drawAll(); $('playBtn').disabled = !S.project; $('pvWarn').innerHTML = ''; status($('pvStatus'), ''); renderLoudness(); }
 async function makePreview(keepPos = false) {
   const wasPlaying = playing, pos = position();
+  // 이어 듣기 위치는 화면 시각으로 기억한다 — 새 미리듣기의 시작(음성이 있는 첫 시각)이 예전과 다를 수 있다(D-081)
+  const posT = S.preview ? S.preview.start + pos : null;
   stop();
   status($('pvStatus'), '미리듣기 처리 중…');
   $('previewBtn').disabled = true;
@@ -525,7 +527,7 @@ async function makePreview(keepPos = false) {
     if (processed) for (let c = 0; c < orig.numberOfChannels; c++) { const a = orig.getChannelData(c), b = proc.getChannelData(c), r = removed.getChannelData(c); for (let i = 0; i < r.length; i++) r[i] = a[i] - b[i]; }
     buffers = { orig, processed: proc, removed };
     specCache = {};
-    if (!keepPos) { offset = Math.max(0, Math.min(T.t - pv.start, pv.end - pv.start)); sel = null; } else offset = Math.min(pos, pv.end - pv.start);
+    if (!keepPos) { offset = Math.max(0, Math.min(T.t - pv.start, pv.end - pv.start)); sel = null; } else offset = Math.max(0, Math.min((posT ?? pv.start) - pv.start, pv.end - pv.start));
     $('playBtn').disabled = false;
     $('pvWarn').innerHTML = pv.warnings.map((w) => `<div>${esc(w.message)}</div>`).join('');
     const st = pv.stats;
@@ -659,6 +661,8 @@ function vtick() {
   drawRec();
   drawTimelineHead();
   if (srcVideo.ended || T.t >= duration() - 0.02) { stopVideoOnly(); return; }
+  // 미리듣기 구간(음성이 있는 시각)에 들어서면 A/B 오디오로 넘긴다 — 음성이 늦게 시작하는 원본은 그 앞을 원본 영상으로 재생(D-081)
+  if (buffers && ctx?.state === 'running' && inPreview(T.t)) { vplay = false; offset = T.t - S.preview.start; srcVideo.muted = true; play(); return; }
   raf = requestAnimationFrame(vtick);
 }
 function stopVideoOnly() {
@@ -963,10 +967,11 @@ const XPARAMS = [
   { k: 'expand', name: '확대/축소 (px)', min: -200, max: 200, step: 1, desc: '영역을 바깥(+)으로 넓히거나 안쪽(−)으로 줄입니다.' },
   { k: 'mix', name: '효과 강도 (%)', min: 0, max: 100, step: 1, def: 100, desc: '이 영역 보정을 얼마나 적용할지(겹친 영역은 더해지지 않고 섞입니다).' },
 ];
+const isStabOn = () => !!fxOf('stabilize')?.enabled;
 function wbBlock(b) { const p = fxOf('white_balance')?.params || {}; return b === 'global' ? p : b === 'person' ? p.person || {} : (p.regions || []).find((r) => r.mask_id === b) || null; }
 function setWbBlock(b, patch) {
   if (b === 'global') queueFx('white_balance', patch);
-  else if (b === 'person') queueFx('white_balance', { person: { feather: 30, expand: 20, mix: 100, ...(fxOf('white_balance')?.params.person || {}), ...(fxPending.white_balance?.person || {}), ...patch } });
+  else if (b === 'person') queueFx('white_balance', { person: { feather: 30, expand: 20, mix: 100, ...(fxOf('white_balance')?.params.person ? {} : { tracking: 'shared' }), ...(fxOf('white_balance')?.params.person || {}), ...(fxPending.white_balance?.person || {}), ...patch } }); // tracking 'shared'(D-079): 처음 켜는 인물 우선만 인물 노출과 같은 인물 기준(예전 설정은 그대로 재현)
   else setRegion(b, patch);
 }
 function lookPatch(blk, k, v) {
@@ -1067,11 +1072,12 @@ function renderExpoPanel() {
   $('eAssume').checked = ex.params.assume_transfer === 'bt709';
   fillParams('e', EPARAMS, ex.params);
   $('dEnabled').checked = dn.enabled;
+  $('dAlgo').value = dn.params.algorithm || 'nrs-temporal-spatial-1'; // 값이 없으면 예전 프로젝트(v1)
   fillParams('d', DPARAMS, dn.params);
   $('dRadius').value = String(dn.params.temporal_radius || 0);
   $('sEnabled').checked = !!stab?.enabled;
   // 흔들림 v2(D-077)
-  const sp = stab?.params || {}, v2 = sp.algorithm === 'nrs-stabilize-2';
+  const sp = stab?.params || {}, v2 = sp.algorithm === 'nrs-stabilize-2' || sp.algorithm === 'nrs-stabilize-3';
   $('sAlgo').value = sp.algorithm || 'nrs-stabilize-1';
   document.querySelectorAll('.v2only').forEach((e) => (e.style.display = v2 ? '' : 'none'));
   $('sHeadroom').checked = sp.headroom_protect !== false;
@@ -1100,6 +1106,10 @@ function renderExpoPanel() {
   $('angBox').style.display = F.mtype === 'ellipse' && m?.type === 'ellipse' ? '' : 'none';
   if (m?.type === 'ellipse' && document.activeElement !== $('mAngle')) $('mAngle').value = MaskGeom.normalize(Math.round((shapeAt(m, F.frame).angle || 0) * 10) / 10);
   $('kfDel').disabled = !m || !m.keyframes.some((k) => k.frame === F.frame);
+  // 같은 얼굴 마스크(face1)를 두 효과가 함께 쓰면 알린다(D-079) — 다시 고르거나 고치면 둘 다 바뀐다
+  const users = F.target === 'face1' ? [expoFilter()?.enabled && expoFilter()?.params && expoFilter().mask_id === 'face1' && '인물 노출', wb.enabled && wb.params.person?.enabled && 'WB 인물 우선'].filter(Boolean) : [];
+  $('maskShare').textContent = users.length > 1 ? ` · 이 인물 마스크는 ${users.join('·')}이 함께 씁니다(고치면 둘 다 바뀜)` : '';
+  $('srcBadge').style.display = S.frame && (W3.card || F.pick || F.building || isStabOn()) ? '' : 'none';
   $('pickInfo').textContent = F.pick ? `${F.pick.type === 'key' ? '색 고르기' : F.pick.type === 'face' ? '따라갈 얼굴' : '회색 지점'}: ${F.pick.owner === 'global' ? '전역' : MASK_LABEL[F.pick.owner]} — 소스 모니터를 클릭 (Esc 취소)` : '';
   $('fNum').max = Math.max(0, totalFrames() - 1);
   $('vWarn').innerHTML = (S.frame?.warnings || []).map((w) => `<div>${esc(w.message)}</div>`).join('');
@@ -1171,6 +1181,8 @@ async function runAuto(tool) {
         note.innerHTML = `<b>제안만 했습니다(적용 안 함)</b> — ${esc(s.explain)}`;
         return;
       }
+      // 노이즈 v2 자동(D-080): 잡음이 거의 없거나 근거가 부족하면 값을 바꾸지 않고 설명만
+      if (tool === 'dn' && !s.params) { note.innerHTML = `<b>제안 없음(설정 그대로)</b> — ${esc(s.explain)}`; return; }
       await sendFx(id, { enabled: true, params: s.params });
     }
     note.innerHTML = `<b>자동 값 적용</b> — ${esc(s.explain)}${s.warnings.length ? '<br>' + s.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}`;
@@ -1219,7 +1231,7 @@ async function runFace(point) {
   }
 }
 $('faceAuto').onclick = () => runFace(null);
-$('facePick').onclick = () => { F.pick = { type: 'face', owner: 'face1' }; setTarget('face1'); status($('frStatus'), '따라갈 얼굴을 플레이어에서 클릭하세요 (Esc 취소).'); };
+$('facePick').onclick = () => { F.pick = { type: 'face', owner: 'face1' }; setTarget('face1'); status($('frStatus'), '따라갈 얼굴을 소스 모니터(원본)에서 클릭하세요 (Esc 취소).'); };
 $('faceCancel').onclick = () => api('/api/restore/face/cancel', {}).then((v) => apply(v, { meta: false }));
 
 // ---------------------------------------------------------------- 마법봉: 클릭 지점과 비슷한 색의 이어진 영역 → 다각형 키프레임
@@ -1301,14 +1313,28 @@ async function loadFrame(n, { seekAudio = true } = {}) {
     $('frameImg').dataset.orig = `/api/restore/image/orig?t=${t}`;
     $('frameImg').dataset.processed = `/api/restore/image/processed?t=${t}`;
     $('frameImg').dataset.matte = fr.matte ? `/api/restore/image/matte?t=${t}` : '';
+    $('frameImg').dataset.origGeom = fr.geometry === 'stabilized' ? `/api/restore/image/orig_geom?t=${t}` : '';
     showView();
-    status($('frStatus'), (fr.wb_try ? '화이트밸런스 제안 미리보기(저장 안 됨) · ' : '') + (fr.applied ? `처리: ${fr.steps.map((s) => s.split(' ')[0].replace('nrs-', '')).join(' → ')}${fr.interlaced ? ' · 인터레이스' : ''}` : '영상 효과 꺼짐 — 처리 = 원본'), fr.applied ? 'ok' : '');
+    // 미리보기에서 빠진 효과(D-079): 엄격한 렌더는 실패하는 설정 — 일부가 빠진 화면을 전체 적용 결과로 보이지 않게
+    const skipped = (fr.skipped || []).map((x) => `${FX_LABEL[x.effect] || x.effect}(${x.code})`);
+    status($('frStatus'), (fr.wb_try ? '화이트밸런스 제안 미리보기(저장 안 됨) · ' : '') + (fr.applied ? `처리: ${fr.steps.map((s) => s.split(' ')[0].replace('nrs-', '')).join(' → ')}${fr.interlaced ? ' · 인터레이스' : ''}` : '영상 효과 꺼짐 — 처리 = 원본') + (skipped.length ? ` · ⚠ 빠진 효과: ${skipped.join(', ')} — 이 화면은 전체 적용 결과가 아니며 렌더는 실패합니다` : ''), skipped.length ? 'err' : fr.applied ? 'ok' : '');
+    renderRecBadge();
   } catch (e) {
     status($('frStatus'), e.message, 'err');
   } finally {
     F.inflight = false;
     if (F.want != null && F.want !== S.frame?.frame) { const w = F.want; F.want = null; loadFrame(w); } else F.want = null;
   }
+}
+// 레코더 표시(D-079): 흔들림 보정 화면은 원본과 좌표가 다르다 — 마스크·카드는 소스 모니터(원본)에서 편집, 분할 비교는 같은 기하 변환을 한 원본과
+const FX_LABEL = { white_balance: '화이트밸런스', 'white_balance.person': '화이트밸런스 인물 우선', masked_exposure: '인물 노출', stabilize: '흔들림', video_denoise: '노이즈' };
+function renderRecBadge() {
+  const fr = S.frame, b = $('recBadge');
+  const skipped = (fr?.skipped || []).length;
+  const txt = !fr ? '' : skipped ? '⚠ 일부 효과 빠짐 — 전체 적용 결과 아님' : F.view === 'matte' ? '매트: 원본 좌표' : F.view === 'split' && fr.geometry === 'stabilized' ? '분할: 왼쪽 = 원본에 같은 흔들림 변환만' : fr.geometry === 'stabilized' ? '흔들림 보정 화면 · 편집은 소스 모니터(원본)에서' : '';
+  b.textContent = txt;
+  b.style.display = txt ? '' : 'none';
+  b.style.top = 'auto'; b.style.bottom = '8px';
 }
 function showView() {
   const img = $('frameImg');
@@ -1317,8 +1343,9 @@ function showView() {
   img.src = matte ? img.dataset.matte : F.view === 'orig' ? img.dataset.orig : img.dataset.processed;
   $('wipe').style.display = F.view === 'split' ? 'block' : 'none';
   $('wipePos').style.display = F.view === 'split' ? '' : 'none';
+  renderRecBadge();
   if (F.view === 'split') {
-    $('wipeImg').src = img.dataset.orig;
+    $('wipeImg').src = img.dataset.origGeom || img.dataset.orig;
     $('wipeImg').style.width = $('pviewer').clientWidth + 'px';
     $('wipe').style.width = $('wipePos').value + '%';
   }
@@ -1401,9 +1428,9 @@ async function updateStabPlan() {
     }
     $('stabSummary').textContent = `필요 크롭 ${plan.crop_pct}%(확대 ×${(plan.zoom || 1).toFixed(3)}) · ${plan.units === 'field' ? '필드별' : '프레임별'} 분석 · 장면 구간 ${plan.segments}개`;
     const x = plan.excluded, hr = plan.headroom, fr = (rs) => rs.map(([a, b]) => `${a}~${b}`).join(', ');
-    setHtml($('sPlanInfo'), plan.algorithm !== 'nrs-stabilize-2' ? '' : [
+    setHtml($('sPlanInfo'), !['nrs-stabilize-2', 'nrs-stabilize-3'].includes(plan.algorithm) ? '' : [
       x && `보정 제외 — 자동(의도한 동작): ${x.auto.length ? fr(x.auto) : '없음'} · 수동: ${x.manual.length ? fr(x.manual) : '없음'}${x.long_fail.length ? ` · 분석 실패(보정 해제): ${fr(x.long_fail)}` : ''}${x.bridged_fail.length ? ` · 짧은 분석 실패 이어 붙임: ${fr(x.bridged_fail)}` : ''}`,
-      hr && (hr.protect ? `헤드룸 보호: 검출 ${hr.auto} · 직접 지정 ${hr.manual} · 확인 불가 ${hr.unknown}${hr.absent ? ` · 사람 없음 확인 ${hr.absent}` : ''}${plan.units === 'field' ? '(필드)' : '(프레임)'}${hr.original_cut ? ` · <b>원본부터 머리가 잘린 곳 ${hr.original_cut}</b>(더 자르지 않음)` : ''} · <b>헤드룸 때문에 보정을 줄인 곳 ${hr.limited}</b>${hr.violations ? ` · <span style="color:#f1867b">지킬 수 없는 곳 ${hr.violations} — 최대 크롭을 낮추세요</span>` : ''}${hr.unknown ? ' · 확인 불가 구간은 위 가장자리를 자르지 않아 세로 보정이 거의 없습니다' : ''}${plan.heads_error ? ` · 얼굴 검출 실패: ${esc(plan.heads_error)}` : ''}` : '<span style="color:#f1867b">헤드룸 보호 꺼짐</span>'),
+      hr && (hr.protect ? `헤드룸 보호: 검출 ${hr.auto} · 직접 지정 ${hr.manual} · 확인 불가 ${hr.unknown}${hr.absent ? ` · 사람 없음 확인 ${hr.absent}` : ''}${plan.units === 'field' ? '(필드)' : '(프레임)'}${hr.original_cut ? ` · <b>원본부터 머리가 잘린 곳 ${hr.original_cut}</b>(더 자르지 않음)` : ''} · <b>헤드룸 때문에 보정을 줄인 곳 ${hr.limited}</b>${hr.violations ? ` · <span style="color:#f1867b">지킬 수 없는 곳 ${hr.violations} — 최대 크롭을 낮추세요</span>` : ''}${hr.worst_margin_px != null ? ` · 머리 위 여유(원본 대비 최악) ${hr.worst_margin_px >= -1e-6 ? '줄지 않음' : `<span style="color:#f1867b">${hr.worst_margin_px}px</span>${plan.algorithm === 'nrs-stabilize-2' ? ' — v2는 높이 0.2%까지 허용, v3로 바꾸면 자르지 않음' : ''}`}` : ''}${hr.unknown ? ' · 확인 불가 구간은 위 가장자리를 자르지 않아 세로 보정이 거의 없습니다' : ''}${plan.heads_error ? ` · 얼굴 검출 실패: ${esc(plan.heads_error)}` : ''}` : '<span style="color:#f1867b">헤드룸 보호 꺼짐</span>'),
     ].filter(Boolean).map((t) => `<div>${t}</div>`).join(''));
   } catch (e) { if (seq === stabPlanSeq) $('stabSummary').textContent = e.message; }
 }
@@ -1411,6 +1438,7 @@ $('eEnabled').onchange = () => sendFx('masked_exposure', { enabled: $('eEnabled'
 $('eAlgo').onchange = () => sendFx('masked_exposure', { params: { algorithm: $('eAlgo').value } });
 $('eAssume').onchange = () => sendFx('masked_exposure', { params: { assume_transfer: $('eAssume').checked ? 'bt709' : null } });
 $('dEnabled').onchange = () => sendFx('video_denoise', { enabled: $('dEnabled').checked });
+$('dAlgo').onchange = () => sendFx('video_denoise', { params: { algorithm: $('dAlgo').value } });
 $('dRadius').onchange = () => sendFx('video_denoise', { params: { temporal_radius: Number($('dRadius').value) } });
 $('sEnabled').onchange = () => sendFx('stabilize', { enabled: $('sEnabled').checked });
 $('sAlgo').onchange = () => sendFx('stabilize', { params: { algorithm: $('sAlgo').value } });
@@ -1428,7 +1456,7 @@ $('sExBox').onclick = (e) => { const i = e.target.dataset.sx; if (i === undefine
 $('stabPresetSmooth').onclick = async () => {
   const stab = S.project?.clips[0].filters.find((x) => x.id === 'stabilize');
   const ready = !!stab?.params.analysis;
-  await sendFx('stabilize', { params: { algorithm: 'nrs-stabilize-2', mode: 'smooth', smoothing: 3, vertical: 100, max_crop: 12 }, ...(ready ? { enabled: true } : {}) });
+  await sendFx('stabilize', { params: { algorithm: 'nrs-stabilize-3', mode: 'smooth', smoothing: 3, vertical: 100, max_crop: 12 }, ...(ready ? { enabled: true } : {}) });
   if (!ready) status($('fxStatus'), '프리셋 값을 넣었습니다. 흔들림 분석을 먼저 실행한 뒤 "흔들림 보정 사용"을 켜세요.');
 };
 $('sMode').onchange = () => sendFx('stabilize', { params: { mode: $('sMode').value } });

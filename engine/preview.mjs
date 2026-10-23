@@ -8,7 +8,7 @@ import { isAudioActive, needsFullContext, processAudio, removedComponent, wavefo
 import { measureLoudness } from './loudness.mjs';
 import { decodePcm } from './pcm.mjs';
 import { prepareMatch } from './audio_match.mjs';
-import { sourceAudioPath } from './media_io.mjs';
+import { AUDIO_ISSUE_LABEL, audioTimeline, sourceAudioPath } from './media_io.mjs';
 import { clipRange } from './render.mjs';
 import { prepareSeparation } from './separation.mjs';
 import { EngineError } from './tools.mjs';
@@ -57,6 +57,11 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
   const nps = [params.noise_profile, ...(params.channel_params || []).map((c) => c?.noise_profile)].filter(Boolean);
   let ds = start, de = end;
   const warnings = [];
+  // 음성 시간축(D-080): 공백·겹침이 있으면 이 미리듣기는 이어 붙인 샘플이라 그 뒤가 화면 시각과 어긋나고, 렌더는 음성 처리를 거부한다
+  if (isAudioActive(filter)) {
+    const tl = await audioTimeline(sourceAudioPath(src), { signal }).catch(() => null);
+    if (tl?.issue_count) warnings.push({ code: 'AUDIO_TIMELINE_UNSUPPORTED', message: `원본 음성 시간축에 ${AUDIO_ISSUE_LABEL[tl.issues[0].kind]}이(가) ${tl.issues[0].at.toFixed(3)}초에 있습니다(모두 ${tl.issue_count}곳). 미리듣기는 샘플을 이어 붙여 그 뒤가 영상 시각과 어긋나며, 렌더는 음성 처리를 하지 않습니다.` });
+  }
   // 학습형 분리·음량 단계(D-073): 모델 상태·말소리 레벨이 앞 문맥에 따라 달라 구간만 처리하면 렌더와 다르다 →
   // 렌더와 같은 클립 전체를 같은 방법으로 디코드·처리하고 구간만 잘라 낸다(같은 입력 → 같은 출력, 분리 엔진 결과는 캐시)
   const range = clipRange(clip, src);
@@ -79,21 +84,31 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
     }
   }
   if (full) { ds = range.start; de = range.end; }
+  // 시간 기준(D-081, pcm.mjs): 버퍼 표본 i = 미디어 시각 all.startSec + i/sr. 예전에는 디코드 첫 표본을 요청 시작(전체면 0초)으로 보아
+  // 음성이 0.3초에 시작하면 0.700초의 소리가 0.400초에 들렸다(렌더는 원래 시각). 음성 앞·뒤 구간은 비워 둔다(무음을 채우지 않음).
+  const audioFile = sourceAudioPath(src);
+  const audio = await audioTimeline(audioFile, { signal });
+  const aStart = audio.start - audio.origin, aEnd = audio.end - audio.origin;
+  const want = { start: Math.max(start, aStart), end: Math.min(end, aEnd) };
+  if (!(want.end > want.start)) throw new EngineError('NO_AUDIO_IN_RANGE', `${start.toFixed(3)}~${end.toFixed(3)}초에는 원본 음성이 없습니다(음성은 ${aStart.toFixed(3)}~${aEnd.toFixed(3)}초).`, 2);
+  if (want.start > start + 0.0005 || want.end < end - 0.0005) warnings.push({ code: 'AUDIO_PARTLY_ABSENT', message: `원본 음성은 ${aStart.toFixed(3)}~${aEnd.toFixed(3)}초에만 있습니다. 미리듣기는 ${want.start.toFixed(3)}~${want.end.toFixed(3)}초이고 그 밖은 음성이 없는 구간입니다(무음으로 채우지 않음).` });
   // 클립 전체: 렌더(render.mjs)와 같은 디코드 인수(전체면 자르지 않음)
-  const all = await decodePcm(sourceAudioPath(src), full ? (range.full ? { signal } : { start: range.start, end: range.end, signal }) : { start: ds, end: de, signal });
-  const clipStartSec = full ? (range.full ? 0 : range.start) : ds;
+  const all = await decodePcm(audioFile, full ? (range.full ? { signal } : { start: range.start, end: range.end, signal }) : { start: ds, end: de, signal });
+  const clipStartSec = all.startSec ?? aStart; // 버퍼 첫 표본의 미디어 시각(키프레임·잡음 샘플 위치도 이 기준)
   // 효과가 꺼져 있으면 처리하지 않는다(결과 = 원음, 샘플 동일)
   const done = isAudioActive(filter)
     ? processAudio(all.channels, all.sampleRate, params, {
         clipStartSec,
-        matchRefs: await prepareMatch(params, sourceAudioPath(src), { channels: all.channels.length, signal }),
+        matchRefs: await prepareMatch(params, audioFile, { channels: all.channels.length, signal }),
         separations: await prepareSeparation(params, all.channels, all.sampleRate, { signal }),
       })
     : { channels: all.channels, pipeline: ['bypass'], warnings: [], stats: null };
-  const a0 = Math.round((start - (full && range.full ? 0 : ds)) * all.sampleRate), a1 = a0 + Math.round((end - start) * all.sampleRate);
-  const cutTo = (chs) => chs.map((x) => x.subarray(a0, Math.min(x.length, a1)));
+  const a0 = Math.max(0, Math.round((want.start - clipStartSec) * all.sampleRate)), a1 = Math.min(all.channels[0].length, a0 + Math.round((want.end - want.start) * all.sampleRate));
+  const bufStart = clipStartSec + a0 / all.sampleRate; // 화면 재생 위치 = bufStart + 재생한 표본 / sr
+  const cutTo = (chs) => chs.map((x) => x.subarray(a0, a1));
   const pcm = { channels: cutTo(all.channels), sampleRate: all.sampleRate };
   const res = { ...done, warnings: [...warnings, ...done.warnings], channels: cutTo(done.channels) };
+  if (!(a1 > a0)) throw new EngineError('NO_AUDIO_IN_RANGE', '미리듣기 구간에 디코드된 음성 표본이 없습니다.', 2);
   const removed = removedComponent(pcm.channels, res.channels);
 
   fs.mkdirSync(outDir, { recursive: true });
@@ -107,9 +122,13 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
   const lo = loudness.orig.integrated_lufs, lp = loudness.processed.integrated_lufs;
   return {
     source_id: src.id,
-    start,
-    end,
-    context: { start: ds, end: de, full_clip: !!full },
+    // start·end: 버퍼가 덮는 미디어 시각(첫 표본·마지막 표본 다음). 화면은 start + 재생 위치로 시각을 정한다.
+    // 요청 구간에 음성이 없는 부분이 있으면 requested와 다르다(음성 없는 시간은 버퍼에 없음)
+    start: bufStart,
+    end: bufStart + (a1 - a0) / all.sampleRate,
+    requested: { start, end },
+    audio_span: { start: aStart, end: aEnd },
+    context: { start: ds, end: de, full_clip: !!full, buffer_start: clipStartSec },
     // 비교 청취용 음량 맞춤(화면 재생 이득만 — 렌더 설정이 아님): 처리 결과를 원음과 같은 라우드니스로 들으려면 이만큼(dB)
     listen_match_db: Number.isFinite(lo) && Number.isFinite(lp) ? Math.round((lo - lp) * 10) / 10 : null,
     sample_rate: pcm.sampleRate,

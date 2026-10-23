@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { DENOISE_ALGORITHM, denoiseFrame, isDenoiseActive, newDenoiseStats } from './denoise.mjs';
-import { EXPOSURE_ALGORITHM, TRANSFER_CURVES, exposureWarnings, faceCore, fitPersonModels, isExposureActive, isV3, lostFade, lumaHistogram, maskShapeAt, newExposureStats, pixelFormat, planesOf, processFrame, rasterizeMask, refineSkinMask, relightBase, resolveTransfer } from './exposure.mjs';
+import { DENOISE_ALGORITHM, denoiseFrame, isDenoiseActive, isDenoiseV2, newDenoiseStats } from './denoise.mjs';
+import { EXPOSURE_ALGORITHM, TRANSFER_CURVES, exposureWarnings, gamutMatrices, faceCore, fitPersonModels, isExposureActive, isV3, lostFade, lumaHistogram, maskShapeAt, newExposureStats, pixelFormat, planesOf, processFrame, rasterizeMask, refineSkinMask, relightBase, resolveTransfer } from './exposure.mjs';
 import { applyKey, suggestKey } from './colorkey.mjs';
 import { encodePng } from './png.mjs';
 import { computeScopes } from './scopes.mjs';
@@ -131,14 +131,16 @@ export async function videoChainSetup(project, clip, info, { strict, anchors: wa
   const f = pixelFormat(v.pix_fmt, v.width, v.height, v.color_range);
   const src = project.sources.find((s) => s.id === clip.source_id);
   const fx = (id) => clip.filters.find((x) => x.id === id);
-  const warnings = [];
-  const fail = (e) => {
+  const warnings = [], skipped = [];
+  // 미리보기(strict = false)는 처리할 수 없는 단계를 건너뛰고 어떤 효과가 빠졌는지 따로 돌려준다(D-079) — 일부가 빠진 화면을 전체 적용으로 보이지 않게
+  const fail = (e, effect) => {
     if (strict) throw e;
     warnings.push({ code: e.code, message: e.message });
+    if (effect && !skipped.some((x) => x.effect === effect && x.code === e.code)) skipped.push({ effect, code: e.code, message: e.message });
   };
-  const findMask = (id, what) => {
+  const findMask = (id, what, effect) => {
     const m = project.masks.find((x) => x.id === id);
-    if (!m) fail(new EngineError('BAD_MASK', `${what}에 연결된 마스크가 없습니다. 마스크를 그리고 키프레임을 추가하세요.`, 2));
+    if (!m) fail(new EngineError('BAD_MASK', `${what}에 연결된 마스크가 없습니다. 마스크를 그리고 키프레임을 추가하세요.`, 2), effect);
     return m;
   };
   const steps = { denoise: null, wb: null, exposure: null, stabilize: null };
@@ -154,28 +156,28 @@ export async function videoChainSetup(project, clip, info, { strict, anchors: wa
         if (s.kind === 'v3') {
           // v3(D-078): 영역 마스크 + 인물 우선이면 얼굴 마스크(face1)
           const masks = {};
-          for (const r of s.plan.regions) { const m = findMask(r.mask_id, `화이트밸런스 영역(${r.mask_id})`); if (m) masks[r.mask_id] = m; }
-          if (s.plan.person) { const fm = project.masks.find((x) => x.id === 'face1'); if (fm) masks.face1 = fm; else fail(new EngineError('WB_PERSON_NO_MASK', '인물 우선 모드: 얼굴 마스크가 없습니다. 인물 노출 탭의 "얼굴 찾기" 또는 플레이어의 "인물" 마스크로 대상 인물을 지정하세요.', 2)); }
+          for (const r of s.plan.regions) { const m = findMask(r.mask_id, `화이트밸런스 영역(${r.mask_id})`, 'white_balance'); if (m) masks[r.mask_id] = m; }
+          if (s.plan.person) { const fm = project.masks.find((x) => x.id === 'face1'); if (fm) masks.face1 = fm; else fail(new EngineError('WB_PERSON_NO_MASK', '인물 우선 모드: 얼굴 마스크가 없습니다. 인물 노출 탭의 "얼굴 찾기" 또는 플레이어의 "인물" 마스크로 대상 인물을 지정하세요.', 2), 'white_balance.person'); }
           items.push({ ...s, masks });
         } else if (s.kind === 'global') items.push(s);
         else {
-          const m = findMask(s.mask_id, `화이트밸런스 영역(${s.mask_id})`);
+          const m = findMask(s.mask_id, `화이트밸런스 영역(${s.mask_id})`, 'white_balance');
           if (m) items.push({ ...s, mask: m });
         }
       }
       if (items.length) steps.wb = { color, items };
     } catch (e) {
-      fail(e);
+      fail(e, 'white_balance');
     }
   }
   const ex = fx('masked_exposure');
   if (isExposureActive(ex)) {
-    const m = findMask(ex.mask_id, '인물 노출');
+    const m = findMask(ex.mask_id, '인물 노출', 'masked_exposure');
     if (m) {
       try {
         steps.exposure = { params: ex.params, mask: m, transfer: resolveTransfer(v, ex.params), colorSpace: v.color_space || null };
       } catch (e) {
-        fail(e);
+        fail(e, 'masked_exposure');
       }
       // 렌더(D-069): 인물 모양 마스크·채움광 기준을 0.5초마다 미리 정해 두고 프레임마다 앞뒤 두 기준을 시간 보간 —
       // 프레임마다(작업자마다) 따로 정하면 이웃 프레임끼리 값이 달라 큰 화면에서 깜빡였다(실제 0153K1). 미리보기(한 프레임)는 그 프레임에서 정한다
@@ -184,6 +186,13 @@ export async function videoChainSetup(project, clip, info, { strict, anchors: wa
         steps.exposure.anchors = await personAnchors(src.path, v, f, m, ep, clip.out_frame_exclusive ?? 0, steps.exposure.transfer.transfer);
       }
     }
+  }
+  // 화이트밸런스 인물 우선(공유 기준, D-079): 인물 노출이 같은 얼굴 마스크로 기준을 만들었으면 그 기준을 그대로, 아니면 같은 방식으로 따로 만든다.
+  // 대상 위치(마스크 키프레임)·유실 구간(lost_ranges)·사람/배경 색 모델이 두 효과에서 같아 밝기 경계와 색 경계가 따로 흔들리지 않는다. 범위(feather·expand)·강도는 각자
+  const wbPerson = steps.wb?.items.find((s) => s.kind === 'v3' && s.plan.person?.shared && s.masks.face1);
+  if (wbPerson && strict && wantAnchors) {
+    if (steps.exposure?.anchors && steps.exposure.mask.id === 'face1') { wbPerson.personAnchors = steps.exposure.anchors; wbPerson.anchorSource = 'masked_exposure'; }
+    else { wbPerson.personAnchors = await personAnchors(src.path, v, f, wbPerson.masks.face1, wbPersonModelParams(wbPerson.plan.person), clip.out_frame_exclusive ?? 0, null); wbPerson.anchorSource = 'white_balance'; }
   }
   const il = await frameInterlace(src.path);
   const stab = fx('stabilize');
@@ -202,30 +211,128 @@ export async function videoChainSetup(project, clip, info, { strict, anchors: wa
       // v2(D-077): 보정 제외·헤드룸 보호(head1 = 사용자가 그린 머리 보호 영역)
       const plan = isStabV2(stab.params) ? planStabilizationV2(a, stab.params, { manualTop: maskTopFn(project.masks.find((x) => x.id === 'head1'), v.width, v.height) }) : planStabilization(a, stab.params);
       if (plan.headroom?.violations) fail(new EngineError('STAB_HEADROOM', `헤드룸 조건을 지킬 수 없는 단위 ${plan.headroom.violations}개가 있습니다(최대 크롭을 낮추세요).`, 2));
+      // v2 계획(예전 프로젝트 재현)은 높이 0.2%까지 헤드룸 손실을 허용했다(D-081) — 실제로 줄어든 단위가 있으면 알리고 v3 전환을 권한다
+      if (plan.algorithm === 'nrs-stabilize-2' && plan.headroom?.lost_units) warnings.push({ code: 'STAB_HEADROOM_V2_LOSS', message: `예전 흔들림 보정 v2 계획이라 ${plan.headroom.lost_units}개 단위에서 머리 위 여유가 원본보다 최대 ${(-plan.headroom.worst_margin_px).toFixed(2)}px 줄었습니다(v2는 높이 0.2%까지 허용). 흔들림 탭의 경로 계획을 v3로 바꾸면 머리 위를 더 자르지 않습니다(원본 화면 밖이 보이거나 금지한 축을 되살리지는 않고 보정·크롭을 줄임).` });
       steps.stabilize = { plan, params: { algorithm: stab.params.algorithm || STAB_ALGORITHM, mode: stab.params.mode, smoothing: stab.params.smoothing, max_crop: stab.params.max_crop, vertical: stab.params.vertical || 0 } };
-    } catch (e) { fail(e); }
+    } catch (e) { fail(e, 'stabilize'); }
+  }
+  // 노이즈 × 카메라 움직임(D-079): 노이즈 감소의 시간축은 움직임 정렬 없이 같은 위치의 이웃 프레임을 섞는다(차이가 잡음 범위보다 큰 곳은 섞지 않음).
+  // 흔들림 분석이 이 원본과 맞으면 그 움직임으로 이웃과 1px 넘게 어긋나는 프레임 수를 알려 준다 — 낮은 대비 경계가 조금 번질 수 있는 곳. 처리는 바꾸지 않는다
+  const sa = stab?.params?.analysis;
+  if (steps.denoise?.radius > 0 && sa && sa.source_sha256 === src.sha256 && sa.width === v.width && sa.units === 'frame' && Array.isArray(sa.motion)) {
+    const R = steps.denoise.radius, mv = sa.motion.map((m) => (m[4] ? Infinity : Math.hypot(m[0], m[1]) + (Math.abs(m[2]) + Math.abs(m[3])) * v.width / 2));
+    let moving = 0;
+    for (let n = 0; n < mv.length; n++) { let d = 0; for (let k = 1; k <= R && n + k < mv.length; k++) d = Math.max(d, mv.slice(n + 1, n + k + 1).reduce((t, x) => t + x, 0)); if (d > 1) moving++; }
+    if (moving) warnings.push({ code: 'DENOISE_CAMERA_MOTION', message: `카메라가 움직여 앞뒤 프레임과 1px 넘게 어긋나는 프레임이 ${moving}개(${Math.round((100 * moving) / mv.length)}%)입니다. 노이즈 감소는 움직임 정렬 없이 같은 자리의 이웃 프레임만 섞습니다(차이가 잡음 범위보다 큰 곳은 섞지 않음) — 낮은 대비의 경계·질감이 조금 번질 수 있으니 확인하고, 필요하면 앞뒤 프레임 수를 줄이세요.` });
   }
   if ((steps.wb?.color.assumed || steps.exposure?.transfer.assumed)) warnings.push({ code: 'COLOR_ASSUMED', message: '색 정보가 기록되지 않아 사용자가 고른 BT.709 기준으로 계산합니다.' });
   if (f.rangeAssumed && (steps.wb || steps.exposure)) warnings.push({ code: 'RANGE_ASSUMED', message: '색 범위 정보가 없어 방송 범위(16~235)로 계산합니다.' });
-  return { v, f, steps, warnings, il, radius: steps.denoise?.radius || 0 };
+  return { v, f, steps, warnings, skipped, il, radius: steps.denoise?.radius || 0 };
 }
 
 export const newChainStats = (chain) => ({
   denoise: chain.steps.denoise ? newDenoiseStats() : null,
   wb: chain.steps.wb ? chain.steps.wb.items.map(() => newWbStats()) : null,
   exposure: chain.steps.exposure ? newExposureStats() : null,
+  combo: chain.steps.wb || chain.steps.exposure ? newComboStats() : null,
 });
 
+// ---------------------------------------------------------------- 효과 조합 검사(D-079): 단계마다 안전해도 합치면 잘릴 수 있다
+// 색 단계(노이즈·WB·노출)를 모두 거친 뒤, 흔들림 변환 전(원본과 같은 좌표)에 표본(4×4마다 1픽셀)의 R′G′B′를 원본과 비교한다.
+// 원본부터 잘린 채널(≥ 99.5%)과 보정으로 새로 잘린 채널을 나누고, 새로 잘린 것은 WB 단계에서 생겼는지 노출 단계에서 생겼는지 나눈다.
+// 얼굴(인물 노출 마스크 alpha ≥ 0.5)과 화면 전체를 따로 센다. 얼굴은 색 기운(Cb·Cr 평균 방향, 채도 = 크로마/Y′)과 선형 밝기 배율도 잰다.
+// 측정만 한다 — 값을 바꾸거나 채도를 낮추지 않는다(경고·조절안만)
+const COMBO_KEYS = ['px', 'src_clip', 'new_wb', 'new_final', 'crush_new', 'face_px', 'face_src_clip', 'face_new_wb', 'face_new_final', 'face_y0', 'face_y1', 'face_cb0', 'face_cr0', 'face_cb1', 'face_cr1', 'face_c0', 'face_c1'];
+export const newComboStats = () => ({ ...Object.fromEntries(COMBO_KEYS.map((k) => [k, 0])), frames: [] });
+function comboAccumulate(st, orig, afterWb, fin, f, kr, kb, face, curve, n) {
+  const kg = 1 - kr - kb, po = planesOf(orig, f), pw = afterWb ? planesOf(afterWb, f) : null, pf = planesOf(fin, f);
+  const rgb = (p, X, Y) => {
+    const ci = Math.floor(Y / f.sy) * f.cw + Math.floor(X / f.sx);
+    const y = (p.y[Y * f.width + X] - f.yBlack) / f.yScale, cb = (p.u[ci] - f.cZero) / f.cScale, cr = (p.v[ci] - f.cZero) / f.cScale;
+    const R = y + 2 * (1 - kr) * cr, B = y + 2 * (1 - kb) * cb;
+    return [R, (y - kr * R - kb * B) / kg, B, y, cb, cr];
+  };
+  const hi = (c) => c[0] >= 0.995 || c[1] >= 0.995 || c[2] >= 0.995;
+  // 새 잘림은 채널마다(D-080): 원본에서 안 잘린 채널이 새로 잘렸는지. 다른 채널이 원본부터 잘렸다고 그 픽셀 전체를 빼지 않는다
+  const fresh = (o, c) => (o[0] < 0.995 && c[0] >= 0.995) || (o[1] < 0.995 && c[1] >= 0.995) || (o[2] < 0.995 && c[2] >= 0.995);
+  let fpx = 0, fnew = 0, ffpx = 0, ffnew = 0;
+  for (let Y = 2; Y < f.height; Y += 4) for (let X = 2; X < f.width; X += 4) {
+    const a = rgb(po, X, Y), z = rgb(pf, X, Y), w = pw ? rgb(pw, X, Y) : null;
+    let fa = 0;
+    if (face) { const i = X - face.x0, j = Y - face.y0; fa = i >= 0 && j >= 0 && i < face.w && j < face.h ? face.a[j * face.w + i] : 0; }
+    const inFace = fa >= 0.5;
+    st.px++; fpx++;
+    if (inFace) { st.face_px++; ffpx++; }
+    if (hi(a)) { st.src_clip++; if (inFace) st.face_src_clip++; }
+    const nw = w ? fresh(a, w) : false, nf = fresh(a, z);
+    if (nw) { st.new_wb++; if (inFace) st.face_new_wb++; }
+    if (nf) { st.new_final++; fnew++; if (inFace) { st.face_new_final++; ffnew++; } }
+    if (a[3] > 0.02 && z[3] <= 0.002) st.crush_new++;
+    if (inFace) {
+      st.face_y0 += curve.inv(Math.max(0, Math.min(1.1, a[3]))); st.face_y1 += curve.inv(Math.max(0, Math.min(1.1, z[3])));
+      st.face_cb0 += a[4]; st.face_cr0 += a[5]; st.face_cb1 += z[4]; st.face_cr1 += z[5];
+      // 채도 = 크로마 ÷ 밝기(Y′) — 밝히면 크로마 코드값도 같이 커지므로 크기만 비교하면 채도가 오른 것처럼 보인다
+      st.face_c0 += Math.hypot(a[4], a[5]) / Math.max(0.05, a[3]); st.face_c1 += Math.hypot(z[4], z[5]) / Math.max(0.05, z[3]);
+    }
+  }
+  // 프레임별(D-080): 클립 평균에 묻히는 짧은 과노출을 찾으려고 프레임마다 새 잘림 비율을 남긴다 [프레임, 화면 %, 얼굴 %(얼굴 없으면 -1)]
+  st.frames.push([n, Math.round((1e4 * fnew) / Math.max(1, fpx)) / 100, ffpx ? Math.round((1e4 * ffnew) / ffpx) / 100 : -1]);
+}
+// 합친 통계 → 보고서용 요약(%) 
+export function comboSummary(st) {
+  if (!st || !st.px) return null;
+  const pct = (a, b) => (b ? Math.round((1e4 * a) / b) / 100 : 0);
+  const face = st.face_px ? {
+    px_sampled: st.face_px, src_clipped_pct: pct(st.face_src_clip, st.face_px), new_clipped_pct: pct(st.face_new_final, st.face_px), new_clipped_after_wb_pct: pct(st.face_new_wb, st.face_px),
+    linear_gain: st.face_y0 > 0 ? Math.round((100 * st.face_y1) / st.face_y0) / 100 : null,
+    chroma_ratio: st.face_c0 > 0 ? Math.round((100 * st.face_c1) / st.face_c0) / 100 : null,
+    hue_shift_deg: Math.round(10 * hueDiff(Math.atan2(st.face_cr0, st.face_cb0), Math.atan2(st.face_cr1, st.face_cb1))) / 10,
+  } : null;
+  // 프레임별 최대·문제 구간(화면 새 잘림 > 1% 또는 얼굴 > 2%)
+  const fr = [...(st.frames || [])].sort((p, q) => p[0] - q[0]);
+  const worst = fr.reduce((m, x) => (x[1] > m[1] ? x : m), [null, 0, -1]), worstFace = fr.reduce((m, x) => (x[2] > m[2] ? x : m), [null, 0, -1]);
+  const ranges = [];
+  for (const [n, a, b] of fr) if (a > 1 || b > 2) { const l = ranges.at(-1); if (l && n - l[1] <= 1) l[1] = n; else ranges.push([n, n]); }
+  const frames = fr.length ? { count: fr.length, worst_frame: worst[0], worst_new_clipped_pct: worst[1], worst_face_frame: worstFace[2] >= 0 ? worstFace[0] : null, worst_face_new_clipped_pct: worstFace[2] >= 0 ? worstFace[2] : null, problem_ranges: ranges.slice(0, 50) } : null;
+  return { px_sampled: st.px, src_clipped_pct: pct(st.src_clip, st.px), new_clipped_pct: pct(st.new_final, st.px), new_clipped_after_wb_pct: pct(st.new_wb, st.px), new_crushed_pct: pct(st.crush_new, st.px), face, frames };
+}
+const hueDiff = (a, b) => { let d = ((b - a) * 180) / Math.PI; while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
+function comboWarnings(chain, st) {
+  const s = comboSummary(st), w = [];
+  if (!s) return w;
+  const steps = chain.steps;
+  const part = (all, wb) => (steps.wb && steps.exposure ? ` — WB 단계에서 ${wb}%, 노출 단계에서 ${Math.max(0, Math.round((all - wb) * 100) / 100)}%` : '');
+  const newFrame = s.new_clipped_pct, newFace = s.face?.new_clipped_pct ?? 0;
+  const fr = s.frames, peaks = fr?.problem_ranges?.length ? ` 프레임별로는 ${fr.problem_ranges.slice(0, 5).map(([a, b]) => (a === b ? `${a}` : `${a}~${b}`)).join(', ')}${fr.problem_ranges.length > 5 ? ' 등' : ''}에서 화면 1%·얼굴 2%를 넘습니다(최대 화면 ${fr.worst_new_clipped_pct}% @${fr.worst_frame}${fr.worst_face_frame != null ? `, 얼굴 ${fr.worst_face_new_clipped_pct}% @${fr.worst_face_frame}` : ''}).` : '';
+  if (newFrame <= 0.5 && newFace <= 1 && peaks) w.push({ code: 'COMBINED_NEW_CLIP_FRAMES', message: `클립 평균으로는 새 잘림이 작지만 짧은 구간에 몰려 있습니다.${peaks} 그 구간을 확인하세요 — 노출(EV)·하이라이트 보호·WB 강도로 조절할 수 있습니다(자동으로 바꾸지 않음).` });
+  if (newFrame > 0.5 || newFace > 1) {
+    const tips = [steps.exposure && '얼굴 밝기(EV)를 낮추거나 하이라이트 보호를 올리기', steps.wb && 'WB 강도를 낮추거나 현장 색감을 더 남기기'].filter(Boolean).join(' · ');
+    w.push({ code: 'COMBINED_NEW_CLIP', message: `효과를 합친 결과에서 새로 잘린 색 채널: 화면 ${newFrame}%${part(newFrame, s.new_clipped_after_wb_pct)}${s.face ? `, 얼굴 ${newFace}%${part(newFace, s.face.new_clipped_after_wb_pct)}` : ''}(원본부터 잘린 ${s.src_clipped_pct}%는 따로).${peaks} 잘린 곳은 되돌릴 수 없습니다. 조절안: ${tips}. 자동으로 바꾸지 않았습니다.` });
+  }
+  if (s.face && s.face.chroma_ratio != null && (s.face.chroma_ratio < 0.8 || s.face.chroma_ratio > 1.3 || Math.abs(s.face.hue_shift_deg) > 8))
+    w.push({ code: 'FACE_COLOR_SHIFT', message: `얼굴 채도(밝기 대비)가 원본보다 ${s.face.chroma_ratio < 1 ? '옅어졌습니다(창백해 보일 수 있음)' : '진해졌습니다'}: 채도 비 ${s.face.chroma_ratio}, 색상 방향 ${s.face.hue_shift_deg}°. 노출 채도·WB 인물 값을 확인하세요(일괄 채도 조정은 하지 않음).` });
+  if (s.face?.linear_gain >= 1.6) {
+    const g = s.face.linear_gain;
+    w.push({ code: 'NOISE_AMPLIFIED', message: steps.denoise
+      ? `얼굴 밝기가 선형광 기준 약 ×${g}로 올라 노이즈 감소 뒤 남은 잡음도 함께 커집니다. 강도를 밝기만큼 올리기보다 얼굴·머리카락 질감을 보며 조절하세요.`
+      : `얼굴 밝기가 선형광 기준 약 ×${g}로 올라 원본 잡음도 함께 커집니다. 노이즈 탭에서 확인하세요(노이즈 감소는 자동으로 켜지 않음).` });
+  }
+  return w;
+}
+
+// 화이트밸런스 인물 기준을 따로 만들 때의 선택 규칙(노출 v3 인물 모양 마스크 100%와 같게, 범위는 WB 인물 값)
+export const wbPersonModelParams = (person) => ({ algorithm: 'nrs-masked-exposure-3', feather: person.feather, expand: person.expand, skin_mask: 100 });
 // 기준 프레임(약 0.5초마다, 최대 400개)을 한 번 디코드하며 사람·배경 색 모델과 채움광 기준 밑밝기를 정한다(프레임 버퍼는 바로 버림).
 // 기준은 원본 프레임에서 잰다(노이즈·화이트밸런스 앞) — 그 둘을 함께 켜면 색이 조금 달라질 수 있다(기록)
 const anchorStep = (v, total) => Math.max(Math.round((v.fps_num && v.fps_den ? v.fps_num / v.fps_den : 29.97) * 0.5), Math.ceil((total || 1) / 400));
 // 기준 프레임 하나(원본)에서 사람·배경 모델과 채움광 기준 밑밝기. v3는 얼굴 중심 사전·명암 보존 반경을 렌더와 같게
+// transfer = null이면 밑밝기(bref)는 재지 않는다(화이트밸런스 인물 기준 — 색 모델만)
 function anchorOf(buf, n, f, mask, p, transfer) {
   const raster = applyKey(rasterizeMask(mask.type, maskShapeAt(mask, n), f.width, f.height, { feather: p.feather || 0, expand: p.expand || 0 }), buf, f, p.key);
   const models = (p.skin_mask || 0) > 0 ? fitPersonModels(raster, buf, f, { skinOnly: isV3(p) }) : null;
   const core = isV3(p) ? faceCore(mask.type, maskShapeAt(mask, n), f.width, f.height) : null;
   const refined = models ? refineSkinMask(raster, buf, f, p.skin_mask, [{ w: 1, models }], { core }) : raster;
-  return { n, models, bref: relightBase(buf, f, refined, transfer, isV3(p) ? p.shading || 0 : null).bref, ...(isV3(p) && { thumb: frameThumb(buf, f) }) };
+  return { n, models, bref: transfer ? relightBase(buf, f, refined, transfer, isV3(p) ? p.shading || 0 : null).bref : null, ...(isV3(p) && { thumb: frameThumb(buf, f) }) };
 }
 // 장면 비교용 8×8 밝기 요약(v3): 기준 두 개가 서로 다른 장면이면(평균 차 > 8%) 섞지 않고 지금 프레임과 닮은 쪽 하나만 쓴다
 export function frameThumb(buf, f) {
@@ -241,7 +348,9 @@ export async function anchorsAround(file, v, f, mask, p, total, transfer, n, { s
   for (const k of [i, i + 1]) {
     const m = k * step;
     if (k > i && total && m >= total) break;
-    const { buf } = await decodeFrame(file, v, m, { signal });
+    let buf;
+    try { ({ buf } = await decodeFrame(file, v, m, { signal })); } catch (e) { if (k > i) break; throw e; } // 다음 기준 프레임이 끝 너머면 앞 기준만
+
     list[k] = anchorOf(buf, m, f, mask, p, transfer);
   }
   return { step, list };
@@ -309,14 +418,17 @@ function cachedCore(chain, mask, n) {
 // frames: 이웃 포함 원본 프레임들, center: 처리할 프레임 위치, n: 원본 프레임 번호
 export function processChainFrame(chain, frames, center, n, stats) {
   const { f, steps } = chain;
-  let buf = frames[center];
+  let buf = frames[center], afterWb = null, faceMask = null, wbFace = null;
   if (steps.denoise) buf = denoiseFrame(frames, center, f, steps.denoise.params, { interlaced: chain.il.interlaced }, stats.denoise);
   if (steps.wb) {
     steps.wb.items.forEach((s, i) => {
       if (s.kind === 'v3') {
         // 한 번에: 전역 + 영역·인물 잔여, 키·인물 판정은 원본 프레임에서
         const out = Buffer.from(buf);
-        applyWbV3(planesOf(buf, f), planesOf(out, f), f, steps.wb.color, { global: s.plan.global, parts: wbV3Parts(s.plan.person && !s.masks.face1 ? { ...s.plan, person: null } : s.plan, { orig: frames[center], f, n, masks: s.masks }) }, stats.wb[i]);
+        const personParts = s.personAnchors ? anchorAt(s.personAnchors, n, frameThumb(frames[center], f))?.parts : null;
+        const parts = wbV3Parts(s.plan.person && !s.masks.face1 ? { ...s.plan, person: null } : s.plan, { orig: frames[center], f, n, masks: s.masks, personParts });
+        wbFace = parts.find((x) => x.kind === 'person')?.raster || null; // 인물 우선만 켜도 얼굴 통계(D-080)
+        applyWbV3(planesOf(buf, f), planesOf(out, f), f, steps.wb.color, { global: s.plan.global, parts }, stats.wb[i]);
         buf = out;
         return;
       }
@@ -327,6 +439,7 @@ export function processChainFrame(chain, frames, center, n, stats) {
       buf = out;
     });
   }
+  if (steps.wb) afterWb = buf;
   // v3: 얼굴 추적 유실 구간은 노출을 서서히 끈다(lostFade)
   const fade = steps.exposure && isV3(steps.exposure.params) ? lostFade(steps.exposure.mask, n) : 1;
   if (steps.exposure && fade < 1 && stats.exposure) stats.exposure.lost_frames = (stats.exposure.lost_frames || 0) + 1;
@@ -337,7 +450,12 @@ export function processChainFrame(chain, frames, center, n, stats) {
     const look = isV3(p) ? frames[center] : buf;
     const core = isV3(p) ? cachedCore(chain, mk, n) : null;
     const m = refineSkinMask(applyKey(cachedMask(chain, mk, n, p.feather || 0, p.expand || 0), look, f, p.key), look, f, p.skin_mask || 0, an?.parts?.length ? an.parts : null, { core });
+    faceMask = m;
     buf = processFrame(buf, f, m, p, stats.exposure, { transfer: steps.exposure.transfer.transfer, colorSpace: steps.exposure.colorSpace, bref: an?.bref ?? undefined, analysis: look });
+  }
+  if (stats.combo) {
+    const cs = steps.wb?.color, [kr, kb] = cs ? [cs.kr, cs.kb] : gamutMatrices(steps.exposure?.colorSpace)[0];
+    comboAccumulate(stats.combo, frames[center], steps.exposure ? afterWb : null, buf, f, kr, kb, faceMask || wbFace, TRANSFER_CURVES[cs?.curve || steps.exposure?.transfer.transfer] || TRANSFER_CURVES.bt709, n);
   }
   if (steps.stabilize) buf = warpFrame(buf, f, steps.stabilize.plan, n, { interlaced: chain.il.interlaced, tff: chain.il.top_field_first });
   return buf;
@@ -347,6 +465,7 @@ export function chainWarnings(chain, stats) {
   const w = [];
   if (stats.wb) chain.steps.wb.items.forEach((s, i) => w.push(...wbWarnings(stats.wb[i], s.kind === 'v3' ? '화이트밸런스' : s.kind === 'global' ? '전역 화이트밸런스' : `화이트밸런스 영역 ${s.mask_id}`)));
   if (stats.exposure) w.push(...exposureWarnings(stats.exposure));
+  w.push(...comboWarnings(chain, stats.combo));
   if (stats.denoise?.neighbors_cut) w.push({ code: 'DENOISE_SCENE_CUT', message: `장면 전환으로 판단한 이웃 프레임 ${stats.denoise.neighbors_cut}건은 섞지 않았습니다.` });
   return w;
 }
@@ -355,9 +474,9 @@ export function chainPipeline(chain) {
   const s = chain.steps, out = [];
   if (s.denoise) {
     const p = s.denoise.params;
-    out.push(`${DENOISE_ALGORITHM} luma=${p.strength} chroma=${p.chroma} spatial=${p.spatial || 0} temporal_radius=${p.temporal_radius} mix=${p.mix ?? 100}%${chain.il.interlaced ? ' (필드 단위 공간 이웃)' : ''}`);
+    out.push(`${isDenoiseV2(p) ? p.algorithm : DENOISE_ALGORITHM} luma=${p.strength} chroma=${p.chroma} spatial=${p.spatial || 0} temporal_radius=${p.temporal_radius} mix=${p.mix ?? 100}%${chain.il.interlaced ? ' (필드 단위 공간 이웃)' : ''}`);
   }
-  if (s.wb) for (const it of s.wb.items) if (it.kind === 'v3') { const P = it.plan, f1 = (t) => `t=${Math.round(t.temperature * 10) / 10} m=${Math.round(t.tint * 10) / 10}`; out.push(`${s.wb.color.algorithm} global(${f1(P.global)})${P.regions.map((r) => ` region=${r.mask_id}(total ${f1(r.total)} mix=${r.mix}%)`).join('')}${P.person ? ` person(total ${f1(P.person.total)} mix=${P.person.mix}%)` : ''} matrix=${s.wb.color.matrix}${s.wb.color.assumed ? '(사용자 지정)' : ''} transfer=${s.wb.color.curve}`); } else out.push(`${s.wb.color.algorithm} ${it.kind === 'global' ? 'global' : `region=${it.mask_id}(${it.mask.type}, 키프레임 ${it.mask.keyframes.length}) feather=${it.feather}px expand=${it.expand}px mix=${it.mix}%`} temperature=${it.temperature} tint=${it.tint} matrix=${s.wb.color.matrix}${s.wb.color.assumed ? '(사용자 지정)' : ''}${s.wb.color.curve ? ` transfer=${s.wb.color.curve}` : ''}`);
+  if (s.wb) for (const it of s.wb.items) if (it.kind === 'v3') { const P = it.plan, f1 = (t) => `t=${Math.round(t.temperature * 10) / 10} m=${Math.round(t.tint * 10) / 10}`; out.push(`${s.wb.color.algorithm} global(${f1(P.global)})${P.regions.map((r) => ` region=${r.mask_id}(total ${f1(r.total)} mix=${r.mix}%)`).join('')}${P.person ? (it.masks.face1 ? ` person(total ${f1(P.person.total)} mix=${P.person.mix}%${P.person.shared ? ` tracking=shared:${it.anchorSource || 'frame'}` : ''})` : ' person(얼굴 마스크 없음 — 건너뜀)') : ''} matrix=${s.wb.color.matrix}${s.wb.color.assumed ? '(사용자 지정)' : ''} transfer=${s.wb.color.curve}`); } else out.push(`${s.wb.color.algorithm} ${it.kind === 'global' ? 'global' : `region=${it.mask_id}(${it.mask.type}, 키프레임 ${it.mask.keyframes.length}) feather=${it.feather}px expand=${it.expand}px mix=${it.mix}%`} temperature=${it.temperature} tint=${it.tint} matrix=${s.wb.color.matrix}${s.wb.color.assumed ? '(사용자 지정)' : ''}${s.wb.color.curve ? ` transfer=${s.wb.color.curve}` : ''}`);
   if (s.exposure) {
     const p = s.exposure.params, m = s.exposure.mask, t = s.exposure.transfer;
     out.push(`${isV3(p) ? p.algorithm : EXPOSURE_ALGORITHM} ev=${p.ev} shadows=${p.shadows} midtones=${p.midtones} contrast=${p.contrast} saturation=${p.saturation} feather=${p.feather}px expand=${p.expand || 0}px${p.relight ? ` relight=${p.relight}%` : ''}${p.skin_mask ? ` skin_mask=${p.skin_mask}%` : ''}${isV3(p) ? ` shading=${p.shading || 0}% highlight=${p.highlight || 0}%` : ''} mix=${p.mix ?? 100}% mask=${m.id}(${m.type}, 키프레임 ${m.keyframes.length}${m.lost_ranges?.length ? `, 추적 유실 ${m.lost_ranges.length}구간` : ''}) transfer=${t.transfer}${t.assumed ? '(사용자 지정)' : ''}`);
@@ -378,18 +497,26 @@ export function displaySize(width, height, maxWidth) {
 }
 
 // maxWidth(D-056): 원본·처리 그림 PNG를 이 폭으로 줄여 만든다(화면 크기). 처리·스코프·히스토그램·통계는 원본 해상도 그대로
-export async function previewVideoFrame(project, n, { outDir, info, signal, matte = null, maxWidth = null }) {
+// 미리보기 한 프레임의 처리(그림·스코프 없이): 렌더와 같은 체인 + 이 프레임 앞뒤 기준 프레임만. 시험에서 렌더 결과와 바이트 비교에 쓴다(D-079)
+export async function previewChainFrame(project, n, { info, signal } = {}) {
+  const r = await previewSetup(project, n, { info, signal });
+  const out = r.active ? processChainFrame(r.chain, r.frames, r.center, n, r.stats) : r.orig;
+  return { ...r, out };
+}
+async function previewSetup(project, n, { info, signal, mark = () => {} }) {
   const clip = project.clips[0];
   const src = project.sources.find((s) => s.id === clip.source_id);
   const total = clip.out_frame_exclusive ?? 0;
   if (!Number.isInteger(n) || n < 0 || (total && n >= total)) throw new EngineError('BAD_PARAM', `프레임 번호는 0~${total - 1} 사이여야 합니다.`, 2);
-  const timings = {};
-  let lap = performance.now();
-  const mark = (name) => { const now = performance.now(); timings[name] = Math.round(now - lap); lap = now; };
   const chain = await videoChainSetup(project, clip, info, { strict: false });
   const ep = chain.steps.exposure?.params;
   if (ep && isV3(ep) && ((ep.skin_mask || 0) > 0 || ((ep.relight || 0) > 0 && ep.ev > 0)))
     chain.steps.exposure.anchors = await anchorsAround(src.path, chain.v, chain.f, chain.steps.exposure.mask, ep, total, chain.steps.exposure.transfer.transfer, n, { signal });
+  const wbPerson = chain.steps.wb?.items.find((s) => s.kind === 'v3' && s.plan.person?.shared && s.masks.face1);
+  if (wbPerson) {
+    if (chain.steps.exposure?.anchors && chain.steps.exposure.mask.id === 'face1') { wbPerson.personAnchors = chain.steps.exposure.anchors; wbPerson.anchorSource = 'masked_exposure'; }
+    else { wbPerson.personAnchors = await anchorsAround(src.path, chain.v, chain.f, wbPerson.masks.face1, wbPersonModelParams(wbPerson.plan.person), total, null, n, { signal }); wbPerson.anchorSource = 'white_balance'; }
+  }
   mark('setup');
   const { f, v } = chain;
   const r = chain.radius;
@@ -400,7 +527,16 @@ export async function previewVideoFrame(project, n, { outDir, info, signal, matt
   if (!frames[center]) throw new EngineError('DECODE_FAILED', `프레임 ${n}을 읽지 못했습니다.`, 5);
   const stats = newChainStats(chain);
   const active = !!(chain.steps.denoise || chain.steps.wb || chain.steps.exposure || chain.steps.stabilize);
-  const orig = frames[center];
+  return { chain, frames, center, stats, active, orig: frames[center], total };
+}
+
+export async function previewVideoFrame(project, n, { outDir, info, signal, matte = null, maxWidth = null }) {
+  const clip = project.clips[0];
+  const timings = {};
+  let lap = performance.now();
+  const mark = (name) => { const now = performance.now(); timings[name] = Math.round(now - lap); lap = now; };
+  const { chain, frames, center, stats, active, orig, total } = await previewSetup(project, n, { info, signal, mark });
+  const { f, v } = chain;
   const out = active ? processChainFrame(chain, frames, center, n, stats) : orig;
   const warnings = [...chain.warnings, ...(active ? chainWarnings(chain, stats) : [])];
   mark('process');
@@ -408,7 +544,10 @@ export async function previewVideoFrame(project, n, { outDir, info, signal, matt
   const files = { orig: path.join(outDir, 'orig.png'), processed: path.join(outDir, 'processed.png') };
   const disp = displaySize(f.width, f.height, maxWidth);
   // 그림 만들기(ffmpeg, 다른 프로세스)는 기다리지 않고 시작해 두고 그동안 스코프·히스토그램을 계산한다
-  const pngs = Promise.all([rawToPng(orig, f, v, files.orig, disp), active && rawToPng(out, f, v, files.processed, disp)]);
+  // 흔들림 보정이 켜져 있으면 분할 비교용으로 원본에 같은 기하 변환(크롭·확대·이동·회전)만 한 그림도 만든다(D-079) — 원본과 처리 화면의 위치가 달라 같은 자리를 비교할 수 없으므로
+  const origGeom = chain.steps.stabilize ? warpFrame(orig, f, chain.steps.stabilize.plan, n, { interlaced: chain.il.interlaced, tff: chain.il.top_field_first }) : null;
+  if (origGeom) files.orig_geom = path.join(outDir, 'orig_geom.png');
+  const pngs = Promise.all([rawToPng(orig, f, v, files.orig, disp), active && rawToPng(out, f, v, files.processed, disp), origGeom && rawToPng(origGeom, f, v, files.orig_geom, disp)]);
   pngs.catch(() => {});
   // Lumetri 스코프(원본·처리, 원본 Y'CbCr에서 직접)
   const scopes = {};
@@ -446,10 +585,13 @@ export async function previewVideoFrame(project, n, { outDir, info, signal, matt
     sample_aspect_ratio: v.sample_aspect_ratio,
     interlaced: chain.il.interlaced,
     applied: active,
+    geometry: chain.steps.stabilize ? 'stabilized' : 'source', // 처리 그림의 좌표: 'stabilized'면 원본과 다름(마스크·카드는 원본 좌표 — 소스 모니터에서)
     steps: chainPipeline(chain),
+    skipped: chain.skipped,
     mask_bbox: hm && { x: hm.x0, y: hm.y0, w: hm.w, h: hm.h },
     histogram,
     stats: active ? stats : null,
+    combo: active ? comboSummary(stats.combo) : null,
     // 이전 화면 호환: 인물 노출 통계
     exposure_stats: stats.exposure,
     scopes,
@@ -571,7 +713,7 @@ export function workerCount() {
 }
 export function mergeChainStats(into, s) {
   if (!s) return;
-  for (const k of ['denoise', 'exposure']) if (into[k] && s[k]) for (const [kk, vv] of Object.entries(s[k])) into[k][kk] += vv;
+  for (const k of ['denoise', 'exposure', 'combo']) if (into[k] && s[k]) for (const [kk, vv] of Object.entries(s[k])) { if (Array.isArray(vv)) into[k][kk].push(...vv); else into[k][kk] += vv; }
   if (into.wb && s.wb) into.wb.forEach((w, i) => { for (const [kk, vv] of Object.entries(s.wb[i])) w[kk] += vv; });
 }
 function createPool(chain, size) {
@@ -640,21 +782,29 @@ function createPool(chain, size) {
   };
 }
 
-// 전체 렌더. audio: { raw, sampleRate, channels } (처리된 음성) 또는 null(원본 음성 복사)
+// 영상 효과 렌더의 시간축(D-079): 원본 프레임 PTS를 그대로 쓸지(VFR·시작 PTS ≠ 0·원본 음성 복사) 정하고, 지원하지 않는 입력은 여기서 거부한다.
+// 렌더 앞(오래 걸리는 음성 처리 전)과 렌더 안에서 같은 함수를 쓴다. audio = 처리된 음성을 함께 넣는지
+export async function videoTimeline(src, v, clip, { audio = false, audioStart = 0, signal } = {}) {
+  const sourcePts = await videoTimestamps(src.path, { signal });
+  const irregular = !!v.vfr || sourcePts.some((p, i) => Math.abs(p - sourcePts[0] - i * v.fps_den / v.fps_num) > 0.0011);
+  // 처리된 음성은 원본 음성 첫 샘플 시각에 둔다 — 음성이 0이 아닌 시각에 시작해도 원래 시각 경로
+  const offset = Math.abs(sourcePts[0]) > 0.0011 || (audio && Math.abs(audioStart) > 0.0011);
+  // 원본 음성 복사 경로는 avg/r_frame_rate가 같아도 VFR일 수 있어 항상 실제 PTS를 보존한다. 처리된 음성은 CFR·0 시작이면 예전 경로(바이트 같음)
+  const pts = !audio || irregular || offset ? sourcePts : null;
+  if (pts && (clip.in_frame !== 0 || (v.nb_frames && clip.out_frame_exclusive !== pts.length)))
+    throw new EngineError('TIMESTAMP_UNSUPPORTED', 'VFR 또는 시작 시각이 0이 아닌 영상은 원본 전체 프레임 구간만 보정할 수 있습니다.', 3);
+  if (pts && pts.some((p, i) => i && Math.round(p * 1000) <= Math.round(pts[i - 1] * 1000)))
+    throw new EngineError('TIMESTAMP_UNSUPPORTED', '1ms 출력 시간축에서 구분할 수 없는 프레임 PTS는 지원하지 않습니다.', 3);
+  return { pts, irregular, offset, first: sourcePts[0] };
+}
+
+// 전체 렌더. audio: { raw, sampleRate, channels, start } (처리된 음성, start = 원본 음성 첫 샘플의 표시 시각 초) 또는 null(원본 음성 복사)
 export async function renderVideoChain({ src, info, project, clip, tmp, audio, signal, onProgress }) {
   const chain = await videoChainSetup(project, clip, info, { strict: true });
   const { v, f, radius: R } = chain;
   const ffmpeg = requireTool('ffmpeg');
   const totalFrames = clip.out_frame_exclusive || v.nb_frames || 0;
-  const sourcePts = await videoTimestamps(src.path, { signal });
-  const irregular = v.vfr || sourcePts.some((p, i) => Math.abs(p - sourcePts[0] - i * v.fps_den / v.fps_num) > 0.0011);
-  if (audio && (irregular || Math.abs(sourcePts[0]) > 0.0011)) throw new EngineError('TIMESTAMP_UNSUPPORTED', 'VFR 또는 시작 PTS가 0이 아닌 영상 보정은 현재 원본 음성 복사만 지원합니다. 음성 효과를 끄세요.', 3);
-  // avg/r_frame_rate가 같아도 VFR일 수 있으므로 원본 음성 복사 경로는 항상 실제 PTS를 보존한다.
-  const pts = audio ? null : sourcePts;
-  if (pts && (clip.in_frame !== 0 || (v.nb_frames && clip.out_frame_exclusive !== pts.length)))
-    throw new EngineError('TIMESTAMP_UNSUPPORTED', 'VFR 영상은 원본 전체 프레임 구간만 보정할 수 있습니다.', 3);
-  if (pts && pts.some((p, i) => i && Math.round(p * 1000) <= Math.round(pts[i - 1] * 1000)))
-    throw new EngineError('TIMESTAMP_UNSUPPORTED', '1ms 출력 시간축에서 구분할 수 없는 프레임 PTS는 지원하지 않습니다.', 3);
+  const { pts } = await videoTimeline(src, v, clip, { audio: !!audio, audioStart: audio?.start || 0, signal });
   // 균형 트리는 긴 클립에서도 식 깊이 O(log N). 파일로 전달하여 Windows 명령 길이 제한을 피한다.
   const timestampExpr = (lo, hi) => {
     if (hi - lo === 1) return String(Math.round(pts[lo] * 1e6));
@@ -669,6 +819,9 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
   if (audio) {
     encArgs.push('-f', 'f32le', '-ar', String(audio.sampleRate), '-ac', String(audio.channels), '-i', audio.raw);
     audioMap = ['-map', `${next++}:a`, '-c:a', 'pcm_s24le'];
+    // 원래 시각 그대로 쓰는 경로(-copyts)에서는 처리된 음성을 원본 음성 첫 샘플 시각에 둔다(D-079). 샘플은 자르거나 늘이지 않고 시각만 옮긴다
+    // (-copyts에서는 원시 입력의 -itsoffset이 반영되지 않아 실측 — asetpts로)
+    if (pts) audioMap.push('-filter:a', `asetpts=PTS+${(audio.start || 0).toFixed(6)}/TB`);
   }
   encArgs.push('-i', src.path);
   const srcIdx = next;
@@ -786,6 +939,6 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
   if (pending.length) warnings.push({ code: 'PARTIAL_FRAME', message: '디코더 출력 끝에 불완전한 프레임 데이터가 있어 버렸습니다.' });
   const pipeline = [`decode:${v.codec}→rawvideo ${f.pixFmt} (원본 형식 유지)`, ...chainPipeline(chain), `encode:ffv1 lossless ${f.pixFmt} field_mode=${field}`, audio ? 'audio:processed' : 'audio:stream-copy'];
   const code = dc === 0 && ec === 0 ? 0 : 1;
-  if (pts) pipeline.push('timestamps:source-frame-PTS → MKV 1ms (검증 허용오차 0.501ms), audio:original-PTS');
+  if (pts) pipeline.push(`timestamps:source-frame-PTS → MKV 1ms (검증 허용오차 0.501ms), ${audio ? `audio:processed at source audio start ${(audio.start || 0).toFixed(6)}s` : 'audio:original-PTS'}`);
   return { code, aborted, stderr: `${decErr}\n${encErr}`, frames: emitted, stats, warnings, pipeline, threads: pool.size, sourcePts: pts };
 }

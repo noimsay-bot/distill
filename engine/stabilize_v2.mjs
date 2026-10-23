@@ -20,12 +20,15 @@ import { STAB_ALGORITHM, smoothPath, verticalShare } from './stabilize.mjs';
 import { EngineError } from './tools.mjs';
 
 export const STAB_ALGORITHM_V2 = 'nrs-stabilize-2';
-export const isStabV2 = (p) => p?.algorithm === STAB_ALGORITHM_V2;
+// v3(D-080): v2 + 보정 제외 구간(의도한 틸트·수동 제외 등)의 세로 보정을 구간 안에서 상수로 — 헤드룸 처리가 제외한 움직임을 다시 바꾸지 않게.
+// 계획 함수는 같고(planStabilizationV2) 이 부분만 다르다. 값이 'nrs-stabilize-2'인 예전 프로젝트는 그대로 재현
+export const STAB_ALGORITHM_V3 = 'nrs-stabilize-3';
+export const isStabV2 = (p) => p?.algorithm === STAB_ALGORITHM_V2 || p?.algorithm === STAB_ALGORITHM_V3;
 const HEAD_UP = 0.6; // 얼굴 상자 위로 머리카락·모자: 얼굴 높이 × 0.6
 
 export function validateStabParamsV2(p) {
   const bad = (m) => { throw new EngineError('BAD_PARAM', m, 2); };
-  if (p.algorithm != null && ![STAB_ALGORITHM, STAB_ALGORITHM_V2].includes(p.algorithm)) bad(`algorithm은 ${STAB_ALGORITHM} 또는 ${STAB_ALGORITHM_V2}이어야 합니다.`);
+  if (p.algorithm != null && ![STAB_ALGORITHM, STAB_ALGORITHM_V2, STAB_ALGORITHM_V3].includes(p.algorithm)) bad(`algorithm은 ${STAB_ALGORITHM}, ${STAB_ALGORITHM_V2}, ${STAB_ALGORITHM_V3} 중 하나여야 합니다.`);
   if (p.exclude_ranges != null) {
     if (!Array.isArray(p.exclude_ranges) || p.exclude_ranges.length > 10000) bad('exclude_ranges는 [[시작 프레임, 끝 프레임], ...] 배열이어야 합니다.');
     for (const r of p.exclude_ranges) if (!Array.isArray(r) || r.length !== 2 || !r.every(Number.isInteger) || r[0] < 0 || r[1] < r[0]) bad('exclude_ranges 구간이 올바르지 않습니다.');
@@ -108,14 +111,17 @@ function outY(c, z, Xs, Ys, W, H) {
   const px = Xs - c[0] - W / 2, py = Ys - c[1] - H / 2;
   return (-B * px + A * py) / det;
 }
-// 헤드룸 위반량(px, 양수면 위반): 출력 헤드룸 < 원본 헤드룸
-export function headroomDeficit(c, z, head, W, H) {
+// 헤드룸 위반량(px, 양수면 위반): 출력 헤드룸 < 원본 헤드룸.
+// tol: 허용 손실(px). v2는 예전 그대로 0.002 × 높이(1080p 2.16px — 실제로 머리 위가 잘려도 통과, 예전 프로젝트 재현용으로만 남김),
+// v3(D-081)는 HEADROOM_EPS(부동소수점 계산 오차만 — 실제 픽셀 손실은 허용하지 않음)
+export const HEADROOM_EPS = 1e-6;
+export function headroomDeficit(c, z, head, W, H, tol = 0.002 * H) {
   if (!head || head.top == null) return 0;
   const t0 = Math.max(0, head.top);
   let worst = -Infinity;
   for (const x of head.xs) {
     const Xs = Math.max(-W / 2, Math.min(W / 2, x)) + W / 2;
-    worst = Math.max(worst, t0 - (outY(c, z, Xs, t0, W, H) + H / 2) - 0.002 * H);
+    worst = Math.max(worst, t0 - (outY(c, z, Xs, t0, W, H) + H / 2) - tol);
   }
   return worst;
 }
@@ -213,11 +219,16 @@ export function planStabilizationV2(analysis, params, { manualTop = null } = {})
   }
   // 5) 확대: v1과 같은 방법(모든 단위에서 네 모서리가 원본 안). 클립 전체 하나 — 제외 구간에서 줌이 바뀌지 않는다
   const zmax = 1 / (1 - crop);
-  const corners = [[-W / 2 + 0.5, -H / 2 + 0.5], [W / 2 - 0.5, -H / 2 + 0.5], [-W / 2 + 0.5, H / 2 - 0.5], [W / 2 - 0.5, H / 2 - 0.5]];
+  // 가장자리 유효성: v2는 출력 모서리 화소 중심이 원본 화소 중심 범위 안(반 화소 안쪽). v3(D-081)는 출력 화면 모서리가 원본 화면 안 —
+  // 헤드룸과 같은 연속 좌표(가장자리 = 0, H). 반 화소 기준이면 머리가 맨 위에 닿은(또는 확인 불가) 프레임에서 확대 > 1일 때
+  // 크롭 창을 위에 붙여도 0.5(1 − 1/z)px만큼 가장자리 조건과 어긋났고, 0.002H 허용치가 그 어긋남과 실제 손실을 함께 덮었다.
+  // 원본 화면 안이면 마지막 반 화소는 재표본이 가장자리 화소를 그대로 쓴다(새 내용 없음)
+  const v3 = p.algorithm === STAB_ALGORITHM_V3, edge = v3 ? 0 : 0.5, tol = v3 ? HEADROOM_EPS : 0.002 * H;
+  const corners = [[-W / 2 + edge, -H / 2 + edge], [W / 2 - edge, -H / 2 + edge], [-W / 2 + edge, H / 2 - edge], [W / 2 - edge, H / 2 - edge]];
   const fits = ([dx, dy, dr, dl], z) => corners.every(([x, y]) => {
     const s = Math.exp(dl) / z, cr = Math.cos(dr) * s, sr = Math.sin(dr) * s;
     const X = cr * x - sr * y + dx, Y = sr * x + cr * y + dy;
-    return Math.abs(X) <= W / 2 - 0.5 + 1e-6 && Math.abs(Y) <= H / 2 - 0.5 + 1e-6;
+    return Math.abs(X) <= W / 2 - edge + 1e-6 && Math.abs(Y) <= H / 2 - edge + 1e-6;
   });
   const shrink = (c, z, keepY) => {
     if (fits(c, z)) return c;
@@ -241,6 +252,9 @@ export function planStabilizationV2(analysis, params, { manualTop = null } = {})
   const heads = p.headroom_protect ? headTops(corr.length, unitFrame, { W, H, fps, heads: analysis.heads, manualTop, absent: p.heads_absent }) : null;
   const hstat = { protect: !!p.headroom_protect, manual: 0, auto: 0, unknown: 0, absent: 0, original_cut: 0, limited: 0, reduced: 0, violations: 0, detector: analysis.heads?.detector || null };
   let limitedRanges = [];
+  // v3: 세로가 제외된 연속 구간(같은 장면 구간 안). 이 구간의 세로 보정은 상수(고정 크롭 위치)여야 한다 — 시간에 따라 바뀌면 의도한 틸트를 바꾼다
+  const fixedRuns = [];
+  if (p.algorithm === STAB_ALGORITHM_V3) for (const [a, b] of segs) for (let i = a; i < b; ) { if (!exd[1][i]) { i++; continue; } let j = i; while (j < b && exd[1][j]) j++; fixedRuns.push([i, j - 1, a, b - 1]); i = j; }
   if (heads) {
     for (const h of heads) { hstat[h.src]++; if (h.top != null && h.top < 0) hstat.original_cut++; }
     // 확대는 클립 하나. 헤드룸 때문에 세로 보정을 잃는 단위가 있으면 최대 크롭 안에서 확대를 몇 가지 시험해 잃는 양이 가장 적은 것을 쓴다
@@ -248,7 +262,7 @@ export function planStabilizationV2(analysis, params, { manualTop = null } = {})
     const want = corr.map((x) => [...x]);
     let best = null;
     for (const zc of [...new Set([z, ...[0.25, 0.5, 0.75, 1].map((t) => z + (zmax - z) * t)].map((v) => Math.min(zmax, Math.ceil(v * 1e4) / 1e4)))]) {
-      const r = applyHeadroom(want.map((x) => [...x]), zc, heads, { W, H, rate, fits, shrink, corners });
+      const r = applyHeadroom(want.map((x) => [...x]), zc, heads, { W, H, rate, fits, shrink, corners, fixedRuns, edge, tol, v3fix: v3 });
       // 잃은 떨림 보정 = (최종 − 원하던 보정)에서 0.5초 평균을 뺀 빠른 성분 — 천천히 바뀌는 크롭 창 오프셋은 손실이 아니다
       const loss = [0, 1].reduce((sum, d) => sum + highPassAbs(r.corr.map((x, i) => x[d] - want[i][d]), Math.max(1, Math.round(0.5 * rate))), 0) + 1e3 * r.violations;
       if (!best || loss < best.loss - 1e-6) best = { ...r, z: zc, loss };
@@ -256,13 +270,17 @@ export function planStabilizationV2(analysis, params, { manualTop = null } = {})
     }
     for (let i = 0; i < corr.length; i++) corr[i] = best.corr[i];
     z = best.z;
-    Object.assign(hstat, { limited: best.limited, reduced: best.reduced, violations: best.violations });
+    Object.assign(hstat, { limited: best.limited, reduced: best.reduced, violations: best.violations, ...(best.fixed && { fixed_runs: best.fixed }) });
+    // 최종 변환에서 잰 헤드룸 여유(D-081): 가장 나쁜 단위의 (출력 − 원본) px와 원본보다 줄어든 단위 수(허용치 없이). v2는 0.002H 허용치 때문에 0이 아닐 수 있다
+    let worst = Infinity, lost = 0;
+    for (let i = 0; i < corr.length; i++) { const hp = headroomPair(corr[i], z, heads[i], W, H); if (!hp) continue; const d = (hp.out - hp.orig) * H; worst = Math.min(worst, d); if (d < -HEADROOM_EPS) lost++; }
+    Object.assign(hstat, { worst_margin_px: Number.isFinite(worst) ? Math.round(worst * 1000) / 1000 : null, lost_units: lost });
     limitedRanges = best.ranges;
   }
   const jitter = corr.reduce((s, c) => s + c[0] ** 2 + c[1] ** 2, 0) / Math.max(1, corr.length);
   const toFrames = (rs) => rs.map(([a, b]) => [unitFrame(a), unitFrame(b)]);
   return {
-    algorithm: STAB_ALGORITHM_V2, corr, zoom: z, crop_pct: Math.round((1 - 1 / z) * 1000) / 10, units: analysis.units, mean_correction_px: Math.round(Math.sqrt(jitter) * 10) / 10, segments: segs.length,
+    algorithm: p.algorithm === STAB_ALGORITHM_V3 ? STAB_ALGORITHM_V3 : STAB_ALGORITHM_V2, corr, zoom: z, crop_pct: Math.round((1 - 1 / z) * 1000) / 10, units: analysis.units, mean_correction_px: Math.round(Math.sqrt(jitter) * 10) / 10, segments: segs.length,
     excluded: { manual: toFrames(manual), auto: auto.map(([a, b, kind]) => [unitFrame(a), unitFrame(b), kind]), long_fail: toFrames(longFails), bridged_fail: toFrames(bridged) },
     headroom: { ...hstat, limited_ranges: toFrames(limitedRanges).slice(0, 200) },
     heads,
@@ -271,8 +289,9 @@ export function planStabilizationV2(analysis, params, { manualTop = null } = {})
 // 정해진 확대 zc에서 헤드룸 적용: ① 지킬 세로 상한까지 크롭 창을 부드럽게 내린다(최솟값 1초 + 평균 0.5초 — 필요한 만큼은 반드시)
 // ② 가장자리 밖이면 세로를 가장자리까지 되돌린다 ③ 그래도 위반이면 가로·회전·크기 보정을 줄이며 세로는 헤드룸 상한·가장자리 안으로 다시 맞춘다.
 // ④ 보정이 0이어도 지킬 수 없으면 위반(확대 자체가 너무 큼)
-export function applyHeadroom(corr, zc, heads, { W, H, rate, fits, shrink, corners }) {
+export function applyHeadroom(corr, zc, heads, { W, H, rate, fits, shrink, corners, fixedRuns = null, edge = 0.5, tol = 0.002 * H, v3fix = false }) {
   let limited = 0, reduced = 0, violations = 0;
+  const fixedReport = fixedRuns ? [] : null;
   const ranges = [];
   // 위쪽이 막히는 단위(크롭 창을 위 가장자리에 붙여야 하는 곳)에서는 회전·크기 보정이 위 가장자리 경계를 프레임마다 바꿔
   // 세로 흔들림을 새로 만든다(실측: 확인 불가 구간이 많은 실제 클립에서 세로 빠른 떨림 5.5 → 9.2px). 그런 곳은 회전·크기 보정을
@@ -281,15 +300,65 @@ export function applyHeadroom(corr, zc, heads, { W, H, rate, fits, shrink, corne
   const topFree = Float64Array.from(corr, (c, i) => {
     const h = heads[i];
     if (!h || h.top == null) return 1;
-    const [lo] = yRange(c, zc, corners, H), u = maxDyFor([c[0], lo, c[2], c[3]], zc, h, W, H);
+    // 창을 위 가장자리에 붙인 위치(lo)에서 헤드룸이 허락하는 가장 아래 위치(u)까지의 여유. v2는 maxDyFor를 lo에서 시작해 lo가 헤드룸을 지키면
+    // 그대로 lo를 돌려받아 여유가 늘 0이었다 — 머리 정보가 있으면 회전·크기 보정이 항상 꺼졌다(D-081에서 찾음, v2는 재현용으로 그대로).
+    // v3는 아래 가장자리(hi)에서 시작해 실제 상한을 찾는다
+    const [lo, hi] = yRange(c, zc, corners, H, edge), u = maxDyFor([c[0], v3fix ? hi : lo, c[2], c[3]], zc, h, W, H, tol);
     return Math.max(0, Math.min(1, (u - lo) / (0.004 * H))); // 세로로 움직일 여유가 프레임 높이 0.4% 아래면 0
   });
   const keepRot = envelopeMin(topFree, r0);
   for (let i = 0; i < corr.length; i++) if (keepRot[i] < 1) corr[i] = [corr[i][0], corr[i][1], corr[i][2] * keepRot[i], corr[i][3] * keepRot[i]];
-  const need = Float64Array.from(corr, (c, i) => Math.min(0, maxDyFor(c, zc, heads[i], W, H) - c[1]));
-  const oy = envelopeMin(need, Math.max(1, Math.round(0.5 * rate)));
+  let need = Float64Array.from(corr, (c, i) => Math.min(0, maxDyFor(c, zc, heads[i], W, H, tol) - c[1]));
+  let oy = envelopeMin(need, Math.max(1, Math.round(0.5 * rate)));
+  // v3(D-080): 세로 제외 구간 — 구간 안 오프셋은 상수 c(구간과 앞뒤 0.5초 안 필요량의 최솟값 — 모든 프레임에서 헤드룸 충족),
+  //   구간 밖 0.5초에 걸쳐 원래 오프셋으로 이어 붙인다(오프셋은 계속 '필요량 이하' → 헤드룸 유지, 경계 튐 없음).
+  //   상수 오프셋으로 가장자리 안에 들지 않으면(가로·크기 보정 때문에 세로 범위가 프레임마다 다름) 그 구간의 다른 성분 보정도
+  //   0.5초에 걸쳐 0으로(그 구간 흔들림 보정 포기 — 원본 쪽으로 후퇴) 하고 다시 정한다. 그러면 세로 범위가 상수라 위 가장자리에 맞춘
+  //   크롭 창(확대된 원본 위 여백 ≥ 원본 위 여백)은 항상 헤드룸을 지킨다
+  if (fixedRuns?.length) {
+    const R = Math.max(1, Math.round(0.5 * rate)), sm = (t) => t * t * (3 - 2 * t);
+    const solve = () => {
+      const res = Float64Array.from(oy), out = [];
+      for (const [a, b, s0, s1] of fixedRuns) {
+        const lo = Math.max(s0, a - R), hi = Math.min(s1, b + R);
+        let c = 0;
+        for (let i = lo; i <= hi; i++) c = Math.min(c, oy[i]);
+        for (let i = a; i <= b; i++) c = Math.min(c, need[i]);
+        // 상수 세로 위치가 모든 프레임에서 가장자리 안이어야(세로 범위의 교집합)
+        let yl = -Infinity, yh = Infinity;
+        for (let i = a; i <= b; i++) { const [l, h] = yRange([corr[i][0], 0, corr[i][2], corr[i][3]], zc, corners, H, edge); yl = Math.max(yl, l - corr[i][1]); yh = Math.min(yh, h - corr[i][1]); }
+        c = Math.max(c, yl);
+        // 가장자리 때문에 더 올리지 못했으면(c = yl) 그 위치에서 모든 프레임이 헤드룸을 지키는지 다시 확인
+        let ok = yl <= yh;
+        for (let i = a; ok && i <= b; i++) if (headroomDeficit([corr[i][0], corr[i][1] + c, corr[i][2], corr[i][3]], zc, heads[i], W, H, tol) > 0) ok = false;
+        out.push({ a, b, c, ok });
+        for (let i = a; i <= b; i++) res[i] = c;
+        for (let i = lo; i < a; i++) { const t = sm((a - i) / R); res[i] = Math.min(res[i], c + (oy[i] - c) * t); }
+        for (let i = b + 1; i <= hi; i++) { const t = sm((i - b) / R); res[i] = Math.min(res[i], c + (oy[i] - c) * t); }
+      }
+      return { res, out };
+    };
+    let r = solve();
+    const bad = r.out.filter((x) => !x.ok);
+    if (bad.length) {
+      for (const { a, b } of bad) {
+        const [, , s0, s1] = fixedRuns.find((x) => x[0] === a);
+        for (let i = Math.max(s0, a - R); i <= Math.min(s1, b + R); i++) {
+          const t = i < a ? sm((a - i) / R) : i > b ? sm((i - b) / R) : 0;
+          corr[i] = [corr[i][0] * t, corr[i][1], corr[i][2] * t, corr[i][3] * t];
+        }
+      }
+      need = Float64Array.from(corr, (c, i) => Math.min(0, maxDyFor(c, zc, heads[i], W, H, tol) - c[1]));
+      oy = envelopeMin(need, R);
+      r = solve();
+    }
+    oy = r.res;
+    fixedReport.push(...r.out.map((x) => ({ range: [x.a, x.b], offset_px: Math.round(x.c * 10) / 10, gave_up_other_axes: bad.some((y) => y.a === x.a) })));
+  }
+  const fixedAt = fixedRuns?.length ? new Uint8Array(corr.length) : null;
+  if (fixedAt) for (const [a, b] of fixedRuns) for (let i = a; i <= b; i++) fixedAt[i] = 1;
   // 세로를 가장자리 안 범위로(네 모서리에서 바로 구한 범위 — 가로·회전·크기는 그대로)
-  const fitY = (c) => { const [lo, hi] = yRange(c, zc, corners, H); return lo <= hi ? [c[0], Math.max(lo, Math.min(hi, c[1])), c[2], c[3]] : c; };
+  const fitY = (c) => { const [lo, hi] = yRange(c, zc, corners, H, edge); return lo <= hi ? [c[0], Math.max(lo, Math.min(hi, c[1])), c[2], c[3]] : c; };
   for (let i = 0; i < corr.length; i++) {
     if (oy[i] < -1e-9) {
       let c = fitY([corr[i][0], corr[i][1] + oy[i], corr[i][2], corr[i][3]]);
@@ -300,30 +369,31 @@ export function applyHeadroom(corr, zc, heads, { W, H, rate, fits, shrink, corne
       if (l && l[1] === i - 1) l[1] = i; else ranges.push([i, i]);
     }
     const h = heads[i];
-    if (headroomDeficit(corr[i], zc, h, W, H) <= 0) continue;
+    if (headroomDeficit(corr[i], zc, h, W, H, tol) <= 0) continue;
+    if (fixedAt?.[i]) { violations++; continue; } // 상수 위치로도 못 지킴(확대 자체가 너무 큼) — 세로를 프레임마다 바꾸지 않고 위반으로 보고
     // ③ 가로·회전·크기를 m배로 줄이고 세로는 헤드룸 상한(그리고 가장자리 안)으로 — 되는 가장 큰 m
-    const at = (m) => { const c0 = [corr[i][0] * m, corr[i][1], corr[i][2] * m, corr[i][3] * m]; const dy = Math.min(c0[1], maxDyFor(c0, zc, h, W, H)); return fitY([c0[0], dy, c0[2], c0[3]]); };
-    const okAt = (m) => { const c = at(m); return fits(c, zc) && headroomDeficit(c, zc, h, W, H) <= 0; };
+    const at = (m) => { const c0 = [corr[i][0] * m, corr[i][1], corr[i][2] * m, corr[i][3] * m]; const dy = Math.min(c0[1], maxDyFor(c0, zc, h, W, H, tol)); return fitY([c0[0], dy, c0[2], c0[3]]); };
+    const okAt = (m) => { const c = at(m); return fits(c, zc) && headroomDeficit(c, zc, h, W, H, tol) <= 0; };
     reduced++;
     if (!okAt(0)) { violations++; corr[i] = at(0); continue; }
     let lo = 0, hi = 1;
     for (let it = 0; it < 30; it++) { const mid = (lo + hi) / 2; if (okAt(mid)) lo = mid; else hi = mid; }
     corr[i] = at(lo);
   }
-  return { corr, limited, reduced, violations, ranges };
+  return { corr, limited, reduced, violations, ranges, fixed: fixedReport };
 }
 // 헤드룸을 지키는 가장 큰 dy(이분 탐색). 머리 정보가 없으면 제한 없음
-function maxDyFor(c, z, h, W, H) {
+function maxDyFor(c, z, h, W, H, tol) {
   if (!h || h.top == null) return Infinity;
   let hi = c[1];
-  if (headroomDeficit(c, z, h, W, H) <= 0) return hi;
+  if (headroomDeficit(c, z, h, W, H, tol) <= 0) return hi;
   let lo = c[1] - 2 * H;
-  for (let it = 0; it < 40; it++) { const mid = (lo + hi) / 2; if (headroomDeficit([c[0], mid, c[2], c[3]], z, h, W, H) <= 0) lo = mid; else hi = mid; }
+  for (let it = 0; it < 40; it++) { const mid = (lo + hi) / 2; if (headroomDeficit([c[0], mid, c[2], c[3]], z, h, W, H, tol) <= 0) lo = mid; else hi = mid; }
   return lo;
 }
-// 가로·회전·크기를 그대로 둘 때 네 모서리가 원본 안에 드는 dy 범위 [lo, hi] (fits의 세로 조건과 같은 식)
-function yRange(c, z, corners, H) {
-  const s = Math.exp(c[3]) / z, cr = Math.cos(c[2]) * s, sr = Math.sin(c[2]) * s, m = H / 2 - 0.5;
+// 가로·회전·크기를 그대로 둘 때 네 모서리가 원본 안에 드는 dy 범위 [lo, hi] (fits의 세로 조건과 같은 식, edge = 안쪽 여유)
+function yRange(c, z, corners, H, edge) {
+  const s = Math.exp(c[3]) / z, cr = Math.cos(c[2]) * s, sr = Math.sin(c[2]) * s, m = H / 2 - edge;
   let lo = -Infinity, hi = Infinity;
   for (const [x, y] of corners) { const v = sr * x + cr * y; lo = Math.max(lo, -m - v); hi = Math.min(hi, m - v); }
   return [lo + 1e-7, hi - 1e-7];
