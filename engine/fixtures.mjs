@@ -115,6 +115,82 @@ export function speechLikeV2(seconds, { seed = 21, start = 0.6, pause = [0.15, 0
   return { x, marks };
 }
 
+// 말소리 비슷한 신호 v3(D-082 자음 진단용 — 여전히 실제 말소리 아님). v2의 자음은 모음과 따로 만든 대역 잡음이었다.
+// v3는 자음을 성도 공명으로 걸러 다음 모음과 겹쳐 잇는다(실제 발화처럼 자음 → 모음 전이가 한 흐름):
+//   ㅅ: 고역 공명(5.5kHz·7.5kHz, 대역 2kHz) 잡음 110~150ms, 다음 모음과 25ms 겹침
+//   ㅎ: 다음 모음 포먼트(F1·F2·F3)를 거친 기식 70ms, 25ms 겹침
+//   ㅌ: 막힘 45ms + 파열 6ms(지수 감쇠 광대역) + 다음 모음 F2·F3·4.5kHz 공명 기식 45ms, 모음과 15ms 겹침
+// 구간 표시: fricatives(ㅅ·ㅎ 전체), bursts(파열 6ms), aspirations(ㅌ 기식), voiced, tails, words
+export function speechLikeV3(seconds, { seed = 21, start = 0.6, pause = [0.15, 0.5], f0 = 160, gain = 0.25 } = {}) {
+  const n = Math.round(seconds * SR), x = new Float32Array(n), rnd = prng(seed);
+  const marks = { words: [], fricatives: [], bursts: [], aspirations: [], tails: [], voiced: [] };
+  // RBJ 대역 통과(봉우리 0dB) 공명 여러 개의 합 → RMS 1
+  const shaped = (len, bands) => {
+    const out = new Float64Array(len);
+    const w0 = Array.from({ length: len }, () => rnd() * 2 - 1);
+    for (const [f, bw, wt] of bands) {
+      const w = (2 * Math.PI * Math.min(f, SR / 2 - 500)) / SR, al = Math.sin(w) / (2 * (f / bw)), a0 = 1 + al;
+      const b0 = al / a0, b2 = -al / a0, a1 = (-2 * Math.cos(w)) / a0, a2 = (1 - al) / a0;
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+      for (let i = 0; i < len; i++) { const y = b0 * w0[i] + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = w0[i]; y2 = y1; y1 = y; out[i] += wt * y; }
+    }
+    let p = 0; for (const v of out) p += v * v;
+    const s = 1 / Math.sqrt(p / len + 1e-20);
+    return Float32Array.from(out, (v) => v * s);
+  };
+  const addAt = (sig, t0, env) => { const i0 = Math.round(t0 * SR); for (let i = 0; i < sig.length && i0 + i < n; i++) x[i0 + i] += env(i, sig.length) * sig[i]; };
+  let t = start, phase = 0;
+  while (t < seconds - 0.6) {
+    const ws = t, syl = 2 + Math.floor(rnd() * 3), base = f0 * (0.85 + 0.3 * rnd());
+    let prevV = VOWELS[Math.floor(rnd() * VOWELS.length)];
+    for (let k = 0; k < syl && t < seconds - 0.4; k++) {
+      const V = VOWELS[Math.floor(rnd() * VOWELS.length)], last = k === syl - 1, c = rnd();
+      let overlap = 0;
+      const fadeOut = (ov) => (i, len) => { const r = Math.min(1, i / (0.012 * SR)), f = (len - i) / (ov * SR); return r * (f < 1 ? 0.5 - 0.5 * Math.cos(Math.PI * Math.max(0, f)) : 1); };
+      if (c < 0.3) { // ㅅ
+        const dur = 0.11 + 0.04 * rnd(), len = Math.round(dur * SR);
+        addAt(shaped(len, [[5500, 2000, 1], [7500, 2000, 0.8], [3000, 1500, 0.2]]).map((v) => v * gain * 0.14), t, fadeOut(0.025));
+        marks.fricatives.push([t, t + dur]); overlap = 0.025; t += dur;
+      } else if (c < 0.45) { // ㅌ
+        t += 0.045;
+        const bl = Math.round(0.006 * SR), b = shaped(bl, [[2500, 4000, 1], [5000, 4000, 0.8]]);
+        addAt(b.map((v) => v * gain * 0.4), t, (i) => Math.exp(-i / (0.0015 * SR)));
+        marks.bursts.push([t, t + 0.006]);
+        const al = Math.round(0.045 * SR);
+        addAt(shaped(al, [[V[1], 200, 1], [V[2], 300, 0.8], [4500, 1500, 0.5]]).map((v) => v * gain * 0.07), t + 0.006, fadeOut(0.015));
+        marks.aspirations.push([t + 0.006, t + 0.051]); overlap = 0.015; t += 0.051;
+      } else if (c < 0.55) { // ㅎ
+        const len = Math.round(0.07 * SR);
+        addAt(shaped(len, [[V[0], 150, 0.6], [V[1], 200, 1], [V[2], 300, 0.7]]).map((v) => v * gain * 0.06), t, fadeOut(0.025));
+        marks.fricatives.push([t, t + 0.07]); overlap = 0.025; t += 0.07;
+      }
+      t -= overlap; // 모음은 자음 끝과 겹쳐 시작
+      const dur = 0.12 + 0.1 * rnd() + (last ? 0.15 : 0), i0 = Math.round(t * SR), len = Math.round(dur * SR);
+      const fStart = base * (1 + 0.08 * (rnd() - 0.5)), fEnd = base * (last ? 0.82 : 0.95 + 0.1 * rnd());
+      for (let i = 0; i < len && i0 + i < n; i++) {
+        const u = i / len, tr = Math.min(1, i / (0.04 * SR));
+        const F = [0, 1, 2].map((j) => prevV[j] + (V[j] - prevV[j]) * tr);
+        const fo = (fStart + (fEnd - fStart) * u) * (1 + 0.01 * Math.sin(2 * Math.PI * 5.5 * (i0 + i) / SR));
+        phase += (2 * Math.PI * fo) / SR;
+        let v = 0;
+        for (let h = 1; h * fo < 5000; h++) {
+          const fh = h * fo, env = 1 / (1 + ((fh - F[0]) / 90) ** 2) + 0.6 / (1 + ((fh - F[1]) / 130) ** 2) + 0.3 / (1 + ((fh - F[2]) / 200) ** 2);
+          v += ((0.05 + env) * Math.sin(h * phase)) / h;
+        }
+        const att = Math.min(1, i / (0.015 * SR)), rel = last ? Math.exp(-Math.max(0, u * dur - (dur - 0.15)) / 0.05) : Math.min(1, (len - i) / (0.02 * SR));
+        x[i0 + i] += gain * 0.5 * att * rel * v;
+      }
+      marks.voiced.push([t + overlap, t + dur]);
+      if (last) marks.tails.push([t + dur - 0.15, t + dur]);
+      prevV = V;
+      t += dur;
+    }
+    marks.words.push([ws, t]);
+    t += pause[0] + (pause[1] - pause[0]) * rnd();
+  }
+  return { x, marks };
+}
+
 // 지속 잡음: 갈색(공조·차량 저역) + 흰색 + 60Hz 험
 export function steadyNoise(seconds, { level = 0.03, hum = 0.02, seed = 11 } = {}) {
   const n = Math.round(seconds * SR);

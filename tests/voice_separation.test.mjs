@@ -30,6 +30,11 @@ function lagOf(a, b, L = 960) {
 
 before(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nrs-septest-'));
+  // 작업 폴더 정리 확인은 임시 폴더의 nrs-sep-* 개수로 한다. 공용 임시 폴더를 쓰면 병렬로 도는 다른 시험 파일(실제 분리를 쓰는 통합·미리듣기 시험)의
+  // 작업 폴더가 섞여 개수가 틀어졌다(D-082, 전체 실행에서 재현). 이 시험 파일 프로세스만의 임시 폴더로 — os.tmpdir()은 부를 때마다 환경 변수를 읽는다
+  const own = path.join(dir, 'tmp');
+  fs.mkdirSync(own);
+  process.env.TEMP = process.env.TMP = process.env.TMPDIR = own;
   process.env.NRS_SEPARATION_CACHE = path.join(dir, 'cache');
   speech = speechLikeV2(8, { seed: 5, start: 0.03 }); // 맨 앞(0.03초)부터 말
   const nz = steadyNoise(8, { level: 0.02, hum: 0 });

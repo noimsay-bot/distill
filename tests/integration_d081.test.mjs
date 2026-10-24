@@ -1,7 +1,7 @@
 // D-081 다섯 효과 통합 품질 시험(정답을 아는 합성 자료 — tools/integ-synth.mjs). 실제 화질·음질 판정이 아니다.
 // 실제 학습형 분리(DeepFilterNet3) + 노이즈 v2 + WB v3(인물 우선) + 노출 v3(+1.2EV 어두운 얼굴) + 흔들림 v3(heads_absent:false, 머리 보호 마스크 head1).
-// 통과 기준은 제품 목표와 엔진의 기존 경고 문턱에서 정했다(결과를 보고 넓히지 않음). 합성 자음(ㅅ·ㅌ 모양 대역 잡음)이 분리 엔진에서
-// 크게 줄어드는 것은 알려진 실패 — 기준을 낮추지 않고 todo(실패로 기록, 묶음 실패로 세지 않음)로 둔다. 실제 녹음 평가는 tools/integ-eval.mjs.
+// 통과 기준은 제품 목표와 엔진의 기존 경고 문턱에서 정했다(결과를 보고 넓히지 않음). 이 파일은 일반 회귀(동기·시간축·미리보기=렌더 등)이고,
+// 자음 보존·프레임별 품질·실제 출력 헤드룸 같은 필수 품질 기준은 npm run test:quality(tests/quality/)에서 판정한다(D-082). 실제 녹음 평가는 tools/integ-eval.mjs.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -83,11 +83,8 @@ test('D081 통합(음성): 실제 분리 — 원본·분리만·분리+후처리
   assert.ok(c.quiet.gain_vs_voiced_db >= -6, `작은 말 ${c.quiet.gain_vs_voiced_db}dB`);
 });
 
-test('D081 통합(음성 todo): 합성 자음(마찰·파열) 말 성분 이득이 유성음보다 6dB 넘게 줄지 않음', { skip, todo: '실제 분리 엔진이 합성 대역 잡음 자음을 크게 줄임 — 모델 분포 밖 합성음일 수 있어 실제 녹음 평가로 보완(tools/integ-eval.mjs), 기준은 그대로' }, () => {
-  const c = R.report.audio.classes;
-  log('자음(분리만 / 분리+후처리 / 전체)', ['sep_only', 'sep_post', 'all5'].map((k) => ({ k, fricatives: c[k].fricatives.gain_vs_voiced_db, bursts: c[k].bursts.gain_vs_voiced_db })));
-  assert.ok(c.all5.fricatives.gain_vs_voiced_db >= -6 && c.all5.bursts.gain_vs_voiced_db >= -6, JSON.stringify({ f: c.all5.fricatives, b: c.all5.bursts }));
-});
+// 합성 자음 기준(유성음 대비 −6dB 이내)은 todo였다 — 실패해도 명령이 성공해 합격처럼 보였다. D-082에서 필수 품질 시험으로 옮김:
+// tests/quality/five_function.quality.mjs (npm run test:quality — 기준 미달이면 실패로 끝난다). 기준은 그대로.
 
 test('D081 통합: 미리보기 = 렌더(영상 프레임·음성 표본), 저장·재열기 같은 설정', { skip }, async () => {
   const { outs, info, f } = R, p = outs.all.p;

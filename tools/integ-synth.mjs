@@ -7,7 +7,7 @@
 // 렌더: 전체 · 효과별 단독 · 전체에서 하나씩 끔 · 음성 분리만/분리+후처리(.wav). 실제 학습형 분리(DeepFilterNet3)를 이 평가에서만 켠다.
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pixelFormat, planesOf, maskShapeAt, rasterizeMask } from '../engine/exposure.mjs';
 import { SR, speechLikeV2, steadyNoise } from '../engine/fixtures.mjs';
 import { sha256File } from '../engine/hash.mjs';
@@ -23,7 +23,8 @@ import { rawToPng, videoChainSetup } from '../engine/video_render.mjs';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // ---------------------------------------------------------------- 장면(세계 좌표, 정규화 Y′·Cb·Cr) + 카메라
-export function synthSpec({ W = 640, H = 360, N = 100, fps = 25 } = {}) {
+// crossing(D-083): 두 번째 사람이 15~45프레임에 일어선다 — 머리 위가 첫 번째 사람보다 높아져 높이가 교차하고, 틸트 뒤에는 원본부터 화면 위로 잘린다
+export function synthSpec({ W = 640, H = 360, N = 100, fps = 25, crossing = false } = {}) {
   const k = W / 640;
   // 카메라: 출력(원본 프레임) 화소 (x, y) → 세계 X = (x − W/2)/s + W/2 + ox, Y = (y − H/2)/s + H/2 + oy
   const cam = Array.from({ length: N }, (_, n) => {
@@ -36,9 +37,12 @@ export function synthSpec({ W = 640, H = 360, N = 100, fps = 25 } = {}) {
   });
   const face = { cx: 0.55 * W, cy: 118 * k, rx: 46 * k, ry: 60 * k };
   const headTopW = face.cy - 1.3 * face.ry; // 세계 머리 위(머리카락 끝)
+  const face2 = { cx: 0.2 * W, cy: 165 * k, rx: 30 * k, ry: 40 * k }; // 두 번째 사람(창 앞 역광, 자동 검출 경로에서만 보호 대상)
+  const face2At = (n) => { const u = clamp((n - 15) / 30, 0, 1); return crossing ? { ...face2, cy: face2.cy - 115 * k * (3 * u * u - 2 * u * u * u) } : face2; };
   // 작은 화면에서도 휘도 막대 4px·색 막대 색 표본 2개 폭 이상
   const lumaBar = (n) => ({ x0: 380 * k + 3 * k * n, y0: 230 * k, w: Math.max(4, 6 * k), h: 40 * k });
-  const chromaBar = (n) => ({ x0: 560 * k - 2.5 * k * n, y0: 280 * k, w: Math.max(4, 4 * k), h: 30 * k });
+  // 색 막대는 프레임마다 5k px — 2.5k px일 때는 이전 자리가 지금 막대와 거의 겹쳐 잔상을 잴 표본이 없었다(D-082 검증기 시험)
+  const chromaBar = (n) => ({ x0: 560 * k - 5 * k * n, y0: 280 * k, w: Math.max(4, 4 * k), h: 30 * k });
   // 불규칙 질감(값 잡음, 격자 5k px 쌍선형) — 벽·창이 너무 고르면 흔들림 분석이 실패한다(640×360에서 100프레임 중 83개 실패 확인)
   const hsh = (i, j) => { let v = Math.imul(i + 1013, 73856093) ^ Math.imul(j + 7919, 19349663); v ^= v >>> 13; v = Math.imul(v, 1274126177); return ((v >>> 0) % 1000) / 1000 - 0.5; };
   const vnoise = (X, Y) => { const g = 5 * k, x = X / g, y = Y / g, i = Math.floor(x), j = Math.floor(y), u = x - i, w = y - j; return (hsh(i, j) * (1 - u) + hsh(i + 1, j) * u) * (1 - w) + (hsh(i, j + 1) * (1 - u) + hsh(i + 1, j + 1) * u) * w; };
@@ -48,6 +52,9 @@ export function synthSpec({ W = 640, H = 360, N = 100, fps = 25 } = {}) {
     const u = (X - face.cx) / face.rx, v = (Y - face.cy) / face.ry, r = Math.hypot(u, v);
     // 머리카락: 얼굴 위 모자 모양(위 끝 = headTopW — 머리 보호 마스크 위 끝과 같다)
     if (Y < face.cy - 0.55 * face.ry && ((X - face.cx) / (face.rx * 1.08)) ** 2 + ((Y - (face.cy - 0.62 * face.ry)) / (face.cy - 0.62 * face.ry - headTopW)) ** 2 <= 1) return [0.05 + 0.01 * Math.sin(X * 2.1), 0.0, 0.0];
+    const F2 = face2At(n), u2 = (X - F2.cx) / F2.rx, v2 = (Y - F2.cy) / F2.ry;
+    if (Y < F2.cy - 0.55 * F2.ry && (u2 / 1.08) ** 2 + ((Y - (F2.cy - 0.62 * F2.ry)) / (0.68 * F2.ry)) ** 2 <= 1) return [0.06, 0.0, 0.0];
+    if (Math.hypot(u2, v2) <= 1) return [0.13 + 0.02 * Math.sin(X * 1.1) * Math.sin(Y * 1.3), -0.03, 0.04];
     if (r <= 1) {
       let Yv = 0.15 - 0.05 * ((X - (face.cx - face.rx)) / (2 * face.rx)) + 0.02 * Math.sin(X * 1.3) * Math.sin(Y * 1.1); // 역광 어두운 피부 + 피부결
       if (((X - face.cx + 0.35 * face.rx) / (0.18 * face.rx)) ** 2 + ((Y - face.cy + 0.2 * face.ry) / (0.08 * face.ry)) ** 2 <= 1 || ((X - face.cx - 0.35 * face.rx) / (0.18 * face.rx)) ** 2 + ((Y - face.cy + 0.2 * face.ry) / (0.08 * face.ry)) ** 2 <= 1) Yv = 0.04; // 눈
@@ -70,19 +77,29 @@ export function synthSpec({ W = 640, H = 360, N = 100, fps = 25 } = {}) {
     { id: 'head1', type: 'ellipse', keyframes: cam.map((c, n) => { const ry = (face.cy + face.ry - headTopW) / 2, [x, y] = toFrame(face.cx, headTopW + ry, n); return { frame: n, cx: x / W, cy: y / H, rx: (face.rx * 1.1 * c.s) / W, ry: (ry * c.s) / H, angle: 0 }; }) },
   ];
   const headTop = (n) => toFrame(face.cx, headTopW, n); // 원본 프레임에서 머리 위 경계 (x, y)
-  return { W, H, N, fps, k, cam, face, scene, toWorld, toFrame, masks, headTop, lumaBar, chromaBar, truth: { tilt: [31, 50], pan: [61, 75], zoom: [86, 99] } }; // truth: 움직임이 실제로 있는 프레임(motion[n] = n−1 → n)
+  // 자동 검출 기록(얼굴 상자 [왼쪽, 위, 폭, 높이] 0~1, 5프레임마다) — 두 사람, 70프레임부터 끝까지 검출 유실(확인 불가)
+  const box = (F, n) => { const c = cam[n], [x, y] = toFrame(F.cx, F.cy, n); return [(x - F.rx * c.s) / W, (y - F.ry * c.s) / H, (2 * F.rx * c.s) / W, (2 * F.ry * c.s) / H]; };
+  const autoHeads = { detector: 'synthetic-truth', step: 5, samples: Array.from({ length: Math.ceil(N / 5) }, (_, j) => ({ n: 5 * j, boxes: 5 * j >= 0.7 * N ? [] : [box(face, 5 * j), box(face2At(5 * j), 5 * j)] })) };
+  // 보호 대상 인물(실제 출력 헤드룸 검사, D-083): 세계 좌표 머리 위(머리카락 끝 = cy − 1.3ry)와, 머리 가운데 세로줄의 안쪽 경계 둘 — 원본 경계 위에 배경 줄이 없을 때
+  // 원본 → 출력 세로 대응을 이 둘로 잰다. pol: 아래로 갈 때 +1 = 어두움 → 밝음, −1 = 밝음 → 어두움. p1: 머리카락 → 이마, 피부 → 입 / p2: 머리카락 → 얼굴, 얼굴 → 뒤(창·벽)
+  const people = [
+    { id: 'p1', at: () => face, features: (F) => [[F.cy - 0.55 * F.ry, 1, 0.15], [F.cy + 0.38 * F.ry, -1, 0.25]] },
+    { id: 'p2', at: face2At, features: (F) => [[F.cy - 0.55 * F.ry, 1, 0.6], [F.cy + F.ry, 1, 0.12]] },
+  ];
+  return { W, H, N, fps, k, cam, face, face2, face2At, crossing, people, autoHeads, headTopW, scene, toWorld, toFrame, masks, headTop, lumaBar, chromaBar, truth: { tilt: [31, 50], pan: [61, 75], zoom: [86, 99] } }; // truth: 움직임이 실제로 있는 프레임(motion[n] = n−1 → n)
 }
 
 // 2×2 표본 평균(가장자리 계단 줄임)으로 프레임 하나 → yuv420p Buffer. noise: [σY, σC] 코드
-export function renderSynthFrame(spec, n, f, { noise = [0, 0], seed = 1 } = {}) {
+// ss: 화소당 표본 4개(2×2) 또는 1개(4K처럼 큰 화면 — 4개면 만드는 데 너무 오래 걸린다)
+export function renderSynthFrame(spec, n, f, { noise = [0, 0], seed = 1, ss = 4 } = {}) {
   const b = Buffer.alloc(f.frameSize), p = planesOf(b, f), { W, H } = spec;
   let s = (seed * 7919 + n * 104729) % 2147483647 || 1;
   const g = () => { s = (s * 16807) % 2147483647; const a = s / 2147483647; s = (s * 16807) % 2147483647; return Math.sqrt(-2 * Math.log(Math.max(1e-9, a))) * Math.cos(2 * Math.PI * (s / 2147483647)); };
   const Yb = new Float32Array(W * H), Cb = new Float32Array(W * H), Cr = new Float32Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     let a = 0, cb = 0, cr = 0;
-    for (const [dx, dy] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) { const [X, Y] = spec.toWorld(x + dx, y + dy, n), v = spec.scene(X, Y, n); a += v[0]; cb += v[1]; cr += v[2]; }
-    Yb[y * W + x] = a / 4; Cb[y * W + x] = cb / 4; Cr[y * W + x] = cr / 4;
+    for (const [dx, dy] of ss === 1 ? [[0.5, 0.5]] : [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) { const [X, Y] = spec.toWorld(x + dx, y + dy, n), v = spec.scene(X, Y, n); a += v[0]; cb += v[1]; cr += v[2]; }
+    Yb[y * W + x] = a / ss; Cb[y * W + x] = cb / ss; Cr[y * W + x] = cr / ss;
   }
   for (let i = 0; i < W * H; i++) p.y[i] = clamp(Math.round(Yb[i] * f.yScale + f.yBlack + noise[0] * g()), 0, f.max);
   for (let y = 0; y < f.ch; y++) for (let x = 0; x < f.cw; x++) {
@@ -112,7 +129,7 @@ export async function makeSynthClip(dir, spec, { name = 'synth', noise = [3, 2],
   const f = pixelFormat('yuv420p', spec.W, spec.H, 'tv');
   const raw = path.join(dir, `${name}.yuv`), vid = path.join(dir, `${name}_v.mkv`), out = path.join(dir, `${name}.mkv`), araw = path.join(dir, `${name}.f32`);
   const fd = fs.openSync(raw, 'w');
-  for (let n = 0; n < spec.N; n++) fs.writeSync(fd, renderSynthFrame(spec, n, f, { noise }));
+  for (let n = 0; n < spec.N; n++) fs.writeSync(fd, renderSynthFrame(spec, n, f, { noise, ss: spec.W > 2000 ? 1 : 4 }));
   fs.closeSync(fd);
   const ff = requireTool('ffmpeg'), dt = Math.round(1000 / spec.fps);
   const setpts = vfr || vStart ? ['-vf', `settb=1/1000,setpts='${Math.round(vStart * 1000)}+N*${dt}${vfr ? `+if(gte(N,20),${dt},0)` : ''}'`, '-fps_mode', 'passthrough'] : [];
@@ -136,13 +153,15 @@ export const SYNTH_SETTINGS = {
   dn: { algorithm: 'nrs-temporal-spatial-2', strength: 70, chroma: 45, spatial: 30, temporal_radius: 1, mix: 100 },
   wb: { algorithm: 'nrs-white-balance-3', temperature: -15, tint: 5, assume_color: null, regions: [], person: { enabled: true, temperature: 10, tint: 0, mix: 100, feather: 30, expand: 20, tracking: 'shared' } },
   expo: { algorithm: 'nrs-masked-exposure-3', ev: 1.2, relight: 50, skin_mask: 100, shading: 50, highlight: 50, feather: 20, expand: 15, mix: 100 },
-  stab: { algorithm: 'nrs-stabilize-3', mode: 'smooth', smoothing: 1.5, max_crop: 10, vertical: 80, headroom_protect: true, auto_intent: true, heads_absent: false, exclude_ranges: [] },
+  stab: { algorithm: 'nrs-stabilize-3', mode: 'smooth', smoothing: 1.5, max_crop: 10, vertical: 80, headroom_protect: true, auto_intent: true, heads_absent: false, exclude_ranges: [[12, 18]] }, // 수동 보정 제외 12~18(걷기 구간)
 };
 export const VIDEO_FX = ['dn', 'wb', 'expo', 'stab'];
-export async function synthProject(file, spec, on, { analysis, settings = SYNTH_SETTINGS, noisePause = null } = {}) {
+// autoHeads: 머리 보호 마스크(head1) 대신 자동 검출 기록(두 사람, 뒷부분 검출 유실)으로 — 확인 불가 구간은 '머리가 맨 위'로 다룬다(D-077)
+export async function synthProject(file, spec, on, { analysis, settings = SYNTH_SETTINGS, noisePause = null, autoHeads = false } = {}) {
   const p = createProject('synth');
   const s = await addSource(p, file);
-  p.masks.push(...structuredClone(spec.masks));
+  p.masks.push(...structuredClone(spec.masks).filter((m) => !(autoHeads && m.id === 'head1')));
+  if (autoHeads) analysis = { ...analysis, heads: spec.autoHeads };
   const fx = (id) => p.clips[0].filters.find((x) => x.id === id);
   if (on.includes('audio')) Object.assign(fx('audio_restore'), { enabled: true, params: { ...fx('audio_restore').params, ...structuredClone(settings.audio), ...(noisePause && { noise_profile: { start_sec: noisePause[0], end_sec: noisePause[1] } }) } });
   if (on.includes('dn')) Object.assign(fx('video_denoise'), { enabled: true, params: structuredClone(settings.dn) });
@@ -169,27 +188,49 @@ function labels(spec, f, n, plan) {
   const trail = (cur, prevs) => (x, y) => !inB(grow(cur, 2 * k))(x, y) && prevs.some((b) => inB(b)(x, y));
   const ring = (cur, prevs) => (x, y) => inB(grow(cur, 6 * k))(x, y) && !inB(grow(cur, 2 * k))(x, y) && !prevs.some((b) => inB(grow(b, 2 * k))(x, y));
   const prevL = [1, 2].filter((d) => n - d >= 0).map((d) => spec.lumaBar(n - d)), prevC = [1, 2].filter((d) => n - d >= 0).map((d) => spec.chromaBar(n - d));
+  // 머리카락(머리 위 경계 바로 아래 ~ 얼굴 위), 글씨 같은 2px 무늬, 벽 질감(직물 대신) — 움직이는 막대 자리는 뺀다
+  const hair = (x, y) => { const [X, Y] = spec.toWorld(x, y, n), F = spec.face, cy = F.cy - 0.62 * F.ry, ry = cy - spec.headTopW; return Y < cy && Y > spec.headTopW + 2 * k && ((X - F.cx) / (F.rx * 0.9)) ** 2 + ((Y - cy) / ry) ** 2 <= 0.8; };
+  const text = (x, y) => { const [X, Y] = spec.toWorld(x, y, n); return X >= 44 * k && X < 136 * k && Y >= 254 * k && Y < 296 * k; };
+  const wall = (x, y) => { const [X, Y] = spec.toWorld(x, y, n); return X >= 250 * k && X < 340 * k && Y >= 210 * k && Y < 330 * k && !inB(grow(L, 4 * k))(x, y) && !prevL.some((b) => inB(grow(b, 4 * k))(x, y)); };
   const m = (fn) => toMask(labelFrame(f, fn), f, plan, n);
-  return { face: m(face), faceRing: m(faceRing), objL: m(inB(grow(L, -1 * k))), objLring: m(ring(L, prevL)), objLtrail: m(trail(L, prevL)), objC: m(inB(grow(C, -1 * k))), objCring: m(ring(C, prevC)), objCtrail: m(trail(C, prevC)) };
+  return { hair: m(hair), text: m(text), wall: m(wall), face: m(face), faceRing: m(faceRing), objL: m(inB(grow(L, -1 * k))), objLring: m(ring(L, prevL)), objLtrail: m(trail(L, prevL)), objC: m(inB(grow(C, -1 * k))), objCring: m(ring(C, prevC)), objCtrail: m(trail(C, prevC)) };
 }
 const meanIn = (a, m, sub = 1, W = 0) => { let s = 0, c = 0; if (sub === 1) { for (let i = 0; i < a.length; i++) if (m[i]) { s += a[i]; c++; } } else { const cw = W >> 1; for (let i = 0; i < a.length; i++) { const x = i % cw, y = (i / cw) | 0; if (m[2 * y * W + 2 * x]) { s += a[i]; c++; } } } return c ? s / c : NaN; };
 const rmsDiff = (a, b, m) => { let s = 0, c = 0; for (let i = 0; i < a.length; i++) if (m[i]) { s += (a[i] - b[i]) ** 2; c++; } return c ? Math.sqrt(s / c) : NaN; };
 function hfGain(out, ideal, m, W) { let num = 0, den = 0; for (let i = W + 1; i < out.length - W - 1; i++) { if (!m[i]) continue; const lo = 4 * out[i] - out[i - 1] - out[i + 1] - out[i - W] - out[i + W], li = 4 * ideal[i] - ideal[i - 1] - ideal[i + 1] - ideal[i - W] - ideal[i + W]; num += lo * li; den += li * li; } return den ? num / den : NaN; }
+// 이상적 결과의 고주파(라플라시안) 에너지 — 화소당 RMS(코드). 디테일이 없는 평탄 영역(이득 비가 뜻 없음)을 '출력에서 디테일이 사라짐'과 구분한다(D-083)
+function hfRef(ideal, m, W) { let den = 0, c = 0; for (let i = W + 1; i < ideal.length - W - 1; i++) { if (!m[i]) continue; const li = 4 * ideal[i] - ideal[i - 1] - ideal[i + 1] - ideal[i - W] - ideal[i + W]; den += li * li; c++; } return c ? Math.sqrt(den / c) : NaN; }
+// 잔상 영역 오차(D-083): 픽셀별 절대 오차 평균·RMS와 표본 수 — 같은 프레임 안 양·음 오차가 상쇄되지 않는다.
+//   휘도 |Δy|. 색차는 Cb·Cr를 함께: 색차 벡터 크기 √(Δu² + Δv²)(한 채널만 보면 다른 채널 잔상을 놓친다). 4:2:0 색 표본 = 휘도 2×2마다 하나
+function errStats(o, id, m, sub = 1, W = 0) {
+  let sa = 0, s2 = 0, c = 0;
+  const add = (e2) => { sa += Math.sqrt(e2); s2 += e2; c++; };
+  if (sub === 1) { for (let i = 0; i < o.y.length; i++) if (m[i]) add((o.y[i] - id.y[i]) ** 2); }
+  else { const cw = W >> 1; for (let i = 0; i < o.u.length; i++) if (m[2 * ((i / cw) | 0) * W + 2 * (i % cw)]) add((o.u[i] - id.u[i]) ** 2 + (o.v[i] - id.v[i]) ** 2); }
+  return c ? { mae: sa / c, rms: Math.sqrt(s2 / c), n: c } : { mae: NaN, rms: NaN, n: 0 };
+}
 const hueOf = (cb, cr) => (Math.atan2(cr, cb) * 180) / Math.PI;
 const stats = (xs) => { const v = xs.filter(Number.isFinite); if (!v.length) return null; const mean = v.reduce((a, b) => a + b, 0) / v.length; return { mean: Math.round(mean * 1000) / 1000, min: Math.round(Math.min(...v) * 1000) / 1000, max: Math.round(Math.max(...v) * 1000) / 1000 }; };
 
 // 영상 한 결과 측정: out 프레임 vs 이상적 결과(ideal) — 같은 흔들림 계획(plan)으로 원본 좌표 표시를 옮겨 같은 자리끼리
-export function videoMetrics(spec, f, outFrames, idealFrames, srcFrames, plan) {
+// pts(D-083): { out, ideal, src? } 프레임별 표시 시각(초). 주면 프레임마다 t를 적고, 같은 번호인데 시각이 반 프레임 넘게 다르면 그 프레임은 지표 없이
+// misaligned로 남긴다(배열 자리만 같은 다른 프레임끼리 비교하지 않는다). 프레임 수가 다르면 오류.
+export function videoMetrics(spec, f, outFrames, idealFrames, srcFrames, plan, { pts = null } = {}) {
   const per = [];
   const W = f.width;
+  if (outFrames.length !== idealFrames.length || outFrames.length !== srcFrames.length) throw new Error(`프레임 수가 다름: 출력 ${outFrames.length} · 이상적 ${idealFrames.length} · 원본 ${srcFrames.length}`);
   for (let n = 0; n < outFrames.length; n++) {
+    if (pts && !(Math.abs(pts.out[n] - pts.ideal[n]) <= 0.5 / spec.fps && (!pts.src || Math.abs(pts.out[n] - pts.src[n]) <= 0.5 / spec.fps))) { per.push({ n, t: pts.out[n] ?? null, misaligned: true }); continue; }
     const L = labels(spec, f, n, plan), o = planesOf(outFrames[n], f), id = planesOf(idealFrames[n], f), sg = planesOf(plan ? warpFrame(srcFrames[n], f, plan, n) : srcFrames[n], f);
     const fu = (p) => meanIn(p.u, L.face, 2, W) - f.cZero, fv = (p) => meanIn(p.v, L.face, 2, W) - f.cZero, fy = (p) => meanIn(p.y, L.face), fyl = (p) => fy(p) - f.yBlack;
     const contrast = (p, key, obj, ring, sub) => meanIn(p[key], obj, sub, W) - meanIn(p[key], ring, sub, W);
     // 물체가 얼굴·무늬와 겹치거나 화면 밖이면 이상적 대비가 작아 비율이 뜻이 없다 — 이상적 대비가 원래(휘도 8·색 4코드)의 절반 이상인 프레임만
+    const valid = (m, min) => { let c = 0; for (let i = 0; i < m.length; i++) c += m[i]; return c >= min * Math.max(1, spec.k * spec.k); };
     const ratio = (key, obj, ring, sub, nominal) => { const ci = contrast(id, key, obj, ring, sub); return Math.abs(ci) >= nominal / 2 ? contrast(o, key, obj, ring, sub) / ci : NaN; };
+    const eL = valid(L.objLtrail, 20) ? errStats(o, id, L.objLtrail) : null, eC = valid(L.objCtrail, 40) ? errStats(o, id, L.objCtrail, 2, W) : null;
     per.push({
       n,
+      ...(pts && { t: Math.round(pts.out[n] * 1e6) / 1e6 }),
       face_detail: hfGain(o.y, id.y, L.face, W), // 고주파(라플라시안) 투영 이득: 1 = 이상적 결과의 얼굴 디테일 그대로
       face_noise: rmsDiff(o.y, id.y, L.face), // 얼굴 잔여 오차(코드) — 밝히기로 커진 잡음 포함
       face_mean_err: fy(o) - fy(id), // 밝기(깜빡임) 오차
@@ -200,12 +241,238 @@ export function videoMetrics(spec, f, outFrames, idealFrames, srcFrames, plan) {
       objL_trail: meanIn(o.y, L.objLtrail) - meanIn(id.y, L.objLtrail),
       objC_contrast: ratio('u', L.objC, L.objCring, 2, 4),
       objC_trail: meanIn(o.u, L.objCtrail, 2, W) - meanIn(id.u, L.objCtrail, 2, W),
+      // 프레임별 지표(D-082): 영역별 디테일, 이전 자리 오차. 표본이 모자라면(화면 밖·가림·작음) NaN = 무효로 센다.
+      // |평균 오차|(_abs: Cb, _abs_v: Cr)는 고르게 한쪽으로 남은 잔상에 민감하지만 같은 프레임 안 양·음 오차가 상쇄된다 — 판정은 픽셀별 절대 오차 평균·RMS(_mae·_rms)를 함께 쓴다(D-083)
+      objL_trail_abs: eL ? Math.abs(meanIn(o.y, L.objLtrail) - meanIn(id.y, L.objLtrail)) : NaN,
+      objL_trail_mae: eL ? eL.mae : NaN, objL_trail_rms: eL ? eL.rms : NaN, objL_trail_px: eL ? eL.n : 0,
+      objC_trail_abs: eC ? Math.abs(meanIn(o.u, L.objCtrail, 2, W) - meanIn(id.u, L.objCtrail, 2, W)) : NaN,
+      objC_trail_abs_v: eC ? Math.abs(meanIn(o.v, L.objCtrail, 2, W) - meanIn(id.v, L.objCtrail, 2, W)) : NaN,
+      objC_trail_mae: eC ? eC.mae : NaN, objC_trail_rms: eC ? eC.rms : NaN, objC_trail_px: eC ? eC.n : 0,
+      face_detail_ref: hfRef(id.y, L.face, W),
+      hair_detail: valid(L.hair, 30) ? hfGain(o.y, id.y, L.hair, W) : NaN, hair_detail_ref: valid(L.hair, 30) ? hfRef(id.y, L.hair, W) : NaN,
+      text_detail: valid(L.text, 30) ? hfGain(o.y, id.y, L.text, W) : NaN, text_detail_ref: valid(L.text, 30) ? hfRef(id.y, L.text, W) : NaN,
+      wall_detail: valid(L.wall, 30) ? hfGain(o.y, id.y, L.wall, W) : NaN, wall_detail_ref: valid(L.wall, 30) ? hfRef(id.y, L.wall, W) : NaN,
     });
   }
-  const keys = Object.keys(per[0]).filter((k) => k !== 'n');
+  const keys = [...new Set(per.flatMap((r) => Object.keys(r)))].filter((k) => !['n', 't', 'misaligned'].includes(k) && !/_px$|_ref$/.test(k));
   const worst = Object.fromEntries(keys.map((k) => { let b = null; for (const r of per) if (Number.isFinite(r[k]) && (b == null || Math.abs(r[k] - (/(detail|contrast|ratio)/.test(k) ? 1 : 0)) > Math.abs(b.v - (/(detail|contrast|ratio)/.test(k) ? 1 : 0)))) b = { n: r.n, v: Math.round(r[k] * 1000) / 1000 }; return [k, b]; }));
   const fm = per.map((r) => r.face_mean_err).filter(Number.isFinite), mu = fm.reduce((a, b) => a + b, 0) / fm.length;
   return { summary: Object.fromEntries(keys.map((k) => [k, stats(per.map((r) => r[k]))])), worst, flicker_std: Math.round(Math.sqrt(fm.reduce((a, b) => a + (b - mu) ** 2, 0) / fm.length) * 1000) / 1000, per_frame: per };
+}
+
+// 프레임별 판정(D-082) — 평균에 묻히지 않게. series: videoMetrics의 per_frame, base: 같은 조합에서 노이즈만 끈 결과(같은 흔들림 변환·같은 자리)의 per_frame.
+//   잔상: 문제 = 값 > 기준선 최댓값 + 0.5코드 — 기준선 최댓값 = 잡음·재표본만으로 생기는 정상 최악값(같은 자리·같은 흔들림 변환), 0.5코드 = 반올림 한 단계.
+//     지표(D-083): 픽셀별 절대 오차 평균·RMS(휘도, 색차 벡터 Cb·Cr — 부호 상쇄 없음)를 판정에 쓰고, 고르게 한쪽으로 남은 잔상에 민감한 |평균 오차|(휘도·Cb·Cr 따로)도 함께 본다.
+//     근거(320×180 검증기 시험, 잡음 σ3·2 기준선): 정상 잡음 20 실현 × 58프레임 × 4지표 중 문제 1개(0.02%), 혼합 부호 잔상은 휘도 ±4~5·색 ±4~6코드부터 잡힌다
+//     (그보다 작은 혼합 부호 잔상은 기준선 잡음에 묻힌다 — 한계로 기록, 고른 잔상은 |평균 오차|가 약 2코드부터 잡음).
+//   디테일(고주파 투영 이득): 문제 = 전체/기준선 비 < 0.6(한 프레임 고주파 40% 손실 = 눈에 띄는 번짐).
+//   대비(물체/둘레): 문제 = 값 < min(0.5, 기준선 최솟값 − 0.2).
+//   비교 표본(D-083) = 출력값·같은 번호(n) 기준 프레임의 값·비교 지표(디테일 비)가 모두 유한하고 두 프레임 시각(t, 있으면)이 같을 때만. 아니면 미측정 사유를 센다:
+//     output_invalid · flat_reference(이상적 결과에 디테일이 없음 — 디테일 소실 아님) · base_missing · base_invalid · zero_baseline(기준 디테일 ≈ 0 — 비가 뜻 없음) ·
+//     ratio_invalid · time_mismatch · misaligned(출력·이상적 결과 시각 불일치). 배열 자리가 아니라 프레임 번호로 짝짓는다.
+//   합격 = 비교 표본 ≥ 50% · 문제 프레임 ≤ 비교 표본의 3% · 연속 2프레임 이상 문제 없음. 비교 표본 < 50%면 '미측정'(합격 아님). 미측정 연속 구간도 적는다.
+export const FRAME_RULES = {
+  objL_trail_mae: { kind: 'ghost' }, objL_trail_rms: { kind: 'ghost' }, objL_trail_abs: { kind: 'ghost' },
+  objC_trail_mae: { kind: 'ghost' }, objC_trail_rms: { kind: 'ghost' }, objC_trail_abs: { kind: 'ghost' }, objC_trail_abs_v: { kind: 'ghost' },
+  face_detail: { kind: 'detail' }, hair_detail: { kind: 'detail' }, text_detail: { kind: 'detail' }, wall_detail: { kind: 'detail' },
+  objL_contrast: { kind: 'contrast' }, objC_contrast: { kind: 'contrast' },
+};
+const FLAT_REF = 0.5; // 이상적 결과 라플라시안 RMS(코드) 이하 = 평탄(디테일 없음)
+const MIN_BASE_DETAIL = 0.05; // 기준 디테일 이득이 이보다 작으면 비가 뜻 없음
+const toRanges = (ns) => { const out = []; for (const i of ns) { const l = out.at(-1); if (l && l[1] === i - 1) l[1] = i; else out.push([i, i]); } return out; };
+export function frameGate(series, base, rules = FRAME_RULES, { tTol = 0.02 } = {}) {
+  const out = {}, byN = new Map(base.map((r) => [r.n, r]));
+  for (const [key, { kind }] of Object.entries(rules)) {
+    const b = base.filter((r) => !r.misaligned).map((r) => r[key]).filter(Number.isFinite);
+    const bmax = b.length ? Math.max(...b) : NaN, bmin = b.length ? Math.min(...b) : NaN;
+    const thr = kind === 'ghost' ? bmax + 0.5 : kind === 'contrast' ? Math.min(0.5, bmin - 0.2) : 0.6;
+    const rows = series.map((r) => {
+      const x = r[key], q = byN.get(r.n), bv = q?.[key];
+      let why = null, val = x;
+      if (r.misaligned) why = 'misaligned';
+      else if (!q) why = 'base_missing';
+      else if (q.misaligned) why = 'base_misaligned';
+      else if (r.t != null && q.t != null && !(Math.abs(r.t - q.t) <= tTol)) why = 'time_mismatch';
+      else if (!Number.isFinite(x)) why = kind === 'detail' && Number.isFinite(r[`${key}_ref`]) && r[`${key}_ref`] <= FLAT_REF ? 'flat_reference' : 'output_invalid';
+      else if (!Number.isFinite(bv)) why = 'base_invalid';
+      else if (kind === 'detail') { if (!(Math.abs(bv) >= MIN_BASE_DETAIL)) why = 'zero_baseline'; else { val = x / bv; if (!Number.isFinite(val)) why = 'ratio_invalid'; } }
+      if (!why && !b.length) why = 'base_invalid';
+      return { n: r.n, why, val, bad: !why && (kind === 'ghost' ? val > thr : val < thr) };
+    });
+    const ok = rows.filter((r) => !r.why);
+    let run = 0, longest = 0;
+    for (const r of rows) { run = r.bad ? run + 1 : 0; longest = Math.max(longest, run); }
+    const badFrames = rows.filter((r) => r.bad).map((r) => r.n), unm = rows.filter((r) => r.why);
+    const unmRanges = toRanges(unm.map((r) => r.n));
+    const sorted = [...ok].sort((p, q) => (kind === 'ghost' ? q.val - p.val : p.val - q.val));
+    const status = ok.length < rows.length / 2 ? 'unmeasured' : longest >= 2 || badFrames.length > Math.max(0, Math.floor(0.03 * ok.length)) ? 'fail' : 'pass';
+    out[key] = {
+      status, valid: ok.length, frames: rows.length, bad: badFrames.length, longest_run: longest, ranges: toRanges(badFrames),
+      worst5: sorted.slice(0, 5).map((r) => [r.n, Math.round(r.val * 1000) / 1000]), compared: kind === 'detail' ? 'ratio_to_base' : 'value',
+      threshold: Math.round(thr * 1000) / 1000, baseline: kind === 'ghost' ? { max: bmax } : { min: bmin },
+      valid_range: ok.length ? [ok[0].n, ok.at(-1).n] : null,
+      unmeasured: unm.length, unmeasured_reasons: Object.fromEntries([...new Set(unm.map((r) => r.why))].map((w) => [w, unm.filter((r) => r.why === w).length])),
+      unmeasured_ranges: unmRanges, longest_unmeasured: unmRanges.reduce((m, [a, c]) => Math.max(m, c - a + 1), 0),
+    };
+  }
+  return out;
+}
+
+// 실제 최종 출력의 머리 위 경계(D-082): 다섯 효과를 모두 거친 렌더를 디코드해 잰다(ideal은 비교 기준일 뿐 대신하지 않는다).
+//   머리 가운데 ±R 열마다 먼저 위쪽 전체(0 ~ 예측 + 8k줄)에서 가장 큰 밝음→어두움 계단(배경 → 머리카락)을 찾고 — 예측 위치 둘레만 보면 실제로 잘려
+//   경계가 위로 올라간 출력을 측정 창이 놓쳐 저신뢰로 숨겼다(검증기 시험에서 찾음) — 그 계단 위·아래 줄의 중앙값으로 절반 높이 교차를 부화소로 찾고 열들의 중앙값.
+//   경계가 화면 맨 위까지 밀려 위에 배경 줄이 없는데 원본은 경계가 2px 넘게 아래였고 첫 줄이 머리카락 값에 가까우면 손실(boundary_above_frame).
+//   불확실도 σ_pos = 열별 교차의 표준편차/√열 수. 오차 범위 = max(0.15px, 3σ_pos) — 0.15px는 잡음 없는 재표본에서 측정한 교차 위치 오차(tests/headroom_v3: 측정 − 식 ≤ 0.1px).
+//   손실 = 측정 < 원본 경계 − 오차 범위. 오차 범위는 측정 오차일 뿐이고 실제 손실 허용치는 없다(0px). plan이 없으면(흔들림 끔) 항등 변환 — plan은 찾을 열 위치에만 쓴다.
+// D-083: 첫 번째 인물만 재고, 원본 경계가 화면 위 2px 안이면 빼고도 전체 합격이 될 수 있었다 — 고침:
+//   · 모든 인물(spec.people — 두 번째 인물이 더 위에 있거나 높이가 교차하는 경우 포함)을 따로 잰다(인물·프레임별 결과).
+//   · 경계 위에 배경 줄이 모자라면(원본부터 위에 닿거나 잘림, 출력에서 위로 밀림) 다른 방법: 머리 가운데 세로줄의 안쪽 경계 두 개(spec.people.features —
+//     원본 위치는 정답 장면에서 앎)를 출력 픽셀에서 찾아 원본 → 출력 세로 대응 y′ = a·y + b를 재고, 원본 머리 위(위가 잘렸으면 원본 0줄 = 보이던 맨 위)가
+//     출력 어디로 갔는지 계산한다. 경계가 하나만 보이면 같은 프레임 다른 인물에서 잰 배율 a(흔들림 보정은 화면 전체 닮음 변환)를 쓴다.
+//     불확실도 = 두 경계 측정 σ를 외삽 가중치로 전파, 오차 범위 = max(0.15px × 가중치 크기, 3σ). 두 방법이 다 되는 프레임에서 차이를 기록해 두 번째 방법을 검증한다.
+//   · 두 방법 모두 안 되면 그 인물·프레임은 '미측정'(사유 기록) — 손실이 하나라도 있으면 실패, 보호 대상에 미측정이 하나라도 있으면 전체 '미측정'(합격 아님).
+//   · 원본에 인물이 아예 안 보이는 프레임(얼굴 아래 끝이 화면 위)은 지킬 헤드룸이 없어 not_in_source로 따로 센다.
+// protectedIds: 판정에 넣을 인물(기본 전부). 나머지 인물도 재서 결과에 남긴다(protected: false).
+// 안쪽 경계의 대비 하한(배경 잡음 배수). 머리 위 경계(6배)보다 낮다 — 입 경계는 노출 효과가 없으면 8~12코드뿐이라 6배면 잡음 σ1.5에서 자주 빠졌다.
+// 4배로 정상 출력(잡음 0·1.5·3, 두 장면, 2,800 인물·프레임) 손실 오판 0, 원본 대비 오차 RMS 0.03~0.21px(최대 0.76px — 오차 범위 안)
+const MINC_B = 4;
+export function headroomOutput(spec, f, frames, plan, { R = Math.max(3, Math.round(4 * spec.k)), targets = spec.people.map((p) => p.id), protectedIds = targets, srcFrames = null } = {}) {
+  const W = f.width, H = f.height, k = spec.k;
+  const med = (a) => { const s = [...a].sort((p, q) => p - q); return s.length ? s[s.length >> 1] : NaN; };
+  const r3 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 1000) / 1000);
+  const rb = Math.max(2, Math.round(2 * k)), rh = Math.max(3, Math.round(3 * k)), rg = Math.max(3, Math.round(4 * k));
+  // 원본 점 → 출력 위치(plan 식 — 찾을 위치만)
+  const fwd = (n, xs, ys) => { const c = plan ? plan.corr[n] : [0, 0, 0, 0], z = plan ? plan.zoom : 1, s = Math.exp(c[3]) / z, A = Math.cos(c[2]) * s, B = Math.sin(c[2]) * s, det = A * A + B * B, px = xs - c[0] - W / 2, py = ys - c[1] - H / 2; return [(A * px + B * py) / det + W / 2, (-B * px + A * py) / det + H / 2]; };
+  // 한 열들에서 세로 계단(pol: +1 아래가 밝음, −1 아래가 어두움)을 [r0, r1] 안에서 가장 큰 곳으로 찾고, 위·아래 중앙값의 절반 높이 교차(부화소)를 열마다 → 중앙값·σ
+  const stepAt = (y, xo, r0, r1, pol, Rq = R, minC = 6) => {
+    const xs = [], noise = [];
+    r0 = Math.max(1, Math.round(r0)); r1 = Math.min(H - 3, Math.round(r1));
+    if (r1 < r0) return { why: 'window_outside_frame' };
+    // 계단 줄은 열들을 평균한 단면에서 정한다 — 열마다 따로 고르면 넓은 창에서 피부결 같은 질감 계단을 잡는 열이 생겨 중앙값이 0.5~1px 치우쳤다(640×360 검증기 시험)
+    const qs = []; for (let q = Math.round(xo) - Rq; q <= Math.round(xo) + Rq; q++) if (q >= 1 && q < W - 1) qs.push(q);
+    if (!qs.length) return { why: 'too_few_columns', cols: 0 };
+    const avg = (r) => { let s = 0; for (const q of qs) s += y[Math.max(0, Math.min(H - 1, r)) * W + q]; return s / qs.length; };
+    let best = -Infinity, rs0 = -1;
+    for (let r = r0; r <= r1; r++) { const d = pol * ((avg(r) + avg(r + 1)) / 2 - (avg(r - 2) + avg(r - 1)) / 2); if (d > best) { best = d; rs0 = r; } }
+    for (const q of qs) {
+      const col = (r) => y[Math.max(0, Math.min(H - 1, r)) * W + q];
+      // 이 열의 계단: 평균 단면 계단 ±1줄 안에서
+      let bq = -Infinity, rs = -1;
+      for (let r = Math.max(1, rs0 - 1); r <= Math.min(H - 3, rs0 + 1); r++) { const d = pol * ((col(r) + col(r + 1)) / 2 - (col(r - 2) + col(r - 1)) / 2); if (d > bq) { bq = d; rs = r; } }
+      if (rs < 1 + rb) continue; // 계단 위에 배경 줄이 모자람
+      const up = [], dn = [];
+      for (let r = Math.max(0, rs - rg - rb); r <= rs - rb; r++) up.push(col(r));
+      for (let r = rs; r < Math.min(H, rs + rh); r++) dn.push(col(r));
+      for (let r = Math.max(1, rs - rg - rb); r <= rs - rb; r++) noise.push(Math.abs(col(r) - col(r - 1)));
+      const a = med(up), b = med(dn), mid = (a + b) / 2;
+      if (!(pol * (b - a) > 0)) continue;
+      let r = Math.max(1, rs - rb);
+      while (r < rs + rh && pol * (col(r) - mid) < 0) r++;
+      if (r >= rs + rh || col(r) === col(r - 1)) continue;
+      xs.push({ x: r - 0.5 + (mid - col(r - 1)) / (col(r) - col(r - 1)), contrast: pol * (b - a) });
+    }
+    if (xs.length < 5) return { why: 'too_few_columns', cols: xs.length };
+    const sn = noise.length ? (med(noise) * 1.4826) / Math.SQRT2 : NaN, contrast = med(xs.map((e) => e.contrast));
+    if (!(contrast >= minC * Math.max(sn, 0.5))) return { why: 'low_contrast', contrast };
+    const m = med(xs.map((e) => e.x)), sd = Math.sqrt(xs.reduce((a, e) => a + (e.x - m) ** 2, 0) / xs.length);
+    return { y: m, sigma: sd / Math.sqrt(xs.length), cols: xs.length, contrast };
+  };
+  const res = Object.fromEntries(targets.map((id) => [id, []]));
+  for (let n = 0; n < frames.length; n++) {
+    const y = planesOf(frames[n], f).y, per = {};
+    for (const id of targets) {
+      const P = spec.people.find((p) => p.id === id), F = P.at(n);
+      const [hx, hy] = spec.toFrame(F.cx, F.cy - 1.3 * F.ry, n), t0 = Math.max(0, hy), [xo, yo] = fwd(n, hx, t0);
+      const row = { n, src_top: r3(hy), predicted: r3(yo), status: 'unmeasured', method: null, measured: null, sigma_px: null, tolerance_px: null, loss_px: null, reason: null };
+      per[id] = { row, P, F, hx, hy, t0, xo, yo };
+      if (spec.toFrame(F.cx, F.cy + F.ry, n)[1] <= 0) { row.status = 'not_in_source'; row.reason = 'person_above_frame_in_source'; continue; }
+      // 1) 배경 → 머리카락 경계(위쪽 전체에서 가장 큰 밝음→어두움 계단). 원본 경계 위에 배경 줄이 rb+1줄보다 적으면 쓰지 않음
+      if (hy >= rb + 1) {
+        const s = stepAt(y, xo, 1, yo + 8 * k, -1);
+        if (s.y != null && s.y - rb >= 1) Object.assign(per[id], { A: s }); else per[id].Awhy = s.why || 'boundary_at_frame_top';
+      } else per[id].Awhy = 'no_background_above_source_boundary';
+      // 2) 안쪽 경계 두 개. 원본 위치는 원본 프레임(srcFrames — 깨끗한 원본)에서 같은 방법으로 잰다(정답 위치 ± 2 + 2k줄에서): 합성 장면의 계단(2×2 표본)·피부결이 만드는
+      //    측정 치우침이 원본과 출력에 같이 있어 대응 y′ = a·y + b에서 상쇄된다(정답 위치를 그대로 쓰면 잡음 없이도 최대 0.74px 틀렸다 — 320×180 검증기 시험).
+      //    srcFrames가 없으면 이 방법을 쓰지 않는다(no_source_frames — 정답 위치만으로는 치우침이 오차 범위를 넘었다).
+      //    출력에서 찾는 창: 변환식이 예측한 출력 위치 ± (0.06H + 2k)(찾을 위치만 — 판정은 픽셀). 원본 위치 ± 0.12H로 넓게 찾으면 옆의 더 강한 경계(얼굴 아래 끝 등)를 잡아
+      //    엉뚱한 값이나 거짓 '정상'을 냈다(검증기 시험: 머리를 지운 출력이 ok로 나옴). 잡은 경계는 원본과 같은 방향이고 대비 비가 0.25~5(노출 효과 범위)여야 하며,
+      //    두 경계의 배율은 변환식 배율과 5% 안이어야 한다 — 아니면 그 경계는 쓰지 않는다.
+      const sy = srcFrames ? planesOf(srcFrames[n], f).y : null, xsrc = spec.toFrame(F.cx, F.cy, n)[0];
+      const fs2 = P.features(F).map(([Yw, pol, hw]) => ({ ys: spec.toFrame(F.cx, Yw, n)[1], pol, RqS: Math.max(R, Math.round(hw * F.rx * spec.cam[n].s)), Rq: Math.max(R, Math.round(hw * F.rx * spec.cam[n].s * (plan ? Math.exp(-plan.corr[n][3]) * plan.zoom : 1))) })), xf = fwd(n, xsrc, 0)[0];
+      const got = [], why = [];
+      for (const ft of sy ? fs2 : []) {
+        if (!(ft.ys > rb + 1 && ft.ys < H - 3)) { why.push('edge_outside_source'); continue; }
+        const q = stepAt(sy, xsrc, ft.ys - 2 - 2 * k, ft.ys + 2 + 2 * k, ft.pol, ft.RqS, MINC_B);
+        if (q.y == null) { why.push(`source_${q.why}`); continue; }
+        const ys = q.y, yp = fwd(n, xsrc, ys)[1], w = 0.06 * H + 2 * k;
+        const s = stepAt(y, xf, yp - w, yp + w, ft.pol, ft.Rq, MINC_B);
+        if (s.y == null) { why.push(`output_${s.why}`); continue; }
+        const cr = s.contrast / q.contrast;
+        if (!(cr >= 0.25 && cr <= 5)) { why.push('contrast_mismatch'); continue; }
+        got.push({ ys, yo: s.y, yp, sigma: Math.hypot(s.sigma, q.sigma) });
+      }
+      per[id].Bf = got; per[id].Bwhy = why;
+    }
+    // 프레임 배율 a: 두 경계가 다 잡히고 변환식 배율과 맞는 인물 중 배율 σ가 가장 작은 것(한 경계만 잡힌 인물에 쓴다). σ_a = √(σ₁² + σ₂²)/간격 — 외삽 거리만큼 불확실도에 넣는다
+    const scaleOk = (p) => { const [g1, g2] = p.Bf, a = (g2.yo - g1.yo) / (g2.ys - g1.ys), ap = (g2.yp - g1.yp) / (g2.ys - g1.ys); return Math.abs(a / ap - 1) <= 0.05; };
+    const scales = Object.values(per).filter((p) => p.Bf?.length === 2 && scaleOk(p)).map((p) => { const d = p.Bf[1].ys - p.Bf[0].ys; return { a: (p.Bf[1].yo - p.Bf[0].yo) / d, sa: Math.hypot(p.Bf[0].sigma, p.Bf[1].sigma) / Math.abs(d), d: Math.abs(d) }; }).sort((p, q) => p.sa - q.sa);
+    const aFrame = scales[0] ?? null;
+    for (const id of targets) {
+      const p = per[id], row = p.row;
+      if (row.status === 'not_in_source') { res[id].push(row); continue; }
+      let B = null;
+      if (p.Bf?.length === 2 && !scaleOk(p)) p.Bwhy.push('scale_inconsistent');
+      else if (p.Bf?.length) {
+        const [g1, g2] = p.Bf, a = g2 ? (g2.yo - g1.yo) / (g2.ys - g1.ys) : aFrame?.a;
+        if (Number.isFinite(a)) {
+          const est = g1.yo + a * (p.t0 - g1.ys);
+          let sig, fl;
+          if (g2) { const r = (p.t0 - g1.ys) / (g2.ys - g1.ys); sig = Math.sqrt((1 - r) ** 2 * g1.sigma ** 2 + r ** 2 * g2.sigma ** 2); fl = 0.15 * Math.hypot(1 - r, r); }
+          else { const d = Math.abs(p.t0 - g1.ys); sig = Math.hypot(g1.sigma, d * aFrame.sa); fl = 0.15 * Math.hypot(1, (d * Math.SQRT2) / aFrame.d); } // 배율을 다른 인물에서 가져옴 — 그 배율 오차를 외삽 거리로
+          B = { y: est, sigma: sig, floor: fl, a, features: p.Bf.length };
+        }
+      }
+      row.method = p.A ? 'boundary' : B ? 'inner_edges' : null;
+      if (p.A) { row.measured = r3(p.A.y); row.sigma_px = r3(p.A.sigma); row.tolerance_px = r3(Math.max(0.15, 3 * p.A.sigma)); }
+      else if (B) { row.measured = r3(B.y); row.sigma_px = r3(B.sigma); row.tolerance_px = r3(Math.max(B.floor, 3 * B.sigma)); row.scale = r3(B.a); row.edges = B.features; }
+      if (B) { row.inner_edges_est = r3(B.y); row.inner_edges_sigma = r3(B.sigma); }
+      if (p.A && B) row.inner_edges_minus_boundary = r3(B.y - p.A.y); // 두 방법 일치 확인
+      if (row.measured == null) { row.reason = [p.Awhy, !srcFrames ? 'no_source_frames' : p.Bwhy.includes('scale_inconsistent') ? 'scale_inconsistent' : p.Bf?.length ? 'scale_unavailable' : `inner_edges_not_found(${[...new Set(p.Bwhy)].join(',')})`].filter(Boolean).join('+'); res[id].push(row); continue; }
+      const lossPx = p.t0 - row.measured;
+      row.loss_px = r3(Math.max(0, lossPx));
+      row.status = lossPx > row.tolerance_px ? 'loss' : 'ok';
+      res[id].push(row);
+    }
+  }
+  // 안쪽 경계 방법의 실측 오차(D-083): 같은 출력·같은 인물에서 두 방법이 다 된 프레임의 |차이| 최댓값. 실제 다섯 효과 렌더에서는 이 차이가 1px 넘게 나왔다
+  // (노출·재표본이 경계 둘레 밝기를 바꿈 — 검증기 시험 장면보다 큼). 손실 > max(오차 범위, 실측 오차)면 손실, 오차 범위는 넘지만 실측 오차 안이면 '불확실' = 미측정
+  // (손실일 수도 있어 합격으로 세지 않는다). 두 방법이 함께 된 프레임이 10개 미만이면 실측 오차를 모르므로 오차 범위를 넘는 것은 모두 불확실.
+  for (const id of targets) {
+    const ag = res[id].map((r) => r.inner_edges_minus_boundary).filter((v) => v != null), eCal = ag.length >= 10 ? Math.max(...ag.map(Math.abs)) : Infinity;
+    for (const r of res[id]) if (r.method === 'inner_edges' && r.status === 'loss' && !(r.loss_px > eCal)) { r.status = 'unmeasured'; r.reason = 'within_inner_edges_error'; r.inner_edges_error_px = Number.isFinite(eCal) ? r3(eCal) : null; }
+  }
+  const sumT = (id) => {
+    const rows = res[id], st = (s) => rows.filter((r) => r.status === s), loss = st('loss'), un = st('unmeasured'), ok = st('ok'), agree = rows.map((r) => r.inner_edges_minus_boundary).filter((v) => v != null);
+    const measured = rows.filter((r) => r.measured != null);
+    return {
+      protected: protectedIds.includes(id), status: loss.length ? 'fail' : un.length || !ok.length ? 'unmeasured' : 'pass',
+      ok: ok.length, loss: loss.map((r) => r.n), unmeasured: un.map((r) => r.n), unmeasured_ranges: toRanges(un.map((r) => r.n)), not_in_source: st('not_in_source').length,
+      by_method: { boundary: rows.filter((r) => r.method === 'boundary').length, inner_edges: rows.filter((r) => r.method === 'inner_edges').length },
+      worst_margin_px: measured.length ? r3(Math.min(...measured.map((r) => r.measured - Math.max(0, r.src_top)))) : null,
+      max_loss_px: loss.length ? Math.max(...loss.map((r) => r.loss_px)) : 0,
+      reasons: Object.fromEntries([...new Set(un.map((r) => r.reason))].map((x) => [x, un.filter((r) => r.reason === x).length])),
+      method_agreement_px: agree.length ? { n: agree.length, mean: r3(agree.reduce((a, b) => a + b, 0) / agree.length), max_abs: r3(Math.max(...agree.map(Math.abs))) } : null,
+      rows,
+    };
+  };
+  const T = Object.fromEntries(targets.map((id) => [id, sumT(id)])), P = Object.values(T).filter((t) => t.protected);
+  const lossN = [...new Set(P.flatMap((t) => t.loss))].sort((a, b) => a - b), unN = P.reduce((a, t) => a + t.unmeasured.length, 0), okN = P.reduce((a, t) => a + t.ok, 0);
+  const wm = P.map((t) => t.worst_margin_px).filter((v) => v != null);
+  return {
+    status: lossN.length ? 'fail' : unN || !okN ? 'unmeasured' : 'pass', ok: okN, loss: lossN, unmeasured: unN, measurable: P.reduce((a, t) => a + t.rows.length - t.not_in_source, 0),
+    worst_margin_px: wm.length ? Math.min(...wm) : null, reasons: Object.fromEntries(P.flatMap((t) => Object.entries(t.reasons).map(([r, c]) => [`${Object.keys(T).find((id) => T[id] === t)}:${r}`, c]))),
+    protected: protectedIds, targets: T,
+  };
 }
 
 // 머리 위 경계: 최종 렌더(잡음 없는 이상적 결과 — 같은 흔들림 계획)에서 머리 가운데 열의 배경→머리카락 경계(부화소)를 원본 위치와 비교
@@ -259,8 +526,9 @@ async function listenCopy(src, dst, gainDb) {
 
 // ---------------------------------------------------------------- 전체 평가
 // keep: 시험에서 렌더 결과·프로젝트를 더 확인하도록 함께 돌려준다
-export async function evaluateSynth(dir, { W = 640, H = 360, N = 100, vfr = false, vStart = 0, aStart = 0, sr = SR, variants = 'full', pictures = true, log = console.log, keep = false } = {}) {
-  const spec = synthSpec({ W, H, N });
+// crossing: 두 번째 사람이 일어서 첫 번째보다 위로(synthSpec) — 다인물·높이 교차·원본부터 잘린 머리를 실제 최종 출력 경로에서 본다(D-083)
+export async function evaluateSynth(dir, { W = 640, H = 360, N = 100, vfr = false, vStart = 0, aStart = 0, sr = SR, variants = 'full', pictures = true, metrics = true, log = console.log, keep = false, crossing = false } = {}) {
+  const spec = synthSpec({ W, H, N, crossing });
   const noisy = await makeSynthClip(dir, spec, { name: 'synth', vfr, vStart, aStart, sr });
   const clean = await makeSynthClip(dir, spec, { name: 'synth_clean', noise: [0, 0], vfr, vStart, aStart, sr, audio: noisy.audio });
   const info = await inspect(noisy.file), f = noisy.f;
@@ -270,18 +538,32 @@ export async function evaluateSynth(dir, { W = 640, H = 360, N = 100, vfr = fals
   const src = await rawFrames(noisy.file, f);
   const sets = { all: ['audio', ...VIDEO_FX] };
   if (variants === 'full') { for (const k of VIDEO_FX) sets[`only_${k}`] = [k]; for (const k of ['audio', ...VIDEO_FX]) sets[`all-${k}`] = sets.all.filter((x) => x !== k); }
+  else if (variants === 'headroom') sets['all-dn'] = sets.all.filter((x) => x !== 'dn');
   else for (const k of ['audio', 'dn']) sets[`all-${k}`] = sets.all.filter((x) => x !== k);
+  if (variants !== 'light') sets.all_autoheads = sets.all.filter((x) => x !== 'audio'); // 두 사람 + 검출 유실(자동 검출 경로)
+  const autoOf = (name) => name === 'all_autoheads' || name === 'base_all_autoheads';
+  // 프레임별 판정의 기준선(D-083): 노이즈를 켠 조합마다 같은 영상 조합에서 노이즈만 끈 렌더(같은 흔들림 변환·같은 자리). 이미 있으면 그것, 없으면 base_<이름>을 더 렌더
+  // (음성은 영상 지표와 무관해 뺀다). 영상 효과가 노이즈뿐이면 기준선 = 효과 없는 잡음 원본
+  const vidKey = (name, on) => on.filter((k) => VIDEO_FX.includes(k)).sort().join('+') + (autoOf(name) ? '@auto' : '');
+  const baseOf = {};
+  if (metrics) for (const [name, on] of Object.entries(sets)) {
+    if (!on.includes('dn')) continue;
+    const want = on.filter((k) => VIDEO_FX.includes(k) && k !== 'dn');
+    if (!want.length) { baseOf[name] = 'source'; continue; }
+    const key = vidKey(name, want), hit = Object.entries(sets).find(([nm, o]) => !o.includes('dn') && vidKey(nm, o) === key);
+    if (hit) baseOf[name] = hit[0]; else { sets[`base_${name}`] = want; baseOf[name] = `base_${name}`; }
+  }
   const analysisFails = analysis.motion.filter((m) => m[4]).length;
-  const report = { analysis: { fails: analysisFails, units: analysis.motion.length }, spec: { W, H, N, fps: spec.fps, vfr, vStart, aStart, sr, noise_codes: [3, 2], truth: spec.truth }, settings: SYNTH_SETTINGS, source: { file: noisy.file, sha256: shaBefore }, renders: {}, video: {}, audio: {} };
+  const report = { analysis: { fails: analysisFails, units: analysis.motion.length }, spec: { W, H, N, fps: spec.fps, vfr, vStart, aStart, sr, noise_codes: [3, 2], truth: spec.truth, crossing }, settings: SYNTH_SETTINGS, source: { file: noisy.file, sha256: shaBefore }, renders: {}, video: {}, audio: {}, frame_gate_baselines: baseOf };
   const outs = {};
   for (const [name, on] of Object.entries(sets)) {
-    const p = await synthProject(noisy.file, spec, on, { analysis, noisePause });
+    const p = await synthProject(noisy.file, spec, on, { analysis, noisePause, autoHeads: autoOf(name) });
     const out = path.join(dir, `${name}.mkv`);
     const t0 = performance.now();
     const rep = await renderProject(p, out, { overwrite: true, ...(name === 'all' && { removedOutput: path.join(dir, 'audio_removed_all.wav') }) });
     const vOn = on.filter((k) => VIDEO_FX.includes(k));
     const chain = vOn.length ? await videoChainSetup(p, p.clips[0], info, { strict: true, anchors: false }) : null;
-    outs[name] = { p, out, rep, on, plan: chain?.steps.stabilize?.plan || null };
+    outs[name] = { p, out, rep, on, plan: chain?.steps.stabilize?.plan || null, pts: await videoTimestamps(out) };
     report.renders[name] = { on, ms: Math.round(performance.now() - t0), frames: rep.frame_check?.output ?? null, timestamps: rep.frame_check?.timestamps ?? null, audio: rep.frame_check?.audio ?? null, separation: rep.separation?.runs?.map((r) => ({ channel: r.channel, engine: r.engine, version: r.version, cache: r.cache })) ?? null, combo: rep.video_combo && { new: rep.video_combo.new_clipped_pct, face: rep.video_combo.face, worst: rep.video_combo.frames }, headroom: outs[name].plan?.headroom && { ...outs[name].plan.headroom, limited_ranges: undefined }, excluded: outs[name].plan?.excluded ?? null, pipeline: rep.pipeline, warnings: rep.warnings.map((w) => w.code) };
     log(`렌더 ${name}: ${report.renders[name].ms}ms`);
   }
@@ -289,13 +571,14 @@ export async function evaluateSynth(dir, { W = 640, H = 360, N = 100, vfr = fals
   const ideal = {};
   for (const [name, o] of Object.entries(outs)) {
     const vOn = o.on.filter((k) => VIDEO_FX.includes(k) && k !== 'dn');
-    const key = vOn.join('+') || 'none';
+    const key = (vOn.join('+') || 'none') + (autoOf(name) ? '@auto' : '');
     if (!ideal[key]) {
-      if (!vOn.length) ideal[key] = await rawFrames(clean.file, f);
+      if (!vOn.length) { ideal[key] = await rawFrames(clean.file, f); ideal[key].pts = await videoTimestamps(clean.file); }
       else {
-        const p = await synthProject(clean.file, spec, vOn, { analysis }), out = path.join(dir, `ideal_${key}.mkv`);
+        const p = await synthProject(clean.file, spec, vOn, { analysis, autoHeads: autoOf(name) }), out = path.join(dir, `ideal_${key}.mkv`);
         await renderProject(p, out, { overwrite: true });
         ideal[key] = await rawFrames(out, f);
+        ideal[key].pts = await videoTimestamps(out);
         // 같은 흔들림 계획인지(같은 분석·마스크·값이면 같아야 한다)
         if (vOn.includes('stab')) ideal[key].plan = (await videoChainSetup(p, p.clips[0], await inspect(clean.file), { strict: true, anchors: false })).steps.stabilize.plan;
       }
@@ -305,19 +588,24 @@ export async function evaluateSynth(dir, { W = 640, H = 360, N = 100, vfr = fals
   }
   // 기준선: 효과 없는 잡음 원본 vs 깨끗한 원본(측정 자체의 바닥 — 반올림·잡음)
   const cleanFrames = await rawFrames(clean.file, f);
-  report.video.source = videoMetrics(spec, f, src, cleanFrames, src, null);
-  delete report.video.source.per_frame;
+  // metrics=false: 큰 화면(1080p·4K) 헤드룸 확인용 — 영역별 화질 지표(프레임마다 영역 표시를 그림)는 건너뛰고 헤드룸·의도 동작만
+  const srcPts = await videoTimestamps(noisy.file), cleanPts = await videoTimestamps(clean.file);
+  let srcSeries = null;
+  if (metrics) { report.video.source = videoMetrics(spec, f, src, cleanFrames, src, null, { pts: { out: srcPts, ideal: cleanPts, src: srcPts } }); srcSeries = report.video.source.per_frame; delete report.video.source.per_frame; }
   for (const [name, o] of Object.entries(outs)) {
     if (!o.on.some((k) => VIDEO_FX.includes(k))) continue;
     const frames = await rawFrames(o.out, f);
-    report.video[name] = videoMetrics(spec, f, frames, o.ideal, src, o.plan);
+    report.video[name] = metrics ? videoMetrics(spec, f, frames, o.ideal, src, o.plan, { pts: { out: o.pts, ideal: o.ideal.pts, src: srcPts } }) : {};
     if (o.plan) {
       // 최종 변환 식 + 최종 렌더 픽셀(이상적 결과)의 머리 위 경계
       let worst = Infinity;
       o.plan.corr.forEach((c, i) => { const hp = headroomPair(c, o.plan.zoom, o.plan.heads[i], W, H); if (hp) worst = Math.min(worst, (hp.out - hp.orig) * H); });
       const px = headroomPixels(spec, f, o.ideal, o.plan);
       const m = px.filter((r) => r.measured != null && r.src_top >= 2);
-      report.video[name].headroom = { formula_worst_px: Math.round(worst * 1e6) / 1e6, pixel_measured_frames: m.length, pixel_worst_margin_px: m.length ? Math.round(Math.min(...m.map((r) => r.measured - r.src_top)) * 1000) / 1000 : null, pixel_worst_frame: m.length ? m.reduce((a, b) => (b.measured - b.src_top < a.measured - a.src_top ? b : a)).n : null, top_frames: px.filter((r) => r.src_top < 2).map((r) => ({ n: r.n, src_top: Math.round(r.src_top * 100) / 100, predicted: Math.round(r.predicted * 100) / 100, top_row: r.top_row })) };
+      // 실제 최종 출력(D-082) — 이 렌더 파일을 디코드한 프레임으로. ideal 측정은 비교용으로 따로 남긴다.
+      // 인물마다(D-083). 판정 대상 = 제품이 지키기로 한 머리: 수동 경로는 머리 보호 마스크 head1(첫 번째 사람), 자동 검출 경로는 검출된 두 사람. 나머지도 재서 남긴다
+      report.video[name].headroom_output = headroomOutput(spec, f, frames, o.plan, { srcFrames: cleanFrames, protectedIds: autoOf(name) ? ['p1', 'p2'] : ['p1'] });
+      report.video[name].headroom = { formula_violations: o.plan.headroom.violations, formula_lost_units: o.plan.headroom.lost_units, formula_worst_px: Math.round(worst * 1e6) / 1e6, pixel_measured_frames: m.length, pixel_worst_margin_px: m.length ? Math.round(Math.min(...m.map((r) => r.measured - r.src_top)) * 1000) / 1000 : null, pixel_worst_frame: m.length ? m.reduce((a, b) => (b.measured - b.src_top < a.measured - a.src_top ? b : a)).n : null, top_frames: px.filter((r) => r.src_top < 2).map((r) => ({ n: r.n, src_top: Math.round(r.src_top * 100) / 100, predicted: Math.round(r.predicted * 100) / 100, top_row: r.top_row })) };
       // 의도 동작: 진짜 구간과 자동 판정 비교, 틸트 구간에서 출력 머리 위치 이동 = 원본 이동 × 확대(보정이 의도한 움직임을 지우지 않음)
       const t = spec.truth.tilt, srcMove = spec.headTop(t[1])[1] - spec.headTop(t[0])[1], outMove = px[t[1]].predicted - px[t[0]].predicted;
       // 걷기 떨림이 얼마나 남는가: 분석한 누적 경로 − 보정, 0.25초 평균을 뺀 빠른 성분 RMS(px) — 원본(보정 0)과 비교. 의도 동작 구간은 뺀다
@@ -325,10 +613,17 @@ export async function evaluateSynth(dir, { W = 640, H = 360, N = 100, vfr = fals
       report.video[name].shake_residual_px = { x: hp(0), y: hp(1) };
       report.video[name].intent = { truth: spec.truth, detected: o.plan.excluded.auto, tilt_move_src_px: Math.round(srcMove * 100) / 100, tilt_move_out_px: Math.round(outMove * 100) / 100, tilt_ratio_over_zoom: Math.round((outMove / (srcMove * o.plan.zoom)) * 1000) / 1000, zoom: o.plan.zoom };
     }
-    delete report.video[name].per_frame;
   }
+  // 프레임별 판정(D-082): 전체 vs 같은 조합에서 노이즈만 끈 결과(같은 흔들림 변환·같은 자리, 잡음만의 정상 최악값)
+  // D-083: 노이즈를 켠 모든 조합(전체·단독·하나씩 끔·자동 검출)을 각자의 기준선과. frame_gates = 전체(예전 이름 유지)
+  report.video.frame_gates_by_variant = {};
+  for (const [name, b] of Object.entries(baseOf)) {
+    const s = report.video[name]?.per_frame, bs = b === 'source' ? srcSeries : report.video[b]?.per_frame;
+    report.video.frame_gates_by_variant[name] = s && bs ? { baseline: b, gates: frameGate(s, bs) } : { baseline: b, gates: null, why: 'series_missing' };
+  }
+  if (report.video.frame_gates_by_variant.all?.gates) report.video.frame_gates = report.video.frame_gates_by_variant.all.gates;
   // 노이즈가 디테일을 얼마나 남기는가: 같은 조합에서 노이즈를 켠 것 / 끈 것(이상적 결과 기준 고주파 투영 이득의 비 — 반올림 바닥이 지워진다)
-  if (report.video.all && report.video['all-dn']) report.video.denoise_detail_retention = Math.round((report.video.all.summary.face_detail.mean / report.video['all-dn'].summary.face_detail.mean) * 1000) / 1000;
+  if (report.video.all?.summary && report.video['all-dn']?.summary) report.video.denoise_detail_retention = Math.round((report.video.all.summary.face_detail.mean / report.video['all-dn'].summary.face_detail.mean) * 1000) / 1000;
   // 음성: 원본·분리만·분리+후처리(.wav)·다섯 효과 전체(출력 CH1), 같은 청취 음량 사본과 제거 성분
   const a = noisy.audio, srOut = sr;
   if (srOut === SR) {
@@ -386,9 +681,15 @@ export async function evaluateSynth(dir, { W = 640, H = 360, N = 100, vfr = fals
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const argv = process.argv.slice(2), opt = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
   const out = path.resolve(opt('--out', 'test-media/integ-synth'));
+  // 이전 결과를 덮어쓰지 않는다(D-083) — 같은 폴더에 report.json이 있으면 멈춤. 새 폴더를 주거나 --overwrite
+  if (fs.existsSync(path.join(out, 'report.json')) && !argv.includes('--overwrite')) { console.error(`이미 결과가 있음: ${path.join(out, 'report.json')} — 다른 --out을 주거나 --overwrite`); process.exit(2); }
   const [W, H] = opt('--size', '640x360').split('x').map(Number);
   const t0 = performance.now();
-  const rep = await evaluateSynth(out, { W, H, N: Number(opt('--frames', 100)), vfr: argv.includes('--vfr'), vStart: Number(opt('--vstart', 0)), aStart: Number(opt('--astart', 0)), sr: Number(opt('--sr', SR)), log: (...a) => console.log(new Date().toISOString().slice(11, 19), ...a) });
+  // 실행 기록: 명령·코드 버전(git 커밋 + 미커밋 여부 + 이 평가 도구 SHA-256)·Node
+  const self = fileURLToPath(import.meta.url), git = async (...a) => (await run('git', ['-C', path.resolve(path.dirname(self), '..'), ...a])).stdout.toString().trim();
+  const runInfo = { argv, at: new Date().toISOString(), node: process.version, git_head: await git('rev-parse', 'HEAD').catch(() => null), git_dirty: (await git('status', '--porcelain').catch(() => '')).length > 0, integ_synth_sha256: await sha256File(self) };
+  const rep = await evaluateSynth(out, { W, H, N: Number(opt('--frames', 100)), variants: opt('--variants', 'full'), metrics: !argv.includes('--no-metrics'), pictures: !argv.includes('--no-pictures'), vfr: argv.includes('--vfr'), vStart: Number(opt('--vstart', 0)), aStart: Number(opt('--astart', 0)), sr: Number(opt('--sr', SR)), crossing: argv.includes('--crossing'), log: (...a) => console.log(new Date().toISOString().slice(11, 19), ...a) });
+  rep.run = runInfo;
   rep.total_ms = Math.round(performance.now() - t0);
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(rep, null, 2));
   console.log(JSON.stringify({ out, ms: rep.total_ms, source_unchanged: rep.source.unchanged }));
