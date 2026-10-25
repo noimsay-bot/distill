@@ -70,10 +70,12 @@ async function checkMergedAudio(ffprobe, file, chans) {
   if (!out) fail('묶음 파일에 음성이 없습니다.');
   if (out.channels !== chans.length) fail(`묶음 파일 음성 채널 수(${out.channels})가 원본 채널 수(${chans.length})와 다릅니다.`);
   const totals = [];
-  for (const c of chans) {
+  // 채널·조각 헤더는 한꺼번에 읽는다(D-086 — 4채널 P2는 ffprobe 5번을 차례로 기다렸다). 판정은 예전 순서 그대로
+  const heads = await Promise.all(chans.map((c) => Promise.all(c.inputs.map((f) => audioHeader(ffprobe, f)))));
+  for (const [ci, c] of chans.entries()) {
     let n = 0;
-    for (const f of c.inputs) {
-      const h = await audioHeader(ffprobe, f);
+    for (const [fi, f] of c.inputs.entries()) {
+      const h = heads[ci][fi];
       if (!h) fail(`원본 음성 파일에 음성이 없습니다: ${f}`);
       if (h.sampleRate !== out.sampleRate) fail(`원본 음성 샘플레이트(${h.sampleRate})가 묶음 파일(${out.sampleRate})과 다릅니다: ${f}`);
       n = h.samples == null || n == null ? null : n + h.samples;

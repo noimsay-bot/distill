@@ -1,0 +1,284 @@
+{
+  "categories": [
+    {
+      "command": "app.settings.media",
+      "fields": [
+        {
+          "enabledBy": null,
+          "key": "media.indeterminateTimebase",
+          "kind": {
+            "choices": [
+              {
+                "label": "23.976 fps",
+                "value": "23.976"
+              },
+              {
+                "label": "24 fps",
+                "value": "24"
+              },
+              {
+                "label": "25 fps",
+                "value": "25"
+              },
+              {
+                "label": "29.97 fps Drop-Frame",
+                "value": "29.97df"
+              },
+              {
+                "label": "29.97 fps Non Drop-Frame",
+                "value": "29.97"
+              },
+              {
+                "label": "30 fps",
+                "value": "30"
+              },
+              {
+                "label": "50 fps",
+                "value": "50"
+              },
+              {
+                "label": "59.94 fps Drop-Frame",
+                "value": "59.94df"
+              },
+              {
+                "label": "59.94 fps Non Drop-Frame",
+                "value": "59.94"
+              },
+              {
+                "label": "60 fps",
+                "value": "60"
+              }
+            ],
+            "type": "choice"
+          },
+          "label": "Indeterminate Media Timebase",
+          "value": "29.97df",
+          "wired": true
+        },
+        {
+          "enabledBy": null,
+          "key": "media.timecode",
+          "kind": {
+            "choices": [
+              {
+                "label": "Use Media Source",
+                "value": "useMediaSource"
+              },
+              {
+                "label": "Generate Timecode",
+                "value": "generate"
+              }
+            ],
+            "type": "choice"
+          },
+          "label": "Timecode",
+          "value": "useMediaSource",
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "media.frameCount",
+          "kind": {
+            "choices": [
+              {
+                "label": "Start at 0",
+                "value": "startAt0"
+              },
+              {
+                "label": "Start at 1",
+                "value": "startAt1"
+              },
+              {
+                "label": "Timecode Conversion",
+                "value": "timecodeConversion"
+              }
+            ],
+            "type": "choice"
+          },
+          "label": "Frame Count",
+          "value": "startAt0",
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "media.defaultMediaScaling",
+          "kind": {
+            "choices": [
+              {
+                "label": "None",
+                "value": "none"
+              },
+              {
+                "label": "Scale to frame size",
+                "value": "scaleToFrameSize"
+              },
+              {
+                "label": "Set to frame size",
+                "value": "setToFrameSize"
+              }
+            ],
+            "type": "choice"
+          },
+          "label": "Default Media Scaling",
+          "value": "none",
+          "wired": true
+        },
+        {
+          "enabledBy": null,
+          "key": "media.writeXmpId",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Write XMP ID to files on import",
+          "value": false,
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "media.validateContentCredentials",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Validate Content Credentials on import",
+          "value": true,
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "media.writeClipMarkersToXmp",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Write clip markers to XMP",
+          "value": false,
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "media.enableXmpLinking",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Enable clip and XMP metadata linking",
+          "value": false,
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "media.includeCaptionsOnImport",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Include captions on import",
+          "value": true,
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "media.enableProxies",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Enable proxies",
+          "value": false,
+          "wired": true
+        },
+        {
+          "enabledBy": null,
+          "key": "media.allowDuplicateMedia",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Allow duplicate media during project import",
+          "value": false,
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "media.createFolderForImportedProjects",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Create folder for imported projects",
+          "value": false,
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "media.autoHideDependentClips",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Automatically Hide Dependent Clips",
+          "value": false,
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "media.importImageSequences",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Import numbered stills as image sequences",
+          "value": false,
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "media.refreshGrowingFiles",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Automatically refresh growing files",
+          "value": true,
+          "wired": true
+        },
+        {
+          "enabledBy": null,
+          "key": "media.resumeGrowingPlayback",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Automatically resume playback for growing files in Source Monitor",
+          "value": false,
+          "wired": false
+        },
+        {
+          "enabledBy": "media.refreshGrowingFiles",
+          "key": "media.growingRefreshSeconds",
+          "kind": {
+            "max": 3600,
+            "min": 1,
+            "type": "int",
+            "unit": "seconds"
+          },
+          "label": "Refresh growing Files Every",
+          "value": 60,
+          "wired": true
+        },
+        {
+          "enabledBy": null,
+          "key": "media.hardwareDecoding",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Enable hardware accelerated decoding (requires restart)",
+          "value": true,
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "media.proresHardwareEncoding",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Enable ProRes hardware accelerated encoding, if available",
+          "value": true,
+          "wired": false
+        }
+      ],
+      "id": "media",
+      "title": "Media"
+    }
+  ]
+}

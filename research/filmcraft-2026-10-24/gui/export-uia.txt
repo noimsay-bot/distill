@@ -1,0 +1,111 @@
+Window: "FilmCraft", App: filmcraft.exe.
+	0 영역 FilmCraft Secondary Actions: Raise
+		1 제목 표시줄 (settable, string) Value: FilmCraft
+			2 메뉴 모음 시스템 ID: MenuBar
+				3 메뉴 항목 시스템
+			4 단추 최소화
+			5 단추 최대화
+			6 단추 닫기
+		7 영역
+		8 영역
+		9 영역
+		10 영역
+		11 영역
+		12 단추 파일
+		13 단추 편집
+		14 단추 클립
+		15 단추 시퀀스
+		16 단추 마커
+		17 단추 그래픽 및 제목
+		18 단추 보기
+		19 단추 창
+		20 단추 도움말
+		21 영역
+		22 영역
+		23 영역
+		24 영역
+		25 영역
+		26 영역
+		27 영역
+		28 영역
+		29 영역
+		333 텍스트 대기열로 보내기로 내보내기를 추가한 뒤 대기열을 시작하세요.
+		334 단추 (disabled) 대기열 시작
+		335 단추 (disabled) 중지
+		336 단추 (disabled) 완료 항목 지우기
+		337 텍스트 미디어 파일
+		338 텍스트 파일 이름
+		339 편집 (settable, string) Value: Main Edit
+		340 텍스트 위치
+		341 단추 …
+		342 편집 (settable, string) Value: C:\Users\noims
+		343 텍스트 사전 설정
+		344 콤보 상자 (settable, string) Value: 소스와 일치 – 적응형 높은 비트 전송률
+		345 텍스트 사전 설정 더 보기…
+		346 텍스트 형식
+		347 콤보 상자 (settable, string) Value: H.264
+		348 영역
+		349 텍스트 프레임 크기
+		350 확인란 소스와 일치
+		351 텍스트 프레임 속도
+		352 확인란 소스와 일치
+		353 텍스트 필드 순서
+		354 콤보 상자 (settable, string) Value: 프로그레시브
+		355 텍스트 종횡비
+		356 콤보 상자 (settable, string) Value: 정사각형 픽셀 (1.0)
+		357 텍스트 프로필
+		358 콤보 상자 (settable, string) Value: 높음
+		359 텍스트 레벨
+		360 콤보 상자 (settable, string) Value: 자동
+		361 텍스트 비트 전송률 인코딩
+		362 콤보 상자 (settable, string) Value: VBR, 1패스
+		363 텍스트 목표 비트 전송률
+		364 텍스트 적응형(픽셀당 0.2비트)
+		365 단추 설정
+		366 텍스트 키프레임 간격
+		367 확인란
+		368 텍스트 Hardware Encoding
+		369 확인란 Use the hardware encoder when available
+		370 텍스트 GPU 렌더링
+		371 확인란 가능하면 GPU에서 합성
+		372 텍스트
+		373 확인란 최대 심도로 렌더
+		374 텍스트
+		375 확인란 최고 렌더 품질 사용
+		376 영역
+		377 텍스트
+		378 확인란 오디오 내보내기
+		379 텍스트 오디오 형식
+		380 콤보 상자 (settable, string) Value: AAC
+		381 텍스트 샘플 레이트
+		382 콤보 상자 (settable, string) Value: 48000 Hz
+		383 텍스트 채널
+		384 콤보 상자 (settable, string) Value: 스테레오
+		385 텍스트 오디오 비트 전송률
+		386 콤보 상자 (settable, string) Value: 320 kbps
+		387 영역
+		388 영역
+		389 영역
+		390 영역
+		391 텍스트 범위
+		392 콤보 상자 (settable, string) Value: 전체 소스
+		393 텍스트 비율 조정
+		394 콤보 상자 (settable, string) Value: 맞춤 비율
+		395 텍스트 요약
+		396 텍스트 출력
+		397 텍스트 C:\Users\noims\Main Edit.mp4
+		398 텍스트 H.264 (MP4)
+		399 텍스트 1920x1080 (1.0), 23.976 fps, Progressive, High auto level, VBR, 1 pass, Target 9.94 Mbps, Max 14.91 Mbps, keyframe every 48 frames
+		400 텍스트 AAC, 320 kbps, 48000 Hz, Stereo
+		401 텍스트 소스
+		402 텍스트 시퀀스, 1920x1080, 23.976 fps, 48000 Hz
+		403 텍스트 범위
+		404 텍스트 전체 소스 (26.78 s)
+		405 텍스트 예상 파일 크기: 34 MB
+		406 영역
+		407 영역
+		194 영역
+
+Document text: ```
+Main Edit
+```

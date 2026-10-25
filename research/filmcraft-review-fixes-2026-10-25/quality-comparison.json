@@ -1,0 +1,62 @@
+{
+  "before": "test-media/quality/quality-2026-10-25T12-01-32-258Z.json",
+  "after": "test-media/quality/quality-2026-10-25T12-37-54-930Z.json",
+  "items": [
+    {
+      "name": "품질: 음성 보존 — v2@48000 대역 잡음 자음(기존 통합 시험 자료): 자음·어미·작은 말 유성음 대비 기준 안, 쉼 잡음 ≥ 6dB 감소",
+      "before": "fail",
+      "after": "fail",
+      "same_name": true,
+      "identical": true
+    },
+    {
+      "name": "품질: 음성 보존 — v3@48000 성도 공명·모음 전이 자음: 자음·어미·작은 말 유성음 대비 기준 안, 쉼 잡음 ≥ 6dB 감소",
+      "before": "fail",
+      "after": "fail",
+      "same_name": true,
+      "identical": true
+    },
+    {
+      "name": "품질: 음성 보존 — v3@44100 성도 공명 자음 + 44.1kHz 원본(엔진 앞뒤 리샘플): 자음·어미·작은 말 유성음 대비 기준 안, 쉼 잡음 ≥ 6dB 감소",
+      "before": "fail",
+      "after": "fail",
+      "same_name": true,
+      "identical": true
+    },
+    {
+      "name": "품질: 다섯 기능 — 실제 최종 출력 헤드룸(모든 인물: 머리 위 닿음·작은 여백·원본부터 잘림·움직임·검출 유실, 변환식·픽셀 따로)",
+      "before": "fail",
+      "after": "fail",
+      "same_name": true,
+      "identical": true
+    },
+    {
+      "name": "품질: 다인물 높이 교차 — 두 번째 사람이 가장 위·원본부터 잘림, 실제 최종 출력 헤드룸(모든 인물)",
+      "before": "fail",
+      "after": "fail",
+      "same_name": true,
+      "identical": true
+    },
+    {
+      "name": "품질: 판정 경로 확인 — 수동 경로 실제 출력에서 두 번째 사람만 잘린 사본은 전체 실패",
+      "before": "pass",
+      "after": "pass",
+      "same_name": true,
+      "identical": true
+    },
+    {
+      "name": "품질: 다섯 기능 — 프레임별 잔상(휘도·색차, 상쇄 없는 지표)·대비·디테일, 전체·단독·하나씩 끔·자동 검출 각각의 기준선과",
+      "before": "pass",
+      "after": "pass",
+      "same_name": true,
+      "identical": true
+    },
+    {
+      "name": "품질: 다섯 기능 — 의도 동작(틸트·팬·줌) 보정 안 함, 수동 제외 구간",
+      "before": "pass",
+      "after": "pass",
+      "same_name": true,
+      "identical": true
+    }
+  ]
+}

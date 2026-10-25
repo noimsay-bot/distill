@@ -1,0 +1,111 @@
+{
+  "checkedAt": "2026-10-25T03:52:17.407Z",
+  "status": "passed",
+  "checks": [
+    {
+      "check": "target SHA-256 unchanged",
+      "path": "C:/Program Files/FilmCraft/filmcraft.exe",
+      "sha256": "d8546153df3ce5b5cba158530a3c645dbf7e328ab0cf4b0f1018679eaa2f76e4"
+    },
+    {
+      "check": "target SHA-256 unchanged",
+      "path": "C:/Program Files/FilmCraft/filmcraft-cli.exe",
+      "sha256": "bb9c1fa77a5ad5d5ca1ba9cb64e1362ab36f88105825fd9c5366186c09c48e55"
+    },
+    {
+      "check": "app source unchanged",
+      "path": "D:\\news-editor\\app\\public\\index.html",
+      "sha256": "87b76a77465dd5d83deaae6cd4ccd0d0cb4bfc1ec8e769466c8e93a01feb9d5a"
+    },
+    {
+      "check": "app source unchanged",
+      "path": "D:\\news-editor\\app\\public\\fc-theme.css",
+      "sha256": "ece9327cfe7fafadf1ae59420ffa76762b941fa1df75baf209a915eb0e76bd2c"
+    },
+    {
+      "check": "app source unchanged",
+      "path": "D:\\news-editor\\app\\public\\restore.js",
+      "sha256": "53acdb155da0417dc9eb5bca25090af8db67e503211cf0e7b8018b96ac3ddcfc"
+    },
+    {
+      "check": "app source unchanged",
+      "path": "D:\\news-editor\\app\\public\\seq.js",
+      "sha256": "55eebd8d449f7933a667792a8b01fc726da2c9a58c9475ddf350cf1cb860cc2d"
+    },
+    {
+      "check": "app source unchanged",
+      "path": "D:\\news-editor\\app\\public\\bin.js",
+      "sha256": "cdc870c18d13c4fe68d45aef2f702b66b0d7bcf6c2b12e1bd056626b4454fb7c"
+    },
+    {
+      "check": "app source unchanged",
+      "path": "D:\\news-editor\\app\\lib\\restore_api.mjs",
+      "sha256": "49d044ae36ad5f7e6a245a1a662e4010da02e184057004d41aa121d8082f8396"
+    },
+    {
+      "check": "app source unchanged",
+      "path": "D:\\news-editor\\engine\\project_store.mjs",
+      "sha256": "03de38f3ba9a33faf030c83b83c808f6706e8e25c1385da3f93d754e32c71472"
+    },
+    {
+      "check": "app source unchanged",
+      "path": "D:\\news-editor\\cli\\restoration-cli.mjs",
+      "sha256": "b17a55d7e87e554f9916e0769a488bb25464e770540a132d7ac9aa1821c20061"
+    },
+    {
+      "check": "headless demo behavior",
+      "commands": 13,
+      "effectChangeUndoRedo": "passed",
+      "linkedVideoAudioCut": "passed",
+      "undoRestoresTrackData": "passed",
+      "boundary": "In-memory project state; no render, no save, no media-quality claim."
+    },
+    {
+      "check": "observed screenshot dimensions",
+      "name": "edit-overview",
+      "width": 1602,
+      "height": 1012,
+      "sha256": "05ee1db7a37e0d6580886b481f2f7d6a0df50b7da830172428ed4a169d5ab55e"
+    },
+    {
+      "check": "observed screenshot dimensions",
+      "name": "clip-properties",
+      "width": 1602,
+      "height": 1012,
+      "sha256": "6cf755914e2a04e29d3db66b447b4ff2be6ae541cd7ef8ebf96a03b25d4ec1e6"
+    },
+    {
+      "check": "observed screenshot dimensions",
+      "name": "effect-controls",
+      "width": 1602,
+      "height": 1012,
+      "sha256": "5cad13c7ba698d8a75bf640f94db9f9ee1b287591f262746e0d547c29f9035fa"
+    },
+    {
+      "check": "observed screenshot dimensions",
+      "name": "export",
+      "width": 1602,
+      "height": 1012,
+      "sha256": "504026f8acf8d60afab782e331cc2111aa7a0e4113e16718c98e53b5c5f0364a"
+    },
+    {
+      "check": "observed screenshot dimensions",
+      "name": "window-menu",
+      "width": 1602,
+      "height": 1012,
+      "sha256": "91fe6ab29045323349522635f621e4503cb4e0c2ce048587a66c6d56964bbcd3"
+    },
+    {
+      "check": "observed screenshot dimensions",
+      "name": "workspace-menu",
+      "width": 1602,
+      "height": 1012,
+      "sha256": "3931ace9a379c3b048316db4055921ecee3a7aa387b905ff2bc152058949e25f"
+    }
+  ],
+  "counts": {
+    "commands": 701,
+    "effects": 303,
+    "exportPresets": 39
+  }
+}

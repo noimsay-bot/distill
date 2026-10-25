@@ -107,14 +107,15 @@ export function applyMatch(x, sr, m) {
 
 // 렌더·미리듣기 전에 한 번: 채널마다 { curve, level_db, ref, tgt } (match.amount > 0인 채널만). 기준 파일은 읽기만 한다
 // params: audio_restore 값, srcAudio: 대상 음성 파일 경로, dur: 대상 클립 길이(초)
-export async function prepareMatch(params, srcAudio, { channels: nCh = 1, signal } = {}) {
+// decode: 미리듣기 작업자의 캐시한 디코드(같은 인수 → 같은 표본). 없으면 decodePcm
+export async function prepareMatch(params, srcAudio, { channels: nCh = 1, signal, decode: dec = null } = {}) {
   const out = [];
   const per = (ci) => ({ ...params, ...(params.channel_params?.[ci] || {}) });
   const only = Array.isArray(params.channels) ? new Set(params.channels) : null;
   const cache = new Map();
   const decode = async (file, s, e) => {
     const k = `${file}|${s}|${e}`;
-    if (!cache.has(k)) cache.set(k, decodePcm(file, { start: s, end: e, signal }));
+    if (!cache.has(k)) cache.set(k, dec ? dec(file, { start: s, end: e, signal }) : decodePcm(file, { start: s, end: e, signal }));
     return cache.get(k);
   };
   for (let ci = 0; ci < nCh; ci++) {

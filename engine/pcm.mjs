@@ -72,6 +72,45 @@ export async function decodePcmToFile(file, out, { start = null, end = null, str
   return { sampleRate: sr, channels: ch, frames, ...(plan && { startSec: plan.startSec }) };
 }
 
+// 채널별 파일로 디코드(D-088): 디코드 한 번에 채널마다 모노 32비트 부동소수점 파일을 쓴다(asplit → pan 채널 하나 그대로).
+// 예전에는 인터리브 작업 파일을 만든 뒤 채널을 처리할 때마다 파일 전체를 다시 읽었다(4채널이면 4번). 표본은 decodePcmToFile + readChannelF32와 같다(시험).
+// 반환 { sampleRate, channels(수), frames, files: [채널별 경로], startSec? }
+export async function decodePcmToChannelFiles(file, outBase, { start = null, end = null, streamIndex = 0, signal } = {}) {
+  const ffmpeg = requireTool('ffmpeg');
+  const probe = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', `a:${streamIndex}`, '-show_entries', 'stream=sample_rate,channels', '-of', 'csv=p=0', file]);
+  const [sr, ch] = probe.stdout.trim().split(',').map(Number);
+  if (!sr || !ch) throw new EngineError('NO_AUDIO', '음성 스트림을 찾을 수 없습니다.', 3);
+  const plan = start != null ? await trimPlan(file, start, end, streamIndex, signal) : null;
+  const files = Array.from({ length: ch }, (_, c) => `${outBase}.c${c}`);
+  const trim = plan ? `${plan.filter[1]},` : '';
+  const graph = ch === 1 ? `[0:a:${streamIndex}]${trim}anull[o0]` : `[0:a:${streamIndex}]${trim}asplit=${ch}${files.map((_, c) => `[s${c}]`).join('')};${files.map((_, c) => `[s${c}]pan=mono|c0=c${c}[o${c}]`).join(';')}`;
+  const outs = files.flatMap((f, c) => ['-map', `[o${c}]`, '-f', 'f32le', '-c:a', 'pcm_f32le', f]);
+  // 실패·취소한 이 작업의 채널 파일만 지운다(run은 ffmpeg가 끝난 뒤에 거부 — 파일을 잡고 있지 않다). 지우지 못하면 숨기지 않고 CLEANUP_FAILED
+  const cleanup = (cause) => {
+    const left = [];
+    for (const f of files) { try { fs.rmSync(f, { force: true, maxRetries: 5, retryDelay: 20 }); } catch { left.push(f); } }
+    if (left.length) throw new EngineError('CLEANUP_FAILED', `음성 디코드를 멈췄지만(${cause?.code || cause?.name || '오류'}) 작업 파일 ${left.length}개를 지우지 못했습니다: ${left.join(', ')}`, 5, { cause: cause?.code || cause?.name, files: left });
+  };
+  try {
+    const r = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', ...(plan?.args || []), '-i', file, '-filter_complex', graph, ...outs], { signal });
+    if (r.code !== 0) throw new EngineError('DECODE_FAILED', `음성 디코드 실패: ${r.stderr.slice(-300)}`, 5);
+    if (signal?.aborted) throw new EngineError('CANCELLED', '음성 디코드를 취소했습니다.', 130);
+    const sizes = files.map((f) => fs.statSync(f).size);
+    const frames = Math.floor(sizes[0] / 4);
+    if (sizes.some((s) => s !== sizes[0])) throw new EngineError('DECODE_FAILED', '채널별 음성 작업 파일의 길이가 서로 다릅니다.', 5);
+    checkFrames(plan, frames);
+    return { sampleRate: sr, channels: ch, frames, files, ...(plan && { startSec: plan.startSec }) };
+  } catch (e) { cleanup(e); throw e; }
+}
+// 모노 32비트 부동소수점 파일 → Float32Array(한 번 읽기)
+export function readMonoF32(file, frames) {
+  const b = fs.readFileSync(file);
+  if (b.length !== frames * 4) throw new EngineError('DECODE_FAILED', '채널 음성 작업 파일을 끝까지 읽지 못했습니다.', 5);
+  const x = new Float32Array(frames);
+  new Uint8Array(x.buffer).set(b); // byteOffset이 4의 배수가 아닐 수 있어(작은 파일은 Buffer 풀) 복사로 맞춘다 — 리틀 엔디언(decodePcm과 같은 해석)
+  return x;
+}
+
 const BLOCK = 1 << 16; // 한 번에 읽고 쓰는 샘플 프레임 수
 // Buffer.alloc은 풀을 쓰지 않아 byteOffset 0 → Float32Array로 바로 본다(리틀 엔디언 — decodePcm과 같은 해석)
 const f32 = (buf) => new Float32Array(buf.buffer, buf.byteOffset, buf.length / 4);

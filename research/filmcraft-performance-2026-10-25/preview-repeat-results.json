@@ -1,0 +1,153 @@
+{
+  "purpose": "Warm-up each case once, then alternate five repetitions. Processing-size sensitivity, not quality equivalence.",
+  "summary": [
+    {
+      "label": "1080p",
+      "n": 5,
+      "wallMedianMs": 512,
+      "processMedianMs": 208,
+      "decodeMedianMs": 135,
+      "scopesMedianMs": 113
+    },
+    {
+      "label": "540p-sensitivity-only",
+      "n": 5,
+      "wallMedianMs": 313,
+      "processMedianMs": 61,
+      "decodeMedianMs": 113,
+      "scopesMedianMs": 110
+    }
+  ],
+  "rows": [
+    {
+      "label": "1080p",
+      "iteration": 1,
+      "wallMs": 483,
+      "timings_ms": {
+        "setup": 0,
+        "decode": 137,
+        "process": 196,
+        "scopes": 111,
+        "png_wait": 29,
+        "histogram": 11
+      }
+    },
+    {
+      "label": "540p-sensitivity-only",
+      "iteration": 1,
+      "wallMs": 354,
+      "timings_ms": {
+        "setup": 0,
+        "decode": 120,
+        "process": 75,
+        "scopes": 128,
+        "png_wait": 28,
+        "histogram": 3
+      }
+    },
+    {
+      "label": "1080p",
+      "iteration": 2,
+      "wallMs": 512,
+      "timings_ms": {
+        "setup": 0,
+        "decode": 131,
+        "process": 222,
+        "scopes": 113,
+        "png_wait": 33,
+        "histogram": 12
+      }
+    },
+    {
+      "label": "540p-sensitivity-only",
+      "iteration": 2,
+      "wallMs": 308,
+      "timings_ms": {
+        "setup": 0,
+        "decode": 113,
+        "process": 57,
+        "scopes": 109,
+        "png_wait": 27,
+        "histogram": 3
+      }
+    },
+    {
+      "label": "1080p",
+      "iteration": 3,
+      "wallMs": 564,
+      "timings_ms": {
+        "setup": 0,
+        "decode": 135,
+        "process": 271,
+        "scopes": 137,
+        "png_wait": 7,
+        "histogram": 13
+      }
+    },
+    {
+      "label": "540p-sensitivity-only",
+      "iteration": 3,
+      "wallMs": 313,
+      "timings_ms": {
+        "setup": 0,
+        "decode": 109,
+        "process": 61,
+        "scopes": 110,
+        "png_wait": 30,
+        "histogram": 3
+      }
+    },
+    {
+      "label": "1080p",
+      "iteration": 4,
+      "wallMs": 525,
+      "timings_ms": {
+        "setup": 0,
+        "decode": 142,
+        "process": 208,
+        "scopes": 125,
+        "png_wait": 35,
+        "histogram": 14
+      }
+    },
+    {
+      "label": "540p-sensitivity-only",
+      "iteration": 4,
+      "wallMs": 338,
+      "timings_ms": {
+        "setup": 0,
+        "decode": 131,
+        "process": 73,
+        "scopes": 106,
+        "png_wait": 24,
+        "histogram": 3
+      }
+    },
+    {
+      "label": "1080p",
+      "iteration": 5,
+      "wallMs": 478,
+      "timings_ms": {
+        "setup": 0,
+        "decode": 123,
+        "process": 203,
+        "scopes": 107,
+        "png_wait": 33,
+        "histogram": 11
+      }
+    },
+    {
+      "label": "540p-sensitivity-only",
+      "iteration": 5,
+      "wallMs": 299,
+      "timings_ms": {
+        "setup": 0,
+        "decode": 104,
+        "process": 51,
+        "scopes": 118,
+        "png_wait": 22,
+        "histogram": 4
+      }
+    }
+  ]
+}

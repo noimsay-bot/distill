@@ -1,0 +1,18 @@
+{
+  "checkedAt": "2026-10-25T04:08:56.714Z",
+  "status": "passed",
+  "binariesUnchanged": 2,
+  "appSourcesUnchanged": 57,
+  "mediaSourcesUnchanged": 2,
+  "wbPreviewActuallyApplied": true,
+  "renderFramesPreserved": 32,
+  "renderPtsMaxErrorSeconds": 0,
+  "filmcraftRepeatedFrameDecodeCacheVerified": true,
+  "filmcraftSameFramePngsIdentical": true,
+  "filmcraftHardwareFramesObserved": 32,
+  "warmPreviewRepetitions": 10,
+  "repositorySafety": {
+    "ok": true,
+    "findings": []
+  }
+}

@@ -43,10 +43,18 @@ export function requireTool(name) {
   return p;
 }
 
-// 인수 배열로 실행. stdout은 Buffer 또는 문자열, stderr는 문자열(최근 64KB)
-export function run(file, args, { timeoutMs = 0, binary = false, signal, onStderr } = {}) {
+// 백그라운드 작업(표시용 프록시·개요 썸네일·파형)의 외부 프로세스 우선순위를 낮춘다(D-086) — 첫 화면·탐색·보정 미리보기·렌더가 CPU를 먼저 쓰게.
+// 결과는 같고 순서만 양보한다. 실패해도(권한 등) 무시 — 우선순위만 그대로일 뿐이다
+export function lowerPriority(child) {
+  try { if (child?.pid) os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {}
+  return child;
+}
+
+// 인수 배열로 실행. stdout은 Buffer 또는 문자열, stderr는 문자열(최근 64KB). background = 낮은 우선순위(lowerPriority)
+export function run(file, args, { timeoutMs = 0, binary = false, signal, onStderr, background = false } = {}) {
   return new Promise((resolve, reject) => {
     const p = spawn(file, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], signal });
+    if (background) lowerPriority(p);
     const out = [];
     let err = '';
     p.stdout.on('data', (d) => out.push(d));
@@ -55,12 +63,16 @@ export function run(file, args, { timeoutMs = 0, binary = false, signal, onStder
       onStderr?.(String(d));
     });
     const timer = timeoutMs ? setTimeout(() => p.kill(), timeoutMs) : null;
+    let failed = null;
     p.on('error', (e) => {
       if (timer) clearTimeout(timer);
-      reject(e);
+      // 취소(AbortError)는 프로세스를 끝내라고 한 직후에 온다 — 끝날 때까지 기다린 뒤 알린다(Windows에서 아직 출력 파일을 잡고 있으면 부르는 쪽이 지우지 못한다)
+      if (p.pid != null && p.exitCode == null && p.signalCode == null) failed = e;
+      else reject(e);
     });
     p.on('close', (code, sig) => {
       if (timer) clearTimeout(timer);
+      if (failed) return reject(failed);
       const buf = Buffer.concat(out);
       resolve({ code, signal: sig, stdout: binary ? buf : buf.toString('utf8'), stderr: err });
     });

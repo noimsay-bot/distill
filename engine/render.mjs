@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { AUDIO_ALGORITHM, audioProcessor, isAudioActive, separationChannels } from './audio.mjs';
-import { dfnSeparate } from './separation.mjs';
+import { DFN_ENGINE, DFN_SHA256, DFN_VERSION, dfnSeparate } from './separation.mjs';
 import { loudnessMeter } from './loudness.mjs';
-import { decodePcmToFile, interleaveF32Files, readChannelF32, writeMonoF32 } from './pcm.mjs';
+import { decodePcmToChannelFiles, interleaveF32Files, readMonoF32, writeMonoF32 } from './pcm.mjs';
 import { prepareMatch } from './audio_match.mjs';
 import { sha256File } from './hash.mjs';
 import { AUDIO_ISSUE_LABEL, audioTimeline, inspect, inspectCacheEntries, inspectSource, sourceAudioPath, videoTimestamps } from './media_io.mjs';
@@ -44,6 +44,32 @@ export function clipRange(clip, src) {
   return { start: clip.in_sample / sr, end: clip.out_sample_exclusive / sr, full: clip.in_sample === 0 && Math.abs(clip.out_sample_exclusive / sr - (m.duration || 0)) < 0.001 };
 }
 
+// 출력에 영향을 주는 의존성(D-090) — 보고서 dependencies에 적고, 재사용은 이 값이 지금 프로젝트와 완전히 같을 때만 한다.
+// 주 영상·별도 음성(P2 작업 음성)·원본 출처(origin)의 경로·SHA-256·크기, 클립 구간, 효과(마스크 참조 포함)·마스크, 엔진·ffmpeg·분리 엔진 판,
+// 톤 맞추기 기준 파일의 SHA-256(내용), 출력 경로. 원본 SHA-256은 프로젝트에 기록된 값 — 지금 파일과 같은지는 validateProject(deep)로 따로 확인한다
+const DEPS_VERSION = 1;
+const matchRefPaths = (params = {}) => [...new Set([params.match, ...(params.channel_params || []).map((c) => c?.match)].filter((m) => m?.ref_path && m.amount > 0).map((m) => path.resolve(m.ref_path)))];
+export async function renderDependencies(project, output) {
+  const clip = project.clips[0];
+  const af = clip.filters.find((f) => f.id === 'audio_restore');
+  const audioActive = isAudioActive(af), videoActive = isVideoChainActive(clip);
+  const range = clipRange(clip, project.sources.find((s) => s.id === clip.source_id));
+  return {
+    version: DEPS_VERSION,
+    engine_version: ENGINE_VERSION,
+    ffmpeg_version: await ffmpegVersion(),
+    output: path.resolve(output),
+    sources: project.sources.map((s) => ({ id: s.id, path: path.resolve(s.path), sha256: s.sha256 ?? null, size: s.size ?? null,
+      audio: s.audio ? { path: path.resolve(s.audio.path), sha256: s.audio.sha256 ?? null, size: s.audio.size ?? null } : null, origin: s.origin ?? null })),
+    clip: { source_id: clip.source_id, in_frame: clip.in_frame ?? null, out_frame_exclusive: clip.out_frame_exclusive ?? null, in_sample: clip.in_sample ?? null, out_sample_exclusive: clip.out_sample_exclusive ?? null },
+    range_seconds: { start: range.start, end: range.end },
+    filters: clip.filters.map((f) => ({ id: f.id, enabled: f.enabled, params: f.params, mask_id: f.mask_id ?? null })),
+    masks: videoActive ? project.masks : null,
+    audio: audioActive ? { algorithm: af.params.algorithm || AUDIO_ALGORITHM, separation: { engine: DFN_ENGINE, version: DFN_VERSION, sha256: DFN_SHA256 },
+      match_refs: await Promise.all(matchRefPaths(af.params).map(async (f) => ({ path: f, sha256: fs.existsSync(f) ? await sha256File(f) : null }))) } : null,
+  };
+}
+
 const IMPLEMENTED = new Set(['audio_restore', 'masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
 
 // 프레임 수 확인용: 출력 영상 패킷 수
@@ -69,7 +95,8 @@ export async function verifyProcessedAudio(file, audio, { signal } = {}) {
   return res;
 }
 
-export async function renderProject(project, output, { reportPath, overwrite = false, signal, onProgress, removedOutput } = {}) {
+// onStage(이름): 지금 단계(화면의 작업 목록 표시, D-088) — inspect · audio · encode · verify · wait_source_hash · finalize · hash_after
+export async function renderProject(project, output, { reportPath, overwrite = false, signal, onProgress, onStage, removedOutput } = {}) {
   const startedAt = new Date().toISOString();
   // 단계별 걸린 시간(보고서 timings_ms) — 렌더 시작 전 준비가 어디서 걸리는지 재기 위해(D-055)
   const timings = {};
@@ -88,6 +115,7 @@ export async function renderProject(project, output, { reportPath, overwrite = f
   const deepCheck = validateProject(project, { deep: true }).then((v) => { timings.source_hash_before = Math.round(performance.now() - hashStart); return v; });
   deepCheck.catch(() => {}); // 아래에서 기다린다 — 그 전에 다른 단계가 실패해도 처리되지 않은 거부가 되지 않게
   const before = Object.fromEntries(project.sources.map((s) => [s.id, s.sha256]));
+  const deps = await renderDependencies(project, out); // 처리 전에(톤 맞추기 기준 파일은 이때의 내용으로 처리 — 끝난 뒤 다시 확인)
   mark('validate_quick');
 
   const clip = project.clips[0];
@@ -98,6 +126,7 @@ export async function renderProject(project, output, { reportPath, overwrite = f
   const audioActive = isAudioActive(audioFilter);
   const videoActive = isVideoChainActive(clip); // 노이즈·화이트밸런스·인물 노출 중 하나라도 처리
 
+  onStage?.('inspect');
   const info = await inspectSource(src);
   mark('inspect');
   const range = clipRange(clip, src);
@@ -147,12 +176,15 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     if (ext !== '.wav' && !range.full) throw new EngineError('NOT_IMPLEMENTED', '부분 구간 영상 렌더는 M4(재인코딩 출력)에서 지원합니다. 음성만 .wav로 렌더하세요.', 2);
     if (ext !== '.wav' && !['.mov', '.mkv', '.mxf'].includes(ext)) throw new EngineError('UNSUPPORTED_OUTPUT', '음성 처리 결과를 영상과 결합하려면 출력 확장자를 .mov, .mkv, .mxf 중 하나로 지정하세요.', 3);
     onProgress?.(0.02);
+    onStage?.('audio');
     // 긴 파일(D-049): 디코드 결과는 작업 파일로, 채널을 하나씩 읽고 처리하고 채널 파일로 쓴 뒤 인터리브한다.
     // 메모리는 채널 하나 분량. 처리·측정 순서와 바이트는 예전(전체 채널을 메모리에)과 같다
     const raw = path.join(path.dirname(out), `.${path.basename(out, ext)}.audio${process.pid}.f32`);
     const dec = `${raw}.in`;
     tempFiles.push(raw, dec);
-    const pcm = await decodePcmToFile(sourceAudioPath(src), dec, range.full ? { signal } : { start: range.start, end: range.end, signal }).catch((e) => { cleanup(); throw e; });
+    // 디코드는 채널별 파일로 한 번에(D-088) — 채널마다 인터리브 파일 전체를 다시 읽지 않는다(표본은 같다)
+    const pcm = await decodePcmToChannelFiles(sourceAudioPath(src), dec, range.full ? { signal } : { start: range.start, end: range.end, signal }).catch((e) => { cleanup(); throw e; });
+    tempFiles.push(...pcm.files);
     onProgress?.(0.2);
     mark('audio_decode');
     // 톤 맞추기(D-068) 기준은 렌더 전에 한 번(미리듣기와 같은 값)
@@ -167,7 +199,8 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     try {
       for (let c = 0; c < pcm.channels; c++) {
         if (signal?.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다. 부분 파일은 삭제했습니다.', 130);
-        const x = readChannelF32(dec, c, pcm.channels, pcm.frames);
+        const x = readMonoF32(pcm.files[c], pcm.frames);
+        fs.rmSync(pcm.files[c], { force: true });
         // 학습형 분리(D-073): 이 채널의 클립 전체를 엔진에 — 미리듣기와 같은 입력(캐시)
         const sep = sepChannels.has(c) ? await dfnSeparate(x, pcm.sampleRate, { signal }) : undefined;
         if (signal?.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다. 부분 파일은 삭제했습니다.', 130);
@@ -237,6 +270,7 @@ export async function renderProject(project, output, { reportPath, overwrite = f
   mark('audio_removed');
   const total = range.end - range.start;
   let videoResult = null;
+  onStage?.('encode');
   const r = videoActive
     ? (videoResult = await renderVideoChain({ src, info, project, clip, tmp, audio: processedAudio, signal, onProgress }).catch((e) => { cleanup(); throw e; }))
     : await run(ffmpeg, args, {
@@ -260,6 +294,7 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     throw new EngineError('RENDER_FAILED', `렌더 실패: ${r.stderr.trim().slice(-600)}`, 5);
   }
   // 결과 검증 후 원자적 이동
+  onStage?.('verify');
   let outInfo;
   try {
     outInfo = await inspect(tmp);
@@ -332,15 +367,23 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     try { frameCheck = { audio: await verifyProcessedAudio(tmp, copyAudioCheck, { signal }) }; } catch (e) { cleanup(); throw e; }
   }
   mark('verify_output');
+  onStage?.('wait_source_hash');
   const v = await deepCheck.catch((e) => { cleanup(); if (removedOutput) fs.rmSync(path.resolve(removedOutput), { force: true }); throw e; });
   // 확인되지 않은 원본으로 만든 제거 성분 파일도 남기지 않는다
   const dropAll = () => { cleanup(); if (removedOutput) fs.rmSync(path.resolve(removedOutput), { force: true }); };
   if (!v.ok) { dropAll(); throw new EngineError('MEDIA_MISMATCH', v.issues.map((i) => i.message).join('\n'), 4, v.issues); }
+  // 톤 맞추기 기준 파일이 처리하는 동안 바뀌었으면 보고서의 의존성이 출력과 맞지 않는다 — 내보내지 않는다
+  if (deps.audio?.match_refs.length && JSON.stringify((await renderDependencies(project, out)).audio.match_refs) !== JSON.stringify(deps.audio.match_refs)) {
+    dropAll();
+    throw new EngineError('MEDIA_MISMATCH', '렌더하는 동안 톤 맞추기 기준 음성 파일이 바뀌었습니다. 다시 렌더하세요.', 4);
+  }
   mark('wait_source_hash');
+  onStage?.('finalize');
   if (overwrite && fs.existsSync(out)) fs.rmSync(out);
   fs.renameSync(tmp, out);
   tempFiles.slice(1).forEach((f) => fs.rmSync(f, { force: true }));
 
+  onStage?.('hash_after');
   // 원본 무결성 사후 확인 (T-11) — 원본과 출력 해시를 같이 읽는다(서로 다른 파일, 보통 다른 디스크)
   const after = {};
   const [outSha] = await Promise.all([
@@ -373,7 +416,9 @@ export async function renderProject(project, output, { reportPath, overwrite = f
     frame_check: frameCheck,
     output: { path: out, sha256: outSha, container: outInfo.container, duration: outInfo.duration, video: outInfo.video, audio: outInfo.audio },
     warnings,
-    timings_ms: timings,
+    dependencies: deps, // 재사용 판단용 의존성(D-090)
+    // video_detail(D-088): encode 안의 메인 스레드 대기 — 디코더·처리 작업자·인코더 중 어디서 기다렸는지와 프레임 조립 복사량
+    timings_ms: { ...timings, ...(videoResult?.timings && { video_detail: videoResult.timings }) },
   };
   if (!report.sources.every((s) => s.unchanged)) throw new EngineError('SOURCE_MODIFIED', '렌더 중 원본이 변경되었습니다!', 4, report);
   if (reportPath) {
@@ -384,8 +429,42 @@ export async function renderProject(project, output, { reportPath, overwrite = f
   return report;
 }
 
+// 변경 없는 복구 결과 재사용(D-089): 출력 파일과 그 보고서가 있고, 보고서가 같은 원본(SHA-256, 사후 확인 '변경 없음')·같은 효과·마스크·구간·엔진·ffmpeg 판으로
+// 만든 것이며, 지금 출력 파일의 SHA-256이 보고서 값과 같으면 그 보고서를 돌려준다(다시 렌더하지 않음). 하나라도 다르거나 읽지 못하면 null(예전처럼 렌더).
+// 의존성(D-090)은 보고서 dependencies와 renderDependencies가 완전히 같아야 한다 — 없는(예전) 보고서는 재사용하지 않는다(같다고 가정하지 않음).
+// 의존성이 같으면 렌더와 같은 원본 확인(validateProject deep: 주 영상·별도 음성의 크기·SHA-256을 지금 파일에서)을 한다. 실패하면 null이 아니라
+// MEDIA_MISMATCH(렌더와 같은 거부) — 바뀐 원본에 맞춰 해시를 고치거나 예전 출력을 성공으로 돌려주지 않는다. 취소되면 CANCELLED(결과를 돌려주지 않음).
+// 제거 성분 파일까지 바라는 렌더는 재사용하지 않는다(그 파일의 해시를 보고서에 두지 않음)
+export async function reusableRender(project, output, reportPath, { removedOutput, signal } = {}) {
+  const cancelled = () => { if (signal?.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다.', 130); };
+  const out = path.resolve(output);
+  let r;
+  try {
+    if (removedOutput || project.clips.length !== 1) return null;
+    const rp = path.resolve(reportPath);
+    if (!fs.existsSync(out) || !fs.existsSync(rp)) return null;
+    r = JSON.parse(fs.readFileSync(rp, 'utf8'));
+    if (!r.dependencies || path.resolve(r.output?.path || '') !== out || !r.output.sha256) return null;
+    if (!project.sources.every((s) => s.sha256) || !r.sources?.every((s) => s.unchanged)) return null;
+    if (JSON.stringify(r.dependencies) !== JSON.stringify(await renderDependencies(project, out))) return null;
+  } catch { return null; }
+  cancelled();
+  const v = await validateProject(project, { deep: true });
+  cancelled();
+  if (!v.ok) throw new EngineError('MEDIA_MISMATCH', v.issues.map((i) => i.message).join('\n'), 4, v.issues);
+  let outSha = null;
+  try { outSha = await sha256File(out); } catch {}
+  cancelled();
+  if (outSha !== r.output.sha256) return null; // 출력 파일이 그 뒤 바뀌었으면 다시 만든다
+  // 원본 해시를 읽는 동안 바뀌지 않았는지(크기) 한 번 더
+  const q = await validateProject(project, { deep: false });
+  if (!q.ok) throw new EngineError('MEDIA_MISMATCH', q.issues.map((i) => i.message).join('\n'), 4, q.issues);
+  cancelled();
+  return { ...r, reused: { at: new Date().toISOString(), note: '같은 원본·같은 설정으로 만든 결과가 이미 있어 다시 렌더하지 않았습니다(원본 SHA-256·출력 SHA-256 다시 확인).' } };
+}
+
 // 같은 렌더를 작업자 스레드에서(서버용). 결과·오류는 renderProject와 같다.
-export async function renderProjectIsolated(project, output, { signal, onProgress, ...opts } = {}) {
+export async function renderProjectIsolated(project, output, { signal, onProgress, onStage, ...opts } = {}) {
   const inspectSeed = await inspectCacheEntries(project.sources.flatMap((s) => [s.path, s.audio?.path]));
   return new Promise((resolve, reject) => {
     const w = new Worker(new URL('./render_worker.mjs', import.meta.url), { workerData: { project, output, opts, inspectSeed }, execArgv: [] });
@@ -398,6 +477,7 @@ export async function renderProjectIsolated(project, output, { signal, onProgres
     };
     w.on('message', (m) => {
       if ('progress' in m) return onProgress?.(m.progress);
+      if ('stage' in m) return onStage?.(m.stage);
       done();
       m.ok ? resolve(m.report) : reject(new EngineError(m.error.code || 'RENDER_FAILED', m.error.message, m.error.exitCode ?? 5));
       // 결과는 이미 받았다. 작업자에 무엇이 남았든(타이머·자식 프로세스 핸들) 스레드를 끝내 서버·시험 프로세스가 멈추지 않게 한다(D-051).

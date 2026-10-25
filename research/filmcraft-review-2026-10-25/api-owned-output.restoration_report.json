@@ -1,0 +1,169 @@
+{
+  "tool": "News Restoration Studio engine",
+  "engine_version": "0.1.0",
+  "ffmpeg_version": "ffmpeg version n9.0.2-12-gc867e13549 Copyright (c) 2000-2026 the FFmpeg developers",
+  "started_at": "2026-10-25T11:53:36.862Z",
+  "finished_at": "2026-10-25T11:53:37.388Z",
+  "project_name": "api-owned-source",
+  "no_generation": true,
+  "sources": [
+    {
+      "id": "src1",
+      "path": "D:\\news-editor\\research\\filmcraft-review-2026-10-25\\api-owned-source.mp4",
+      "sha256_before": "b38b241d8eece590420278e458b9dbe90b98244da2c47e9f9fe48cab8fce4d73",
+      "sha256_after": "b38b241d8eece590420278e458b9dbe90b98244da2c47e9f9fe48cab8fce4d73",
+      "unchanged": true
+    }
+  ],
+  "range_seconds": {
+    "start": 0,
+    "end": 1.28
+  },
+  "filters": [
+    {
+      "id": "audio_restore",
+      "enabled": false,
+      "params": {
+        "algorithm": "nrs-spectral-attenuation-2",
+        "strength": 0,
+        "highpass_hz": 0,
+        "notch_hz": 0,
+        "notch_harmonics": 0,
+        "eq": [],
+        "noise_profile": null,
+        "wet": 100,
+        "attack_ms": 50,
+        "release_ms": 300
+      }
+    },
+    {
+      "id": "masked_exposure",
+      "enabled": false,
+      "params": {
+        "algorithm": "nrs-masked-exposure-3",
+        "ev": 0,
+        "shadows": 0,
+        "midtones": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "feather": 0,
+        "expand": 0,
+        "mix": 100,
+        "shading": 50,
+        "highlight": 50,
+        "assume_transfer": null
+      }
+    },
+    {
+      "id": "video_denoise",
+      "enabled": false,
+      "params": {
+        "algorithm": "nrs-temporal-spatial-2",
+        "strength": 0,
+        "chroma": 0,
+        "spatial": 0,
+        "temporal_radius": 0,
+        "mix": 100
+      }
+    },
+    {
+      "id": "white_balance",
+      "enabled": false,
+      "params": {
+        "algorithm": "nrs-white-balance-3",
+        "temperature": 0,
+        "tint": 0,
+        "assume_color": null,
+        "regions": []
+      }
+    },
+    {
+      "id": "stabilize",
+      "enabled": false,
+      "params": {
+        "algorithm": "nrs-stabilize-3",
+        "mode": "smooth",
+        "smoothing": 1.5,
+        "max_crop": 8,
+        "headroom_protect": true,
+        "auto_intent": true,
+        "exclude_ranges": [],
+        "analysis": null
+      }
+    }
+  ],
+  "pipeline": [
+    "bypass:stream-copy"
+  ],
+  "audio_time": null,
+  "audio_algorithm": null,
+  "audio_stats": null,
+  "loudness": null,
+  "video_stats": null,
+  "video_combo": null,
+  "frame_check": null,
+  "output": {
+    "path": "D:\\news-editor\\research\\filmcraft-review-2026-10-25\\api-owned-output.mp4",
+    "sha256": "6cb6960b35abf367d747729f619a9132bde5a55a443cd611fe844b294bb0f5a5",
+    "container": "mov,mp4,m4a,3gp,3g2,mj2",
+    "duration": 1.28,
+    "video": [
+      {
+        "index": 0,
+        "codec": "h264",
+        "profile": "Constrained Baseline",
+        "width": 1920,
+        "height": 1080,
+        "sample_aspect_ratio": "1:1",
+        "display_aspect_ratio": "16:9",
+        "fps_num": 25,
+        "fps_den": 1,
+        "fps": 25,
+        "vfr": false,
+        "field_order": "progressive",
+        "pix_fmt": "yuv420p",
+        "bit_depth": 8,
+        "color_space": "bt709",
+        "color_transfer": null,
+        "color_primaries": null,
+        "color_range": "tv",
+        "hdr": false,
+        "nb_frames": 32,
+        "duration": 1.28,
+        "start_time": 0,
+        "timecode": null,
+        "rotation": 0
+      }
+    ],
+    "audio": [
+      {
+        "index": 1,
+        "codec": "aac",
+        "sample_rate": 48000,
+        "channels": 2,
+        "channel_layout": "stereo",
+        "sample_fmt": "fltp",
+        "bit_depth": null,
+        "duration": 1.28,
+        "start_time": 0
+      }
+    ]
+  },
+  "warnings": [
+    {
+      "code": "COLOR_METADATA_MISSING",
+      "message": "색공간 메타데이터가 없습니다. 임의로 Rec.709로 가정하지 않습니다."
+    }
+  ],
+  "timings_ms": {
+    "validate_quick": 1,
+    "inspect": 1,
+    "setup": 0,
+    "audio_removed": 1,
+    "source_hash_before": 27,
+    "encode": 152,
+    "verify_output": 250,
+    "wait_source_hash": 0,
+    "hash_after": 9
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "issue": "Cancelled planar PCM decode leaves temporary files",
+  "error": {
+    "name": "AbortError",
+    "code": "ABORT_ERR",
+    "message": "The operation was aborted"
+  },
+  "sawChannelFile": true,
+  "outputExists": false,
+  "leftovers": [
+    {
+      "file": "D:\\news-editor\\research\\filmcraft-review-2026-10-25\\.pcm-abort-output.audio36952.f32.in.c0",
+      "bytes": 1310720
+    },
+    {
+      "file": "D:\\news-editor\\research\\filmcraft-review-2026-10-25\\.pcm-abort-output.audio36952.f32.in.c1",
+      "bytes": 1310720
+    },
+    {
+      "file": "D:\\news-editor\\research\\filmcraft-review-2026-10-25\\.pcm-abort-output.audio36952.f32.in.c2",
+      "bytes": 1310720
+    },
+    {
+      "file": "D:\\news-editor\\research\\filmcraft-review-2026-10-25\\.pcm-abort-output.audio36952.f32.in.c3",
+      "bytes": 1310720
+    },
+    {
+      "file": "D:\\news-editor\\research\\filmcraft-review-2026-10-25\\.pcm-abort-output.audio36952.f32.in.c4",
+      "bytes": 1310720
+    },
+    {
+      "file": "D:\\news-editor\\research\\filmcraft-review-2026-10-25\\.pcm-abort-output.audio36952.f32.in.c5",
+      "bytes": 1310720
+    },
+    {
+      "file": "D:\\news-editor\\research\\filmcraft-review-2026-10-25\\.pcm-abort-output.audio36952.f32.in.c6",
+      "bytes": 1310720
+    },
+    {
+      "file": "D:\\news-editor\\research\\filmcraft-review-2026-10-25\\.pcm-abort-output.audio36952.f32.in.c7",
+      "bytes": 1310720
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "label": "after",
+  "root": "D:\\news-editor",
+  "media": "D:\\news-editor\\research\\filmcraft-improvement-2026-10-25\\media\\synth-1080i2997-mpeg2-422-60s.mxf",
+  "size_bytes": 393707661,
+  "cpus": 12,
+  "started_at": "2026-10-25T05:52:27.827Z",
+  "t_ms": {
+    "api_add": 215,
+    "first_original_byte": 614,
+    "first_frame": 725,
+    "late_seek_frame": 924,
+    "hash_done": 1035,
+    "overview": 2787,
+    "original_stream_end": 4250
+  },
+  "info": {
+    "duration": 60.026633,
+    "video": [
+      {
+        "codec": "mpeg2video",
+        "w": 1920,
+        "h": 1080,
+        "pix": "yuv422p",
+        "vfr": false,
+        "field": "tt"
+      }
+    ],
+    "audio": [
+      {
+        "codec": "pcm_s24le",
+        "ch": 2
+      }
+    ]
+  },
+  "total_frames": 1799,
+  "original_stream_bytes": 36170067,
+  "original_stream_kind": "proxy(growing)",
+  "status_latency_ms": {
+    "n": 131,
+    "errors": 0,
+    "p50": 1.4,
+    "p95": 10.6,
+    "max": 101
+  },
+  "server": {
+    "eld_ms": {
+      "p50": 15.03,
+      "p95": 16.11,
+      "p99": 27.43,
+      "max": 114.16,
+      "mean": 12.78
+    },
+    "rss_mb": 123,
+    "peak_rss_mb": 159,
+    "heap_mb": 9,
+    "external_mb": 12,
+    "array_buffers_mb": 9
+  }
+}

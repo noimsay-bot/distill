@@ -2,6 +2,7 @@
 // 결과: 원음 / 처리 결과 / 제거된 성분(원음 − 결과) 3개 WAV + 화면용 파형. 레벨 보정(정규화)은 하지 않는다
 // (A/B 비교 시 같은 레벨 조건 유지 — §4 작업 규칙).
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { isAudioActive, needsFullContext, processAudio, removedComponent, waveformPeaks } from './audio.mjs';
@@ -42,7 +43,9 @@ export function writeWavF32(file, channels, sampleRate) {
 
 // project의 첫 클립 audio_restore 설정으로 [start, start+duration) 구간을 처리한다.
 // outDir에 orig.wav / processed.wav / removed.wav를 쓴다.
-export async function previewAudio(project, { start = 0, duration = 10, outDir, signal } = {}) {
+// io(D-087, 선택 — 지속 미리듣기 작업자): { decode(file, opts) = 캐시한 decodePcm, process(key, compute) = 같은 입력·같은 설정의 처리 결과 재사용 }.
+// 없으면 예전처럼 매번 디코드·처리한다. 처리 계산(processAudio)과 자르는 위치는 어느 쪽이든 같다
+export async function previewAudio(project, { start = 0, duration = 10, outDir, signal, io = null } = {}) {
   const clip = project.clips[0];
   const src = clip && project.sources.find((s) => s.id === clip.source_id);
   if (!src) throw new EngineError('PROJECT_INVALID', '프로젝트에 원본이 없습니다.', 2);
@@ -93,16 +96,19 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
   if (!(want.end > want.start)) throw new EngineError('NO_AUDIO_IN_RANGE', `${start.toFixed(3)}~${end.toFixed(3)}초에는 원본 음성이 없습니다(음성은 ${aStart.toFixed(3)}~${aEnd.toFixed(3)}초).`, 2);
   if (want.start > start + 0.0005 || want.end < end - 0.0005) warnings.push({ code: 'AUDIO_PARTLY_ABSENT', message: `원본 음성은 ${aStart.toFixed(3)}~${aEnd.toFixed(3)}초에만 있습니다. 미리듣기는 ${want.start.toFixed(3)}~${want.end.toFixed(3)}초이고 그 밖은 음성이 없는 구간입니다(무음으로 채우지 않음).` });
   // 클립 전체: 렌더(render.mjs)와 같은 디코드 인수(전체면 자르지 않음)
-  const all = await decodePcm(audioFile, full ? (range.full ? { signal } : { start: range.start, end: range.end, signal }) : { start: ds, end: de, signal });
+  const decodeArgs = full ? (range.full ? {} : { start: range.start, end: range.end }) : { start: ds, end: de };
+  const all = io ? await io.decode(audioFile, { ...decodeArgs, signal }) : await decodePcm(audioFile, { ...decodeArgs, signal });
   const clipStartSec = all.startSec ?? aStart; // 버퍼 첫 표본의 미디어 시각(키프레임·잡음 샘플 위치도 이 기준)
   // 효과가 꺼져 있으면 처리하지 않는다(결과 = 원음, 샘플 동일)
-  const done = isAudioActive(filter)
-    ? processAudio(all.channels, all.sampleRate, params, {
-        clipStartSec,
-        matchRefs: await prepareMatch(params, audioFile, { channels: all.channels.length, signal }),
-        separations: await prepareSeparation(params, all.channels, all.sampleRate, { signal }),
-      })
-    : { channels: all.channels, pipeline: ['bypass'], warnings: [], stats: null };
+  const compute = async () => processAudio(all.channels, all.sampleRate, params, {
+    clipStartSec,
+    matchRefs: await prepareMatch(params, audioFile, { channels: all.channels.length, signal, decode: io?.decode }),
+    separations: await prepareSeparation(params, all.channels, all.sampleRate, { signal }),
+  });
+  // 처리 결과 재사용 키: 같은 원본 PCM(io.decode가 정한 키)·같은 설정·같은 시작 시각. 톤 맞추기 기준 파일은 크기·수정 시각까지
+  const done = !isAudioActive(filter)
+    ? { channels: all.channels, pipeline: ['bypass'], warnings: [], stats: null }
+    : io ? await io.process([all.key, params, clipStartSec, matchStamp(params)], compute) : await compute();
   const a0 = Math.max(0, Math.round((want.start - clipStartSec) * all.sampleRate)), a1 = Math.min(all.channels[0].length, a0 + Math.round((want.end - want.start) * all.sampleRate));
   const bufStart = clipStartSec + a0 / all.sampleRate; // 화면 재생 위치 = bufStart + 재생한 표본 / sr
   const cutTo = (chs) => chs.map((x) => x.subarray(a0, a1));
@@ -146,6 +152,85 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
     channel_peaks: pcm.channels.map((x, c) => ({ orig: waveformPeaks(x, BUCKETS), processed: waveformPeaks(res.channels[c], BUCKETS), removed: waveformPeaks(removed[c], BUCKETS) })),
     files,
   };
+}
+
+// 톤 맞추기 기준 파일의 식별(경로·크기·수정 시각) — 처리 결과 재사용 키에 넣는다(기준 파일이 바뀌면 다시 처리)
+function matchStamp(params) {
+  const refs = [params.match, ...(params.channel_params || []).map((c) => c?.match)].filter((m) => m?.ref_path).map((m) => path.resolve(m.ref_path));
+  return [...new Set(refs)].map((f) => { try { const s = fs.statSync(f); return `${f}|${s.size}|${Math.round(s.mtimeMs)}`; } catch { return `${f}|missing`; } });
+}
+
+// 지속 미리듣기 작업자(D-087)의 앞단 — 서버가 하나 만들어 쓴다. 한 번에 하나만 처리하고, 기다리는 동안 새 요청이 오면 기다리던 것은 버린다(SUPERSEDED).
+// 취소: 디코드 중이면 ffmpeg를 끊고, 처리(동기 계산) 중이라 1.5초 안에 끝나지 않으면 작업자를 끝낸다(캐시는 처음부터).
+export function createAudioPreviewClient({ budgetBytes = audioCacheBudget() } = {}) {
+  let worker = null, seq = 0, inflight = null, queued = null;
+  const pending = new Map();
+  const stats = { worker_restarts: 0, superseded: 0, cancelled: 0 };
+  function ensure() {
+    if (worker) return worker;
+    const w = new Worker(new URL('./audio_preview_worker.mjs', import.meta.url), { workerData: { budgetBytes }, execArgv: [] });
+    w.on('message', (m) => {
+      const p = pending.get(m.id);
+      if (!p) return;
+      pending.delete(m.id);
+      if (!pending.size) w.unref();
+      if (inflight === m.id) { inflight = null; pump(); }
+      m.ok ? p.resolve(m.result) : p.reject(new EngineError(m.error.code || 'PREVIEW_FAILED', m.error.message, m.error.exitCode ?? 5));
+    });
+    const fail = (why) => {
+      if (worker !== w) return;
+      worker = null; inflight = null;
+      const e = new EngineError('PREVIEW_WORKER_FAILED', `미리듣기 작업자가 멈췄습니다: ${why}`, 5);
+      for (const [, p] of pending) p.reject(e);
+      pending.clear();
+      pump();
+    };
+    w.on('error', (e) => fail(e.message));
+    w.on('exit', (code) => fail(`종료 코드 ${code}`));
+    if (seq) stats.worker_restarts++;
+    return (worker = w);
+  }
+  function pump() {
+    if (inflight != null || !queued) return;
+    const q = queued;
+    queued = null;
+    const id = ++seq;
+    inflight = id;
+    pending.set(id, q);
+    const w = ensure();
+    w.ref();
+    w.postMessage({ id, type: 'preview', project: q.project, opts: q.opts });
+  }
+  return {
+    preview(project, opts) {
+      return new Promise((resolve, reject) => {
+        if (queued) { stats.superseded++; queued.reject(new EngineError('SUPERSEDED', '더 새 미리듣기 요청이 있어 이 요청은 건너뛰었습니다.', 2)); }
+        queued = { project: { ...project, history: [] }, opts, resolve, reject };
+        pump();
+      });
+    },
+    cancel() {
+      if (queued) { stats.cancelled++; queued.reject(new EngineError('CANCELLED', '미리듣기를 취소했습니다.', 130)); queued = null; }
+      const id = inflight, w = worker;
+      if (id == null || !w) return;
+      stats.cancelled++;
+      w.postMessage({ type: 'cancel', id });
+      setTimeout(() => { if (inflight === id && worker === w) { worker = null; inflight = null; const p = pending.get(id); pending.delete(id); p?.reject(new EngineError('CANCELLED', '미리듣기를 취소했습니다.', 130)); w.terminate(); pump(); } }, 1500).unref();
+    },
+    stats: () => new Promise((resolve) => {
+      if (!worker) return resolve({ client: { ...stats }, worker: null });
+      const id = ++seq;
+      pending.set(id, { resolve: (r) => resolve({ client: { ...stats }, worker: r }), reject: () => resolve({ client: { ...stats }, worker: null }) });
+      worker.ref();
+      worker.postMessage({ id, type: 'stats' });
+    }),
+    async close() { this.cancel(); const w = worker; worker = null; for (const [, p] of pending) p.reject(new EngineError('CANCELLED', '미리듣기를 닫았습니다.', 130)); pending.clear(); if (w) await w.terminate(); },
+  };
+}
+// 미리듣기 캐시 상한: NRS_AUDIO_CACHE_MB, 없으면 메모리의 4%(최소 256MB, 최대 768MB). 10분 4채널 48kHz PCM 한 벌이 약 460MB
+export function audioCacheBudget() {
+  const env = Number(process.env.NRS_AUDIO_CACHE_MB);
+  return Math.round((env > 0 ? env : Math.max(256, Math.min(768, (os.totalmem() / 1048576) * 0.04))) * 1048576);
 }
 
 // 같은 일을 작업자 스레드에서(서버용). 결과·오류는 previewAudio와 같다. signal로 취소하면 스레드를 끝낸다.

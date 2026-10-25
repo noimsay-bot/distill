@@ -1,0 +1,2 @@
+32 frames in 0.50s → 64.3 fps (sequential, via Mp4Source)
+½-res linear conversion 960x540: 5.2 ms

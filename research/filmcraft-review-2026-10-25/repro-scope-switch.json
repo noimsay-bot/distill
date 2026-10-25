@@ -1,0 +1,16 @@
+{
+  "issue": "Scope request races with source switch",
+  "attempts": [
+    {
+      "attempt": 0,
+      "switchedStatus": 200,
+      "scope": {
+        "status": 400,
+        "body": {
+          "error": "Cannot read properties of null (reading 'made_at')",
+          "code": "INTERNAL"
+        }
+      }
+    }
+  ]
+}

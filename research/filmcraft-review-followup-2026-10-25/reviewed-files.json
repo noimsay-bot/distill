@@ -1,0 +1,38 @@
+[
+  {
+    "path": "engine/render.mjs",
+    "sha256": "e8b98ff19461d9bcc658c98209fb89fb054085affc43d784c399ea646414212c"
+  },
+  {
+    "path": "engine/pcm.mjs",
+    "sha256": "fec8e86f432a0d1886a6b15f600c919169688c80c50603f28e3d7abfae147e36"
+  },
+  {
+    "path": "engine/tools.mjs",
+    "sha256": "c24d0f25febb7d5ddededafc739273d349241891889b8a253dc851fa9bef6dea"
+  },
+  {
+    "path": "engine/frame_client.mjs",
+    "sha256": "32e07fb686b676fb4a26e438122479cf8fa3ba4f279370dad52f85c1ae4ddb53"
+  },
+  {
+    "path": "engine/frame_worker.mjs",
+    "sha256": "cb26261af3055de6b3e86c5ac1e6e09edd654f86aeb1d39477c76f8fb86cdb64"
+  },
+  {
+    "path": "engine/frame_preview.mjs",
+    "sha256": "e0daf50c60e3d3406379a1ba237cc0728df8ef684908c0138c7850554f901948"
+  },
+  {
+    "path": "app/lib/restore_api.mjs",
+    "sha256": "cf419ebf261d42cf54e0393d812e3fc3fae2abe513d833fdc819ec867ff1ccd7"
+  },
+  {
+    "path": "app/public/restore.js",
+    "sha256": "ab96cda6a2ea01d1ba1d769a0940ef1fe37dfc56bf309005d49c61d8c3e4ec00"
+  },
+  {
+    "path": "tests/review_fixes.test.mjs",
+    "sha256": "a4f3f7995b1707025223d2542c4f4c2102d51ff8e843c8c4a4afc6917dda1f29"
+  }
+]

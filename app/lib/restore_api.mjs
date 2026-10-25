@@ -14,7 +14,9 @@
 //   POST /api/restore/preview  {start, duration}  미리듣기 3종 생성 + 파형
 //   GET  /api/restore/audio/(orig|processed|removed)
 //   GET  /api/restore/video                       원본 영상 재생용(브라우저가 못 여는 형식이면 표시 전용 H.264 프록시)
-//   POST /api/restore/frame    {frame}            프레임 1장 원본/보정 미리보기
+//   POST /api/restore/frame    {frame}            프레임 1장 원본/보정 미리보기(지속 작업자·캐시, D-085)
+//   POST /api/restore/scope    {src, kind}        마지막 프레임의 스코프 하나(보일 때만 계산)
+//   GET  /api/restore/perf                        미리보기 캐시·작업자 계측
 //   POST /api/restore/timestamps                 VFR 프레임별 재생 시각(파일 시작 기준 초)
 //   GET  /api/restore/image/(orig|orig_geom|processed|matte|<orig|processed>_<waveform|parade|vectorscope|histogram>)  orig_geom = 흔들림 보정과 같은 기하 변환만 한 원본(분할 비교용)
 //   POST /api/restore/auto     {tool, frame, channels?}  자동 복구 값 제안(audio | expo | dn | wb)
@@ -36,15 +38,16 @@ import path from 'node:path';
 import { validateAudioParams } from '../../engine/audio.mjs';
 import { validateExposureParams, validateMask } from '../../engine/exposure.mjs';
 import { inspect, inspectSource, videoTimestamps } from '../../engine/media_io.mjs';
-import { previewAudioIsolated } from '../../engine/preview.mjs';
+import { createAudioPreviewClient } from '../../engine/preview.mjs';
 import { addSource, createProject, loadProject, saveProject, validateProject } from '../../engine/project_store.mjs';
-import { renderProjectIsolated } from '../../engine/render.mjs';
+import { renderProjectIsolated, reusableRender } from '../../engine/render.mjs';
 import { DFN_VERSION, verifyDeepFilter } from '../../engine/separation.mjs';
 import { EngineError, requireTool } from '../../engine/tools.mjs';
 import { originSha, shotWorkingSource } from './restore_source.mjs';
 import { autoAudio, autoDenoise, autoExposure, autoWb } from '../../engine/auto.mjs';
 import { buildOverview } from '../../engine/overview.mjs';
-import { measureWbReference, previewVideoFrame, suggestColorKey, suggestNeutral } from '../../engine/video_render.mjs';
+import { measureWbReference, suggestColorKey, suggestNeutral } from '../../engine/video_render.mjs';
+import { createFramePreviewClient } from '../../engine/frame_client.mjs';
 import { validateDenoiseParams } from '../../engine/denoise.mjs';
 import { validateWbParams } from '../../engine/whitebalance.mjs';
 import { STAB_ANALYSIS_VERSION, analyzeShake, planStabilization, suggestStab, validateStabParams } from '../../engine/stabilize.mjs';
@@ -124,7 +127,11 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
   const sessionFile = path.join(workDir, 'restore-session.json');
   const previewDir = path.join(workDir, 'restore-preview');
   const frameDir = path.join(workDir, 'restore-frame');
-  let frameChain = Promise.resolve();
+  // 정지 프레임 미리보기: 메인 스레드 밖 작업자 하나 + 원본 프레임·분석·결과 캐시(D-085). 그림은 메모리에만(디스크에 쓰지 않음)
+  const framePv = createFramePreviewClient();
+  // 미리듣기: 지속 작업자 하나(음성 시간축·원본 PCM·처리 결과 재사용, D-087)
+  const audioPv = createAudioPreviewClient();
+  let frameImages = null, frameScopes = {}, frameKey = null, lastFrameTimings = null; // frameKey: 마지막 프레임의 작업자 결과 키(스코프 대상 확인)
   let frameTiming = null;
   const requireProject = () => {
     if (!st.project) throw new EngineError('NO_PROJECT', '먼저 파일을 열거나 프로젝트를 여세요.', 2);
@@ -187,6 +194,9 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     st.overview = null; // 개요(파형·썸네일)는 파일 항목에 기억해 두므로 지우지 않는다
     st.preview = null;
     st.frame = null;
+    frameImages = null; frameScopes = {}; frameKey = null;
+    audioPv.cancel();
+    framePv.reset().catch(() => {}); // 이전 파일의 진행 중 미리보기·디코더(ffmpeg)를 끊는다(캐시는 상한 안에서 그대로 — 원본 식별 키가 달라 섞이지 않음)
     rmQuiet(previewDir);
     rmQuiet(frameDir);
   };
@@ -387,6 +397,8 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
       case '/api/restore/exit': {
         if (st.job && !st.job.finished) throw new EngineError('BUSY', '렌더가 끝난 뒤 종료하세요.', 2);
         if (body.save) { await ensureAllHashed(); saveSession(); } else discardSession();
+        await framePv.close(); // 미리보기 작업자와 그 디코더(ffmpeg)를 닫는다
+        await audioPv.close();
         res.on('finish', () => onExit());
         return { ok: true, saved: !!body.save };
       }
@@ -518,12 +530,28 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
           validateWbParams(wf.params);
           wf.enabled = true;
         }
-        const job = frameChain.then(() => previewVideoFrame(pv, Number(body.frame), { outDir: frameDir, info: st.info, matte: ['face1', 'wb1', 'wb2'].includes(body.matte) ? body.matte : null, maxWidth: Number(body.max_width) || null }));
-        frameChain = job.catch(() => {});
-        const r = await job;
+        const n = Number(body.frame);
+        if (!Number.isInteger(n)) throw new EngineError('BAD_PARAM', '프레임 번호가 올바르지 않습니다.', 2);
+        const t0 = performance.now();
+        const { images, key, ...r } = await framePv.frame(pv, n, { info: st.info, matte: ['face1', 'wb1', 'wb2'].includes(body.matte) ? body.matte : null, maxWidth: Number(body.max_width) || null });
         stillActive(proj);
+        frameImages = Object.fromEntries(Object.entries(images).map(([k, b]) => [k, Buffer.from(b.buffer, b.byteOffset, b.byteLength)]));
+        frameScopes = {};
+        frameKey = key;
+        lastFrameTimings = { ...r.timings_ms, wall: Math.round(performance.now() - t0), cache: r.cache };
         st.frame = { ...r, made_at: Date.now(), wb_try: pv !== proj };
         return view();
+      }
+      case '/api/restore/scope': {
+        // 화면이 스코프 탭을 볼 때만: 마지막 프레임의 원본/처리 스코프(원본 쪽은 효과가 바뀌어도 재사용)
+        // 요청한 파일·프레임을 잡아 두고, 계산이 끝난 뒤에도 그대로일 때만 게시한다(파일 전환·새 프레임·초기화면 STALE — 지금 화면의 스코프를 덮지 않음)
+        const proj = requireProject(), fr = st.frame;
+        if (!fr) throw new EngineError('NO_FRAME', '프레임 미리보기를 먼저 만드세요.', 2);
+        const src = body.src === 'orig' ? 'orig' : 'processed', kind = ['waveform', 'parade', 'vectorscope', 'histogram'].includes(body.kind) ? body.kind : 'waveform';
+        const r = await framePv.scope(src, kind, frameKey);
+        if (st.project !== proj || st.frame !== fr) throw new EngineError('STALE', '다른 파일·프레임으로 바뀌어 이전 스코프 요청을 버렸습니다.', 2);
+        frameScopes[`${src}_${kind}`] = Buffer.from(r.png.buffer, r.png.byteOffset, r.png.byteLength);
+        return { summary: r.summary, src, kind, made_at: fr.made_at };
       }
       case '/api/restore/wb/measure': {
         // 기준 카드(D-078): 상자 아래 원본 픽셀 측정 → 제안(저장하지 않음)
@@ -613,7 +641,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
       case '/api/restore/preview': {
         const proj = requireProject();
         st.preview = null; // 미리듣기만 새로 — 타임라인 개요·프레임은 그대로 둔다
-        const r = await previewAudioIsolated(proj, { start: Number(body.start) || 0, duration: Number(body.duration) || 10, outDir: srcDir(previewDir, proj) });
+        const r = await audioPv.preview(proj, { start: Number(body.start) || 0, duration: Number(body.duration) || 10, outDir: srcDir(previewDir, proj) });
         stillActive(proj);
         st.preview = { ...r, made_at: Date.now() };
         return view();
@@ -640,7 +668,13 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
             job.phase = null;
           }
           if (ac.signal.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다.', 130);
-          return renderProjectIsolated(snapshot, output, { reportPath, removedOutput, overwrite: !!body.overwrite, signal: ac.signal, onProgress: (f) => (job.progress = f) });
+          // 같은 원본·같은 설정으로 이미 만든 결과(보고서 의존성 + 지금 원본 SHA-256 + 출력 SHA-256 일치)면 다시 렌더하지 않는다(D-089, D-090).
+          // 의존성은 같은데 지금 원본이 바뀌었거나 없으면 MEDIA_MISMATCH로 실패(기존 출력은 그대로 — 지우지도 완성본으로 보이지도 않는다)
+          job.stage = 'reuse_check';
+          const prior = await reusableRender(snapshot, output, reportPath, { removedOutput, signal: ac.signal });
+          if (ac.signal.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다.', 130);
+          if (prior) { job.stage = 'reused'; return prior; }
+          return renderProjectIsolated(snapshot, output, { reportPath, removedOutput, overwrite: !!body.overwrite, signal: ac.signal, onProgress: (f) => (job.progress = f), onStage: (s) => (job.stage = s) });
         })()
           .then((report) => Object.assign(job, { finished: true, ok: true, progress: 1, report }))
           .catch((e) => Object.assign(job, { finished: true, ok: false, error: { code: e.code || 'INTERNAL', message: e.message } }));
@@ -653,8 +687,8 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     return undefined;
   }
 
-  // 처리했으면 true, 이 서비스의 경로가 아니면 false
-  return async function handle(req, res, url) {
+  // 처리했으면 true, 이 서비스의 경로가 아니면 false. handle.close(): 미리보기 작업자 종료(시험·종료)
+  const handle = async function handle(req, res, url) {
     const p = url.pathname;
     if (!p.startsWith('/api/restore/')) return false;
     const thumb = p.match(/^\/api\/restore\/thumb\/(\d+)$/);
@@ -669,12 +703,16 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     }
     const image = p.match(/^\/api\/restore\/image\/(orig|orig_geom|processed|matte|(?:orig|processed)_(?:waveform|parade|vectorscope|histogram))$/);
     if (image) {
-      const file = st.frame?.files[image[1]];
-      if (!file || !fs.existsSync(file)) sendJson(res, 404, { error: '프레임 미리보기를 먼저 만드세요.', code: 'NO_FRAME' });
+      const buf = frameImages?.[image[1]] || frameScopes[image[1]];
+      if (!buf) sendJson(res, 404, { error: '프레임 미리보기를 먼저 만드세요.', code: 'NO_FRAME' });
       else {
-        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
-        fs.createReadStream(file).pipe(res);
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+        res.end(buf);
       }
+      return true;
+    }
+    if (p === '/api/restore/perf' && req.method === 'GET') {
+      sendJson(res, 200, { frame: lastFrameTimings, preview: await framePv.stats().catch((e) => ({ error: e.message })), audio: await audioPv.stats() });
       return true;
     }
     const audio = p.match(/^\/api\/restore\/audio\/(orig|processed|removed)$/);
@@ -704,4 +742,6 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     }
     return true;
   };
+  handle.close = () => Promise.all([framePv.close(), audioPv.close()]);
+  return handle;
 }

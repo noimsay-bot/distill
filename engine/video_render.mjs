@@ -343,15 +343,21 @@ export function frameThumb(buf, f) {
 }
 const thumbDist = (a, b) => { let s = 0; for (let k = 0; k < 64; k++) s += Math.abs(a[k] - b[k]); return s / 64; };
 // 미리보기(v3): 렌더와 같은 기준 — 이 프레임 앞뒤의 기준 프레임 두 장만 디코드해 같은 값을 만든다
-export async function anchorsAround(file, v, f, mask, p, total, transfer, n, { signal } = {}) {
+// decode(m) = 원본 프레임 m(기본: 새 ffmpeg). memo = { key(m) → 원본 프레임 식별 문자열, get, set } — 같은 원본 프레임·같은 마스크 모양·같은 선택 값이면 기준을 다시 만들지 않는다(D-085 미리보기 캐시)
+export async function anchorsAround(file, v, f, mask, p, total, transfer, n, { signal, decode = (m) => decodeFrame(file, v, m, { signal }), memo = null } = {}) {
   const step = anchorStep(v, total), i = Math.floor(n / step), list = [];
   for (const k of [i, i + 1]) {
     const m = k * step;
     if (k > i && total && m >= total) break;
+    // 기준 하나가 기대는 값: 그 원본 프레임, 그 프레임의 마스크 모양, 선택 규칙(범위·키·피부·알고리즘·명암 보존), 밑밝기 곡선
+    const mk = memo && `${memo.key(m)}|anchor|${JSON.stringify([mask.type, maskShapeAt(mask, m), p.feather || 0, p.expand || 0, p.key ?? null, p.skin_mask || 0, p.algorithm || null, p.shading || 0, transfer])}`;
+    const hit = mk && memo.get(mk);
+    if (hit) { list[k] = hit; continue; }
     let buf;
-    try { ({ buf } = await decodeFrame(file, v, m, { signal })); } catch (e) { if (k > i) break; throw e; } // 다음 기준 프레임이 끝 너머면 앞 기준만
+    try { ({ buf } = await decode(m)); } catch (e) { if (k > i) break; throw e; } // 다음 기준 프레임이 끝 너머면 앞 기준만
 
     list[k] = anchorOf(buf, m, f, mask, p, transfer);
+    if (mk) memo.set(mk, list[k]);
   }
   return { step, list };
 }
@@ -360,15 +366,19 @@ async function personAnchors(file, v, f, mask, p, total, transfer) {
   const anchors = [];
   await new Promise((resolve, reject) => {
     const ff = spawn(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', '-i', file, '-map', `0:${v.index}`, '-vf', `select=not(mod(n\\,${step}))`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', v.pix_fmt, 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    let pend = [], have = 0, k = 0, err = '';
+    let buf = null, off = 0, k = 0, err = '';
     ff.stderr.on('data', (d) => (err = (err + d).slice(-2000)));
+    // 청크를 프레임 버퍼에 바로 한 번씩 복사(예전: 청크마다 Buffer.concat — 큰 프레임에서 복사량이 제곱으로 늘었다, D-088)
     ff.stdout.on('data', (d) => {
-      pend.push(d); have += d.length;
-      while (have >= f.frameSize) {
-        const all = Buffer.concat(pend), buf = Buffer.from(all.subarray(0, f.frameSize));
-        pend = [all.subarray(f.frameSize)]; have -= f.frameSize;
-        const n = k++ * step;
-        anchors.push(anchorOf(buf, n, f, mask, p, transfer));
+      for (let o = 0; o < d.length;) {
+        buf ??= Buffer.allocUnsafe(f.frameSize);
+        const n = Math.min(d.length - o, f.frameSize - off);
+        d.copy(buf, off, o, o + n);
+        off += n; o += n;
+        if (off === f.frameSize) {
+          anchors.push(anchorOf(buf, k++ * step, f, mask, p, transfer));
+          buf = null; off = 0;
+        }
       }
     });
     ff.on('error', reject);
@@ -503,25 +513,28 @@ export async function previewChainFrame(project, n, { info, signal } = {}) {
   const out = r.active ? processChainFrame(r.chain, r.frames, r.center, n, r.stats) : r.orig;
   return { ...r, out };
 }
-async function previewSetup(project, n, { info, signal, mark = () => {} }) {
+// io(D-085, 선택): 원본 프레임을 캐시에서 받는 미리보기 서비스용 — { frames(start, count) → {frames}, decode(m) → {buf}, memo(기준 캐시) }.
+// 없으면 예전처럼 매번 새 ffmpeg로 디코드한다. 체인·처리 계산은 어느 쪽이든 같다.
+export async function previewSetup(project, n, { info, signal, mark = () => {}, io = null }) {
   const clip = project.clips[0];
   const src = project.sources.find((s) => s.id === clip.source_id);
   const total = clip.out_frame_exclusive ?? 0;
   if (!Number.isInteger(n) || n < 0 || (total && n >= total)) throw new EngineError('BAD_PARAM', `프레임 번호는 0~${total - 1} 사이여야 합니다.`, 2);
   const chain = await videoChainSetup(project, clip, info, { strict: false });
+  const aOpt = io ? { signal, decode: io.decode, memo: io.memo } : { signal };
   const ep = chain.steps.exposure?.params;
   if (ep && isV3(ep) && ((ep.skin_mask || 0) > 0 || ((ep.relight || 0) > 0 && ep.ev > 0)))
-    chain.steps.exposure.anchors = await anchorsAround(src.path, chain.v, chain.f, chain.steps.exposure.mask, ep, total, chain.steps.exposure.transfer.transfer, n, { signal });
+    chain.steps.exposure.anchors = await anchorsAround(src.path, chain.v, chain.f, chain.steps.exposure.mask, ep, total, chain.steps.exposure.transfer.transfer, n, aOpt);
   const wbPerson = chain.steps.wb?.items.find((s) => s.kind === 'v3' && s.plan.person?.shared && s.masks.face1);
   if (wbPerson) {
     if (chain.steps.exposure?.anchors && chain.steps.exposure.mask.id === 'face1') { wbPerson.personAnchors = chain.steps.exposure.anchors; wbPerson.anchorSource = 'masked_exposure'; }
-    else { wbPerson.personAnchors = await anchorsAround(src.path, chain.v, chain.f, wbPerson.masks.face1, wbPersonModelParams(wbPerson.plan.person), total, null, n, { signal }); wbPerson.anchorSource = 'white_balance'; }
+    else { wbPerson.personAnchors = await anchorsAround(src.path, chain.v, chain.f, wbPerson.masks.face1, wbPersonModelParams(wbPerson.plan.person), total, null, n, aOpt); wbPerson.anchorSource = 'white_balance'; }
   }
   mark('setup');
   const { f, v } = chain;
   const r = chain.radius;
   const start = Math.max(0, n - r);
-  const { frames } = await decodeFrames(src.path, v, start, n - start + r + 1, { signal });
+  const { frames } = io ? await io.frames(start, n - start + r + 1) : await decodeFrames(src.path, v, start, n - start + r + 1, { signal });
   mark('decode');
   const center = n - start;
   if (!frames[center]) throw new EngineError('DECODE_FAILED', `프레임 ${n}을 읽지 못했습니다.`, 5);
@@ -603,7 +616,7 @@ export async function previewVideoFrame(project, n, { outDir, info, signal, matt
 }
 
 // 마스크 하나의 최종 선택 영역(alpha)을 흑백 PNG로 (최대 폭 960)
-function matteImage(project, clip, n, f, buf, id) {
+export function matteImage(project, clip, n, f, buf, id) {
   const mask = project.masks.find((m) => m.id === id);
   if (!mask) throw new EngineError('BAD_MASK', `마스크 ${id}가 없습니다.`, 2);
   let opt, key, skin = 0;
@@ -886,11 +899,18 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
     // t+1 이후 작업은 t−R 프레임을 쓰지 않는다
     win.delete(t - R);
   };
+  // 단계별 대기 시간(D-088): 디코더 출력을 기다린 시간 · 처리 작업자를 기다린 시간 · 인코더(파이프 가득 참)를 기다린 시간 · 프레임 조립 복사량.
+  // timings_ms.encode 하나에 섞여 있던 것을 나눠 어디가 막히는지 본다(값은 겹치지 않는 메인 스레드 대기 시간)
+  const tm = { decode_wait_ms: 0, worker_wait_ms: 0, encoder_wait_ms: 0, assemble_ms: 0, assembled_bytes: 0 };
   const writeNext = async () => {
+    let t = performance.now();
     const r = await results.get(written);
+    tm.worker_wait_ms += performance.now() - t;
     results.delete(written);
     mergeChainStats(stats, r.stats);
+    t = performance.now();
     if (!enc.stdin.write(r.out)) await new Promise((res) => enc.stdin.once('drain', res));
+    tm.encoder_wait_ms += performance.now() - t;
     written++;
     if (totalFrames) onProgress?.(Math.min(0.99, written / totalFrames));
   };
@@ -901,17 +921,27 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
       dispatch(dispatched++);
     }
   };
-  let pending = Buffer.alloc(0);
+  // 디코더 출력 청크(파이프 단위, 보통 64KB)를 지금 채우는 프레임의 공유 메모리에 바로 복사한다 — 바이트마다 한 번.
+  // 예전에는 청크마다 Buffer.concat으로 모아 프레임 하나에 (프레임 크기 / 청크 크기)²에 비례하는 복사가 일었다(4K 10bit 4:2:2 33MB 프레임이면 수 GB)
+  let cur = null, curView = null, curOff = 0;
   try {
+    let t = performance.now();
     for await (const chunk of dec.stdout) {
-      pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
-      while (pending.length >= f.frameSize) {
-        const sab = new SharedArrayBuffer(f.frameSize);
-        new Uint8Array(sab).set(pending.subarray(0, f.frameSize));
-        win.set(decoded++, sab);
-        pending = pending.subarray(f.frameSize);
-        await pump();
+      tm.decode_wait_ms += performance.now() - t;
+      const t0 = performance.now();
+      for (let o = 0; o < chunk.length;) {
+        if (!cur) { cur = new SharedArrayBuffer(f.frameSize); curView = new Uint8Array(cur); curOff = 0; }
+        const n = Math.min(chunk.length - o, f.frameSize - curOff);
+        curView.set(chunk.subarray(o, o + n), curOff);
+        curOff += n; o += n; tm.assembled_bytes += n;
+        if (curOff === f.frameSize) {
+          win.set(decoded++, cur);
+          cur = null;
+          tm.assemble_ms += performance.now() - t0;
+          await pump();
+        }
       }
+      t = performance.now();
     }
     eof = true;
     if (!signal?.aborted) {
@@ -936,9 +966,9 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
   signal?.removeEventListener('abort', kill);
   const aborted = !!signal?.aborted;
   const warnings = [...chain.warnings, ...chainWarnings(chain, stats)];
-  if (pending.length) warnings.push({ code: 'PARTIAL_FRAME', message: '디코더 출력 끝에 불완전한 프레임 데이터가 있어 버렸습니다.' });
+  if (cur && curOff) warnings.push({ code: 'PARTIAL_FRAME', message: '디코더 출력 끝에 불완전한 프레임 데이터가 있어 버렸습니다.' });
   const pipeline = [`decode:${v.codec}→rawvideo ${f.pixFmt} (원본 형식 유지)`, ...chainPipeline(chain), `encode:ffv1 lossless ${f.pixFmt} field_mode=${field}`, audio ? 'audio:processed' : 'audio:stream-copy'];
   const code = dc === 0 && ec === 0 ? 0 : 1;
   if (pts) pipeline.push(`timestamps:source-frame-PTS → MKV 1ms (검증 허용오차 0.501ms), ${audio ? `audio:processed at source audio start ${(audio.start || 0).toFixed(6)}s` : 'audio:original-PTS'}`);
-  return { code, aborted, stderr: `${decErr}\n${encErr}`, frames: emitted, stats, warnings, pipeline, threads: pool.size, sourcePts: pts };
+  return { code, aborted, stderr: `${decErr}\n${encErr}`, frames: emitted, stats, warnings, pipeline, threads: pool.size, sourcePts: pts, timings: { decode_wait_ms: Math.round(tm.decode_wait_ms), worker_wait_ms: Math.round(tm.worker_wait_ms), encoder_wait_ms: Math.round(tm.encoder_wait_ms), assemble_ms: Math.round(tm.assemble_ms), assembled_mb: Math.round(tm.assembled_bytes / 104857.6) / 10, frame_mb: Math.round(f.frameSize / 104857.6) / 10 } };
 }

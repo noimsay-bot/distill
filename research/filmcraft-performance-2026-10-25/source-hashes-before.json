@@ -1,0 +1,230 @@
+[
+  {
+    "file": "D:\\news-editor\\app\\server.mjs",
+    "sha256": "7fc2a9e2dee1bb3d814329604f1dcfa5a91e30c7918a4d7e4a66c43d5a9744a5"
+  },
+  {
+    "file": "D:\\news-editor\\app\\lib\\analyzer.mjs",
+    "sha256": "95ca673f6525d703a3177c861c612cbb7e0b2819dc96ad1bb9d3baf62a4207c2"
+  },
+  {
+    "file": "D:\\news-editor\\app\\lib\\browser_proxy.mjs",
+    "sha256": "62ada77c80e25a43fe892bd2da6839100c95fad6241c515235257c7589e4063b"
+  },
+  {
+    "file": "D:\\news-editor\\app\\lib\\export_preset.mjs",
+    "sha256": "07881fc75c53d7a66c7c99f95ddb88fd22e238c251a296ed57db1c8955348a8d"
+  },
+  {
+    "file": "D:\\news-editor\\app\\lib\\file_dialog.mjs",
+    "sha256": "11a5bd35e90a12c517129eddc5258239bfd6d448bf116f7e6f079a9a7644eb5a"
+  },
+  {
+    "file": "D:\\news-editor\\app\\lib\\folder_tree.mjs",
+    "sha256": "8b5f6aae766feaba09442cdae692ca35c0d0bdca7490c68f6ae18d35865f377e"
+  },
+  {
+    "file": "D:\\news-editor\\app\\lib\\hdr.mjs",
+    "sha256": "e754cc6920a09323d144ce9a8beaba7fe7b087d4376873f480c1ff5f5a42a1ee"
+  },
+  {
+    "file": "D:\\news-editor\\app\\lib\\library.mjs",
+    "sha256": "eeb5f74ad1defb73651a1982171ef15da528a209729960220c2dbde3f1ddb779"
+  },
+  {
+    "file": "D:\\news-editor\\app\\lib\\p2.mjs",
+    "sha256": "f25b9ec2c51e433a0d3834567d440c9c34476c8841cd1e3157256021e8f13d9d"
+  },
+  {
+    "file": "D:\\news-editor\\app\\lib\\paths.mjs",
+    "sha256": "fdf787fdf66f7128eb579820a65337214735ff1daecee8f1debff508265339c1"
+  },
+  {
+    "file": "D:\\news-editor\\app\\lib\\project.mjs",
+    "sha256": "70d4ad687da73f722b4aa878d68f368c7e347529f2b04e1801f7dea4ddd62d4c"
+  },
+  {
+    "file": "D:\\news-editor\\app\\lib\\restored_clip.mjs",
+    "sha256": "ee09706fae5fb47024f72f24cd8af95adbe32086b689da29fa4022ad7f699925"
+  },
+  {
+    "file": "D:\\news-editor\\app\\lib\\restore_api.mjs",
+    "sha256": "49d044ae36ad5f7e6a245a1a662e4010da02e184057004d41aa121d8082f8396"
+  },
+  {
+    "file": "D:\\news-editor\\app\\lib\\restore_source.mjs",
+    "sha256": "8e0fd0c4f5c20f326c72267a217f84c3ab70c521a0b20f64226244beccfd20da"
+  },
+  {
+    "file": "D:\\news-editor\\app\\lib\\shotxml.mjs",
+    "sha256": "e617609502baab40c6d374cc10b2077ec70b1188efb2cda34582ebf55865c93c"
+  },
+  {
+    "file": "D:\\news-editor\\app\\lib\\voice.mjs",
+    "sha256": "ac8278f883322542ee461303d0cd61d72412ee5a4a64ea034b97a5c9053c6890"
+  },
+  {
+    "file": "D:\\news-editor\\app\\public\\bin.js",
+    "sha256": "cdc870c18d13c4fe68d45aef2f702b66b0d7bcf6c2b12e1bd056626b4454fb7c"
+  },
+  {
+    "file": "D:\\news-editor\\app\\public\\card_geom.js",
+    "sha256": "2d679c5ae63ada1350f5f48b448b3fbca86d7631aedfcbe98fb3a2ea4761bf8f"
+  },
+  {
+    "file": "D:\\news-editor\\app\\public\\fc-theme.css",
+    "sha256": "ece9327cfe7fafadf1ae59420ffa76762b941fa1df75baf209a915eb0e76bd2c"
+  },
+  {
+    "file": "D:\\news-editor\\app\\public\\index.html",
+    "sha256": "87b76a77465dd5d83deaae6cd4ccd0d0cb4bfc1ec8e769466c8e93a01feb9d5a"
+  },
+  {
+    "file": "D:\\news-editor\\app\\public\\mask_geom.js",
+    "sha256": "1098a619bc4eb6a9b4e2594968bb625a10b073b3ecc8cbbfcbc58ceff203fe2f"
+  },
+  {
+    "file": "D:\\news-editor\\app\\public\\restore.js",
+    "sha256": "53acdb155da0417dc9eb5bca25090af8db67e503211cf0e7b8018b96ac3ddcfc"
+  },
+  {
+    "file": "D:\\news-editor\\app\\public\\seq.js",
+    "sha256": "55eebd8d449f7933a667792a8b01fc726da2c9a58c9475ddf350cf1cb860cc2d"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\audio.mjs",
+    "sha256": "a0f221a8a99136e5ea656a9d650f376d4dfd8539805025e3ea9e76ba9d7afc21"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\audio_match.mjs",
+    "sha256": "7bfc93a48ccd6d6997e6bd76bd2b9de8d3cbd3f2cd56dcb5284eb6bb489a1a9a"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\auto.mjs",
+    "sha256": "0f6eea3b994577e75ee222f3350ffbff97275eefbbe740f56c7105881da831b5"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\checks.mjs",
+    "sha256": "06c01f116727d2ffef1c7f2041cad7acd6d6e881e47ed30dc5acfffafe5b1c21"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\colorkey.mjs",
+    "sha256": "e9dc76d7b9ed9107ce5a63816a42933bdfbc292e6968f1dec431c7b76342b8be"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\denoise.mjs",
+    "sha256": "dfca693018ae19cb3c9a6c7e26289767a64c5484ed16799a3e2d4ce83c753dc5"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\exposure.mjs",
+    "sha256": "dd679a52645732147b6230b86a98994eee492f8446afe16421292aba073e8361"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\face.mjs",
+    "sha256": "2b2e54b5b554058e59e279ba7b9090fcfb9993f9ce786f7a81e724c85228faf1"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\fixtures.mjs",
+    "sha256": "4eb4f819f223dd6078b47e4693836e6416d95a5ec35645adbf37ccceccc56a9f"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\hash.mjs",
+    "sha256": "aea53c1d34be727e11e86c723b05490552b3d467706a9279349ff8b10c14390f"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\loudness.mjs",
+    "sha256": "0217332b9a82052d3eed38210acb16e76d58b93f96c47e7497785fb5f6c3c678"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\media_io.mjs",
+    "sha256": "6259bb0ffbf7858e14ab8128b02a7da716d0dad6b226afb86f00102fda9e57b1"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\overview.mjs",
+    "sha256": "cd1d9bce6c92a4078989e98b9cbf5e51b89bf70586340139903e5886589b061d"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\pcm.mjs",
+    "sha256": "622c020def329a2a28798b5d218a14cf02cff1db34c96ac2c12d44442051bf91"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\png.mjs",
+    "sha256": "4010cfd2eb47379c1647c5face70d91be2dab4fc2e19a1a510dc9d0bca99bf29"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\preview.mjs",
+    "sha256": "1b61f09265082d57940dd6efbee1e855db5b36f53f495de0114432ece9bf7cf3"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\preview_worker.mjs",
+    "sha256": "5d49a2d472e0adb05c33c06fe356f83c70408bb657435b0969cb1b729814df70"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\project_store.mjs",
+    "sha256": "03de38f3ba9a33faf030c83b83c808f6706e8e25c1385da3f93d754e32c71472"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\render.mjs",
+    "sha256": "c97cd705e09620cb3c17b1f10f94a22b7c58b54d942081a459078844d8561ae6"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\render_worker.mjs",
+    "sha256": "cc24ecf6f2717c45aa4c14bf97ddf5cf9f7f6b8abc52581acf843a142051a83f"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\safety.mjs",
+    "sha256": "5b5450e6e147fa5ca4f45c490d5d34c780623671664ade8a5004c0ad6c11cf56"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\scopes.mjs",
+    "sha256": "6826c8fd3ffa536db242a096968b99348c32ad4ea11e492a34d22dd446a5342d"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\selftest.mjs",
+    "sha256": "ccd462a861d7011f288f3e81e2d28fdf44e35bd77fbb9ecf5f086528f967f1e4"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\separation.mjs",
+    "sha256": "fe4386f1fa40071a28cd78545cd5acefd0960d09e20a49177dc8a737a2df4c79"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\stabilize.mjs",
+    "sha256": "0a2dffaebde7734ca4d6b995bcf0b950d53f6392c2cf1db407ef10ee2e8395ef"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\stabilize_v2.mjs",
+    "sha256": "b4052cbfae47a3ebf41c71a3cb27943d02b730bf9de81b5e1ccf204e1047b34c"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\tools.mjs",
+    "sha256": "c464aa24e459a0665aa9337e071f74ac73e2d3e1ccdbcbb56d53b9476dd2d137"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\version.mjs",
+    "sha256": "ef4226e39b98d238386a0f1c762dda03e528988ef4c0cb65bb0f92905bfbe317"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\video_render.mjs",
+    "sha256": "e4aca7cb46ff626b948e5b12b51e03f6249e0e340a790fe079aab789506c13b5"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\video_worker.mjs",
+    "sha256": "56b10d86f0015e84765f608bc14a2c0e3b5b0f4770b648f0bedbf48b078a03bf"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\wand.mjs",
+    "sha256": "dc62cf34ab1029f52f97c49660e2324c1180b3c85c209910d0ba000584504a01"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\whitebalance.mjs",
+    "sha256": "2a963d74a3d85a1f195921683f0e5089dae42eb8e03b9ab0103d877752d4e02e"
+  },
+  {
+    "file": "D:\\news-editor\\engine\\whitebalance_v3.mjs",
+    "sha256": "d0909d6c768c92ccf6696d4b710e222b3066e92a3d9533464c36396362083cc2"
+  },
+  {
+    "file": "D:\\news-editor\\cli\\restoration-cli.mjs",
+    "sha256": "b17a55d7e87e554f9916e0769a488bb25464e770540a132d7ac9aa1821c20061"
+  }
+]

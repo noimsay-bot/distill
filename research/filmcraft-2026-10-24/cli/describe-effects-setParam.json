@@ -1,0 +1,10 @@
+{
+  "defaultShortcut": null,
+  "enabled": false,
+  "id": "effects.setParam",
+  "label": "Set Effect Parameter",
+  "menu": [],
+  "params": "{\"clip\":id,\"effect\":\"motion\"|index,\"param\":str,\"mask\":n?,\"value\":num|[x,y]|\"#rrggbb\"|bool|path|\"option name\" (a choice takes its index or its name),\"time\":ticks? (where the keyframe goes when the parameter is animated, kept there even outside the clip; default: the playhead, pinned to the clip; a parameter that is not animated gets a new static value whatever the time),\"keyframe\":bool? (true: write a keyframe at `time` and animate the parameter),\"merge\":bool|key?,\"begin\":bool?}",
+  "shortcut": null,
+  "shortcuts": []
+}

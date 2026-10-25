@@ -1,0 +1,23 @@
+{
+  "issue": "Render reuse bypasses current source validation",
+  "validation": {
+    "ok": false,
+    "issues": [
+      {
+        "code": "SOURCE_CHANGED",
+        "source_id": "src1",
+        "message": "원본 크기가 바뀌었습니다: D:\\news-editor\\research\\filmcraft-review-2026-10-25\\reuse-owned-source.mp4"
+      }
+    ]
+  },
+  "freshRenderCode": "MEDIA_MISMATCH",
+  "reuseAcceptedChangedSource": true,
+  "apiAfterSourceChange": {
+    "ok": true,
+    "stage": "reused",
+    "reused": {
+      "at": "2026-10-25T11:53:37.576Z",
+      "note": "같은 원본·같은 설정으로 만든 결과가 이미 있어 다시 렌더하지 않았습니다(출력 SHA-256 다시 확인)."
+    }
+  }
+}

@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { lowerPriority } from '../../engine/tools.mjs';
 
 const pending = new Map(); // 출력 경로 → { tmp, job }
 const running = []; // 지금 만드는 ffmpeg(오래된 순)
@@ -63,6 +64,7 @@ export async function proxyState(shot, cacheDir, { ffmpeg, ffprobe }) {
   state.job = new Promise((resolve) => {
     // ultrafast + 조각 MP4: 쓰는 동안 앞부분부터 재생 가능. GOP 15 = 0.5초마다 키프레임(이동이 정확하게)
     const p = spawn(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-i', src, ...(shot.audio ? ['-i', shot.audio, '-map', '0:v:0', '-map', '1:a:0'] : ['-map', '0:v:0', '-map', '0:a:0?']), ...(playable ? ['-c:v', 'copy'] : ['-vf', 'scale=-2:540:flags=fast_bilinear,format=yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', String(THREADS), '-crf', '24', '-g', '15', '-fps_mode', 'passthrough']), ...(shot.audioFilter ? ['-af', shot.audioFilter] : []), '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '500000', '-f', 'mp4', tmp], { windowsHide: true, stdio: 'ignore' });
+    lowerPriority(p); // 백그라운드(D-086): 만드는 동안 보정 미리보기·탐색 디코드가 CPU를 먼저 쓴다
     running.push(p);
     p.on('close', (code) => {
       const i = running.indexOf(p);

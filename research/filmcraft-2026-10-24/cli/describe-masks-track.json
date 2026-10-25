@@ -1,0 +1,10 @@
+{
+  "defaultShortcut": null,
+  "enabled": false,
+  "id": "masks.track",
+  "label": "Track Selected Mask",
+  "menu": [],
+  "params": "{\"clip\":id?,\"effect\":index|id?,\"mask\":n?,\"direction\":\"forward\"|\"backward\"?,\"frames\":n?,\"method\":\"position|positionRotation|positionScaleRotation\"?,\"wait\":bool?}",
+  "shortcut": null,
+  "shortcuts": []
+}

@@ -556,6 +556,7 @@
     const p = curPreset();
     $('presetDesc').textContent = p ? p.desc : '';
     fillPresetForm(p);
+    renderExportSummary();
   }
   function fillPresetForm(p) {
     if (!p) return;
@@ -601,8 +602,9 @@
     status($('vcStatus'), busy ? `보이스 아이솔레이션 중 · ${v.done}/${v.total} 채널${v.failed ? ` · 실패 ${v.failed}` : ''}` : `보이스 아이솔레이션 준비 완료 · ${v.done - v.failed}/${v.total} 채널`, busy ? '' : 'ok');
   }
   function updateExport(ex) {
+    renderTimelineJob(ex);
     $('exProgress').firstElementChild.style.width = `${ex.percent}%`;
-    if (!ex.finished) { status($('exStatus'), ex.phase === 'verify' ? '출력 파일 검증 중(ffprobe)…' : ex.phase === 'finalize' ? '마무리 중(오디오 트랙·타임코드)…' : `출력 중… ${ex.percent}%`); return; }
+    if (!ex.finished) { status($('exStatus'), ex.phase === 'verify' ? '출력 파일 검증 중(ffprobe)…' : ex.phase === 'finalize' ? '마무리 중(오디오 트랙·타임코드)…' : ex.phase === 'report' ? '보고서·출력 SHA-256…' : `출력 중… ${ex.percent}%`); return; }
     $('exportBtn').disabled = !window.seqHasClips?.();
     $('xCancelBtn').style.display = 'none';
     $('exProgress').style.display = 'none';
@@ -615,6 +617,42 @@
       $('openOut').onclick = (e) => { e.preventDefault(); api('/api/reveal', { path: ex.target }); };
       showVerify(ex);
     } else status($('exStatus'), '출력 실패 또는 중지됨. 로그는 서버 창을 확인하세요.', 'err');
+  }
+
+  // ---------------- 내보내기 화면: 타임라인 출력 요약(실제 프리셋 값·타임라인·출력 경로 상태) · 작업 상태
+  const SCAN = { tff: '인터레이스 TFF(위 필드 먼저)', bff: '인터레이스 BFF(아래 필드 먼저)', progressive: '프로그레시브 — 인터레이스 원본은 melt가 디인터레이스' };
+  let xPath = { key: null, v: null };
+  function renderExportSummary() {
+    if (window.xTarget?.() !== 'timeline') return;
+    const p = curPreset(), s = window.seqSummary?.() || { clips: 0 };
+    const img = $('xPrevImg');
+    if (s.first) { img.src = `/api/icon/${s.first}`; img.style.display = ''; $('xPrevEmpty').style.display = 'none'; }
+    else { img.removeAttribute('src'); img.style.display = 'none'; $('xPrevEmpty').style.display = ''; $('xPrevEmpty').textContent = '타임라인에 클립이 없습니다.'; }
+    const target = `${$('outDir').value.replace(/[\\/]+$/, '')}\\${fileBase()}.mxf`;
+    const rows = [
+      ['출력', `<span class="mono">${esc(target)}</span>`],
+      ['형식', 'MXF OP1a · MPEG-2 (XDCAM 계열)'],
+      p && ['영상', `1920×1080 · 29.97 fps(프로젝트) · ${esc(p.pix_fmt === 'yuv422p' ? '4:2:2' : '4:2:0')} · ${p.video_bitrate_mbps} Mbps CBR · GOP ${p.gop}/B ${p.b_frames}`],
+      p && ['필드', esc(SCAN[p.scan] || p.scan)],
+      p && ['음성', `${p.audio_codec === 'pcm_s24le' ? 'PCM 24bit' : 'PCM 16bit'} · 48 kHz · ${p.audio_layout === 'mono_tracks' ? '모노 트랙 2개(CH1 · CH2)' : '스테레오 트랙 1개'}`],
+      p && ['타임코드', p.drop_frame ? '드롭프레임' : '논드롭'],
+      ['타임라인', s.clips ? `클립 ${s.clips}개 · ${s.tc}${s.restored ? ` · 복구 결과 ${s.restored}개 사용` : ''}` : '<span class="warn">클립 없음</span>'],
+      ['원본', '읽기만 함 · 출력 뒤 ffprobe로 다시 읽어 프리셋과 대조(.export_report.json)'],
+      ['경로 상태', `<span id="xPathT">${window.pathStatusText?.(xPath.key === target ? xPath.v : null, true) || '확인 중'}</span>`],
+    ].filter(Boolean);
+    $('xSumTimeline').innerHTML = rows.map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join('');
+    if (xPath.key !== target) {
+      xPath = { key: target, v: null };
+      api('/api/path-status', { path: target, file: true }).then((v) => { if (xPath.key === target) { xPath.v = v; const el = $('xPathT'); if (el) el.innerHTML = window.pathStatusText?.(v, true) || ''; } }).catch(() => {});
+    }
+  }
+  window.binRenderExportSummary = renderExportSummary;
+  for (const id of ['dateOn', 'phrase', 'content', 'outDir', 'reporter', 'camera']) $(id).addEventListener('input', renderExportSummary);
+  function renderTimelineJob(ex) {
+    const el = $('xJobTimeline');
+    if (!ex) { el.innerHTML = '<b>타임라인 출력</b><span class="faint">실행 중 아님</span>'; return; }
+    const phase = ex.phase === 'verify' ? '출력 검증(ffprobe, 최종 이름 전)' : ex.phase === 'finalize' ? '마무리(오디오 트랙·타임코드, 영상 다시 인코드 안 함)' : ex.phase === 'report' ? '보고서·SHA-256' : 'MPEG-2 인코드';
+    el.innerHTML = `<b>타임라인 출력</b>${!ex.finished ? `${esc(phase)} ${ex.percent ?? 0}%` : ex.ok ? `<span class="badge ok">완료</span> ${Math.round(ex.seconds)}초` : '<span class="badge bad">실패 또는 중지</span>'}`;
   }
 
   // 출력 검증 결과: 프리셋과 다른 항목은 빨간색, 읽지 못한 항목은 흐리게

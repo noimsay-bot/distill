@@ -38,12 +38,12 @@ async function makeP2LikeShot(ctx) {
   };
 }
 
-let ctx, server, base, shots;
+let ctx, server, base, shots, handle;
 before(async () => {
   ctx = await makeContext();
   // 빈 샷 흉내: P2처럼 영상만 있는 조각 2개 + 채널별 모노 음성(조각마다)
   shots = await makeP2LikeShot(ctx);
-  const handle = createRestoreService({ workDir: path.join(ctx.dir, 'work'), getShot: (n) => shots[n] || null });
+  handle = createRestoreService({ workDir: path.join(ctx.dir, 'work'), getShot: (n) => shots[n] || null });
   server = http.createServer(async (req, res) => {
     if (!(await handle(req, res, new URL(req.url, 'http://localhost')))) res.writeHead(404).end();
   });
@@ -52,8 +52,9 @@ before(async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
-after(() => {
+after(async () => {
   server?.close();
+  await handle?.close(); // 미리보기 작업자·디코더(ffmpeg)를 닫아야 시험 폴더를 지울 수 있다(Windows)
   if (ctx) cleanupContext(ctx);
 });
 
@@ -284,7 +285,13 @@ test('FC-gui 타임라인 개요·스코프·매트·색상 키·라우드니스
   const fr = await call('/api/restore/frame', { frame: 3, matte: 'wb1' });
   assert.equal(fr.status, 200, JSON.stringify(fr.body));
   assert.equal(fr.body.frame.matte, 'wb1');
-  assert.ok(fr.body.frame.scopes.orig.samples > 0);
+  // 스코프는 화면이 스코프 탭을 볼 때만 계산한다(D-085) — 프레임 응답에는 없고 /api/restore/scope로 받는다
+  assert.equal(fr.body.frame.scopes, undefined);
+  for (const [s, kind] of [['orig', 'waveform'], ['processed', 'vectorscope'], ['orig', 'parade'], ['processed', 'histogram']]) {
+    const sc = await call('/api/restore/scope', { src: s, kind });
+    assert.equal(sc.status, 200, JSON.stringify(sc.body));
+    assert.ok(sc.body.summary.samples > 0);
+  }
   for (const k of ['matte', 'orig_waveform', 'processed_vectorscope', 'orig_parade', 'processed_histogram']) {
     const img = await call(`/api/restore/image/${k}`);
     assert.equal(img.status, 200, k);
@@ -445,7 +452,14 @@ test('M1-gui 설정 → 미리듣기(A/B 3종) → 렌더 → 원본 불변', as
   assert.ok(job.report.sources.every((s) => s.unchanged));
   assert.equal(await sha256File(src), before);
 
-  // 같은 출력에 다시 렌더하면 덮어쓰기 없이 거부
+  // 같은 원본·같은 설정으로 같은 출력에 다시 렌더 → 검증된 기존 결과 재사용(D-089, 출력 SHA-256 확인)
+  await call('/api/restore/render', { output: out });
+  const same = await waitJob();
+  assert.equal(same.ok, true, JSON.stringify(same.error));
+  assert.ok(same.report.reused);
+  // 설정이 바뀌면 재사용하지 않고, 덮어쓰기 없이 거부
+  const cur = (await call('/api/restore/state')).body.project.clips[0].filters.find((f) => f.id === 'audio_restore').params;
+  await call('/api/restore/filter', { id: 'audio_restore', params: { strength: (cur.strength || 0) === 30 ? 31 : 30 } });
   await call('/api/restore/render', { output: out });
   const again = await waitJob();
   assert.equal(again.ok, false);
@@ -454,6 +468,45 @@ test('M1-gui 설정 → 미리듣기(A/B 3종) → 렌더 → 원본 불변', as
 });
 
 // 구간별 강도 키프레임: 화면 API로 저장·검사 → 미리듣기·렌더 보고서에 반영, 자동 복구 값은 강도 하나(키프레임 지움은 화면이 함께 보냄)
+test('SWITCH-gui 프레임 미리보기 중 파일 전환: 이전 파일 결과는 버리고(취소·STALE) 새 파일 화면만, 작업자·디코더 정리 뒤 정상', async (t) => {
+  const a = path.join(ctx.dir, 'switch_a.mov'), b = path.join(ctx.dir, 'switch_b.mov');
+  fs.copyFileSync(ctx.files.video, a);
+  fs.copyFileSync(ctx.files.video422, b);
+  const shaA = await sha256File(a), shaB = await sha256File(b);
+  const added = await call('/api/restore/add', { paths: [a, b] });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  const items = added.body.workspace.items, ia = items.findIndex((x) => path.resolve(x.path) === path.resolve(a)), ib = items.findIndex((x) => path.resolve(x.path) === path.resolve(b));
+  assert.ok(ia >= 0 && ib >= 0);
+  if (added.body.workspace.active !== ia) await call('/api/restore/select', { index: ia });
+  // 첫 파일을 무겁게(인물 기준 학습 + 노이즈 반경 2) — 전환 순간에 아직 처리 중이도록
+  await call('/api/restore/mask', { id: 'face1', type: 'ellipse', keyframes: [{ frame: 0, cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.3 }] });
+  await call('/api/restore/filter', { id: 'masked_exposure', enabled: true, params: { ev: 1, feather: 10, skin_mask: 60, assume_transfer: 'bt709' } });
+  await call('/api/restore/filter', { id: 'video_denoise', enabled: true, params: { strength: 40, chroma: 30, temporal_radius: 2 } });
+  const before = (await call('/api/restore/perf')).body.preview?.client?.cancelled ?? 0;
+  const pending = call('/api/restore/frame', { frame: 150 });
+  await new Promise((r) => setTimeout(r, 30));
+  const sw = await call('/api/restore/select', { index: ib });
+  assert.equal(sw.status, 200, JSON.stringify(sw.body));
+  const old = await pending;
+  // 이전 파일 요청: 취소(CANCELLED)·전환 뒤 도착(STALE)이면 400, 전환 전에 끝났으면 200 — 어느 쪽이든 화면 상태에 남지 않는다
+  if (old.status !== 200) assert.ok(['CANCELLED', 'STALE'].includes(old.body.code), JSON.stringify(old.body));
+  const st = (await call('/api/restore/state')).body;
+  assert.equal(path.resolve(st.project.sources[0].path), path.resolve(b));
+  assert.equal(st.frame, null, '이전 파일의 프레임이 새 파일 화면에 남으면 안 됨');
+  assert.equal((await call('/api/restore/image/processed')).status, 404, '이전 파일 그림을 내보내면 안 됨');
+  // 새 파일 미리보기는 정상(작업자 재사용 또는 새로 시작)
+  const fr = await call('/api/restore/frame', { frame: 3 });
+  assert.equal(fr.status, 200, JSON.stringify(fr.body));
+  assert.equal(fr.body.frame.width, 320);
+  assert.equal(path.resolve(fr.body.project.sources[0].path), path.resolve(b));
+  assert.equal(fr.body.frame.applied, false, '새 파일에는 이전 파일의 효과가 없다');
+  const perf = (await call('/api/restore/perf')).body;
+  // 원본 불변
+  assert.equal(await sha256File(a), shaA);
+  assert.equal(await sha256File(b), shaB);
+  t.diagnostic(JSON.stringify({ old_status: old.status, old_code: old.body.code, cancelled: (perf.preview?.client?.cancelled ?? 0) - before, session: perf.preview?.worker?.session ?? null }));
+});
+
 test('SKF-gui 강도 키프레임 저장 → 미리듣기 → 렌더 보고서, 잘못된 값 거부', async () => {
   const src = ctx.files.noisy;
   const before = await sha256File(src);

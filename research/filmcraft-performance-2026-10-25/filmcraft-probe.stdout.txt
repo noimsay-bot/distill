@@ -1,0 +1,38 @@
+{
+  "audio_streams": [
+    {
+      "bits_per_sample": null,
+      "channels": 2,
+      "codec": "AAC",
+      "sample_rate": 48000
+    }
+  ],
+  "container": "MPEG-4",
+  "duration": 325140480000,
+  "file_size": 2473112,
+  "kind": "Movie",
+  "name": "common-1080p.mp4",
+  "start_timecode": null,
+  "video": {
+    "bitrate": 15249025,
+    "codec": "H.264 (Baseline)",
+    "color": {
+      "matrix": "Bt709",
+      "primaries": "Bt709",
+      "range": "Limited",
+      "transfer": "Bt709"
+    },
+    "frame_rate": {
+      "den": 1,
+      "num": 25
+    },
+    "has_alpha": false,
+    "height": 1080,
+    "par": [
+      1,
+      1
+    ],
+    "pixel_format": "YUV 4:2:0 8-bit",
+    "width": 1920
+  }
+}

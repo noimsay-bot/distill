@@ -439,12 +439,20 @@ async function startExport(body) {
   const project = state.project;
   state.exportJob = job;
   // 영문 임시 파일로 출력한 뒤 한글 파일명으로 옮긴다.
+  // 임시 파일 위치(D-088): 마무리(ffmpeg) 결과는 출력 폴더에 숨김 이름으로 — 최종 이름으로는 같은 폴더 안 이름 바꾸기만(다른 드라이브로 전체 복사 없음).
+  // melt 인코드 결과도 출력 폴더 경로가 영문(ASCII)이면 거기에, 아니면 예전처럼 작업 폴더에(melt의 한글 경로 문제를 피함 — 마무리 단계가 어차피 다시 쓴다)
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const stamp = Date.now();
-  const encoded = path.join(DATA_DIR, `export_${stamp}.melt.mxf`); // 1단계(melt 인코드)
-  const temp = path.join(DATA_DIR, `export_${stamp}.mxf`); // 2단계(트랙 구성·타임코드 마무리)
+  const ascii = /^[\x20-\x7e]*$/.test(path.resolve(outDir));
+  const encoded = path.join(ascii ? outDir : DATA_DIR, `.nrs_export_${stamp}_${process.pid}.melt.mxf`); // 1단계(melt 인코드)
+  const temp = path.join(outDir, `.nrs_export_${stamp}_${process.pid}.mxf`); // 2단계(트랙 구성·타임코드 마무리)
+  job.temp = { encoded_on_output_volume: ascii, finalize_on_output_volume: true };
+  job.timings_ms = {};
+  let lap = performance.now();
+  const mark = (k) => { const now = performance.now(); job.timings_ms[k] = Math.round(now - lap); lap = now; };
   job.abort = new AbortController();
   exportXdcam(state.project.path, encoded, (p) => (job.percent = Math.min(99, p)), { args: presetArgs(preset), onSpawn: (p) => (job.proc = p) }).then(async (r) => {
+    mark('encode');
     let ok = r.ok && !job.abort.signal.aborted;
     if (ok) {
       job.phase = 'finalize';
@@ -456,30 +464,37 @@ async function startExport(body) {
         fs.rmSync(temp, { force: true });
       }
       job.phase = undefined;
+      mark('finalize');
     }
     fs.rmSync(encoded, { force: true });
+    // 출력 검증(ffprobe 다시 읽기)은 최종 이름을 붙이기 전에 임시 파일로(D-088) — 최종 이름의 파일은 검증이 끝난 뒤에만 생긴다.
+    // 검증이 실패해도 파일은 지우지 않고(예전과 같이) 최종 이름으로 두고 화면·보고서에 실패로 남긴다
+    let verify = null, verifyError = null;
+    if (ok) {
+      job.phase = 'verify';
+      try { verify = await verifyExport(temp, preset, { ffprobe: FFPROBE, expectedFrames: project.total }); } catch (e) { verifyError = e; }
+      job.phase = undefined;
+      mark('verify');
+    }
     if (ok) {
       try {
         if (fs.existsSync(target)) fs.unlinkSync(target);
-        try {
-          fs.renameSync(temp, target);
-        } catch {
-          fs.copyFileSync(temp, target); // 다른 드라이브면 복사
-          fs.unlinkSync(temp);
-        }
+        fs.renameSync(temp, target); // 같은 폴더 → 이름 바꾸기(복사 없음)
       } catch (e) {
         ok = false;
         r.log += `\n파일 이동 실패: ${e.message}`;
+        fs.rmSync(temp, { force: true });
       }
+      mark('move');
     } else {
       fs.rmSync(temp, { force: true });
     }
     job.seconds = (Date.now() - job.startedAt) / 1000;
     if (ok) {
-      // 출력 검증(ffprobe 다시 읽기) + 보고서. 검증이 실패해도 파일은 지우지 않고 화면·보고서에 실패로 남긴다
-      job.phase = 'verify';
+      // 보고서: 위 검증 결과 + 최종 파일 SHA-256
+      job.phase = 'report';
       try {
-        const verify = await verifyExport(target, preset, { ffprobe: FFPROBE, expectedFrames: project.total });
+        if (verifyError) throw verifyError;
         job.reportPath = target.replace(/\.mxf$/i, '') + '.export_report.json';
         const report = {
           tool: 'News Restoration Studio — 타임라인 출력', finished_at: new Date().toISOString(), no_generation: true,
@@ -489,6 +504,8 @@ async function startExport(body) {
           not_reproduced: ['SMPTE 436M ANC 데이터 트랙(레퍼런스는 빈 트랙) — 만들지 않음'],
           verification: verify,
           timeline: { mlt: project.path, frames: project.total, from_sequence: !!project.fromSequence, clips: project.clipList || null },
+          // 단계별 시간(D-088): melt 인코드 · 마무리(영상 stream-copy, 트랙·타임코드) · 검증(최종 이름 붙이기 전 임시 파일) · 이름 바꾸기
+          timings_ms: job.timings_ms, temp_files: job.temp,
         };
         fs.writeFileSync(job.reportPath + '.tmp', JSON.stringify(report, null, 2) + '\n');
         fs.renameSync(job.reportPath + '.tmp', job.reportPath);
@@ -507,8 +524,20 @@ async function startExport(body) {
   return { target, savedInShotcut: saved };
 }
 
+// 출력 경로 상태(내보내기 화면 요약): 폴더가 있는지 · 남은 공간 · 같은 이름 파일 · 작업 폴더와 같은 드라이브인지. 읽기만 한다(만들거나 쓰지 않음)
+function pathStatus(p, file) {
+  if (typeof p !== 'string' || !p.trim()) return { error: '경로가 비어 있습니다.' };
+  if (!path.isAbsolute(p)) return { error: '전체 경로(드라이브부터)를 입력하세요.' };
+  const target = path.resolve(p), dir = file ? path.dirname(target) : target;
+  let dirExists = false;
+  try { dirExists = fs.statSync(dir).isDirectory(); } catch {}
+  let free = null;
+  try { const s = fs.statfsSync(dirExists ? dir : path.parse(dir).root); free = s.bavail * s.bsize; } catch {}
+  return { path: target, dir, dir_exists: dirExists, exists: file ? fs.existsSync(target) : undefined, free_bytes: free, same_volume_as_work: path.parse(dir).root.toLowerCase() === path.parse(DATA_DIR).root.toLowerCase() };
+}
+
 // ------------------------------------------------------------------ HTTP
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8' };
+const MIME ={ '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8' };
 
 function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -622,6 +651,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
     if (p === '/api/export' && req.method === 'POST') return send(res, 200, await startExport(await readBody(req)));
+    if (p === '/api/path-status' && req.method === 'POST') { const b = await readBody(req); return send(res, 200, pathStatus(b.path, !!b.file)); }
     if (p === '/api/presets' && req.method === 'GET') return send(res, 200, await presetsView());
     if (p === '/api/presets/save' && req.method === 'POST') return send(res, 200, await savePreset(await readBody(req)));
     if (p === '/api/presets/delete' && req.method === 'POST') {

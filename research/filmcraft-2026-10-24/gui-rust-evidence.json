@@ -1,0 +1,70 @@
+{
+  "evidence_id": "ev_898244465f9ad3218ace60aa0f90aea5e60049a1c589eea1ae287d5b31078313",
+  "subject": {
+    "name": "filmcraft.exe",
+    "digest": {
+      "sha256": "d8546153df3ce5b5cba158530a3c645dbf7e328ab0cf4b0f1018679eaa2f76e4"
+    },
+    "local_path": "C:\\Program Files\\FilmCraft\\filmcraft.exe",
+    "format": "pe",
+    "architecture": "x86_64"
+  },
+  "provider": {
+    "id": "rust-auditable",
+    "name": "REA Rust dependency reader",
+    "version": "1"
+  },
+  "analysis_profile": null,
+  "predicate_type": "rea.analysis",
+  "operation": "inspect_rust_binary",
+  "parameters": {
+    "path": "C:\\Program Files\\FilmCraft\\filmcraft.exe"
+  },
+  "raw_result": null,
+  "normalized_result": {
+    "artifact": {
+      "path": "C:\\Program Files\\FilmCraft\\filmcraft.exe",
+      "sha256": "d8546153df3ce5b5cba158530a3c645dbf7e328ab0cf4b0f1018679eaa2f76e4",
+      "bytes": 84761456
+    },
+    "format": "pe",
+    "architecture": "amd64",
+    "bits": 64,
+    "byte_order": "little",
+    "auditable_metadata": null,
+    "rustc_commit": {
+      "evidence_kind": "inferred",
+      "hashes": [
+        {
+          "hash": "b940084d7eb6a299eb4bfeb8e34901bc051e7ac4",
+          "file_offset": 44450080
+        }
+      ]
+    },
+    "limitations": [
+      "Embedded dependency metadata is file content. It does not authenticate package names, versions, sources, or the compiler that produced the binary.",
+      "Only the .dep-v0 dependency section and read-only compiler path strings are inspected. Functions, types, and runtime behavior are not recovered.",
+      "Resource guards bound the selected file to 256 MiB, a dependency section to 1 MiB, inflated JSON to the smaller of 8 MiB and 64 times the section size, and the complete report to 8 MiB. Package and dependency counts are admitted against that output budget before schema cloning, graph objects, or reverse-edge allocation.",
+      "No .dep-v0 section was found. Absence of .dep-v0 does not mean the binary has no dependencies.",
+      "The rustc commit hash is inferred from a /rustc/<40-hex>/ path in read-only data. It does not by itself prove which compiler produced the binary."
+    ]
+  },
+  "confidence": "observed",
+  "authority": "shipped-artifact",
+  "environment": null,
+  "limitations": [
+    "Embedded dependency metadata is file content. It does not authenticate package names, versions, sources, or the compiler that produced the binary.",
+    "Only the .dep-v0 dependency section and read-only compiler path strings are inspected. Functions, types, and runtime behavior are not recovered.",
+    "Resource guards bound the selected file to 256 MiB, a dependency section to 1 MiB, inflated JSON to the smaller of 8 MiB and 64 times the section size, and the complete report to 8 MiB. Package and dependency counts are admitted against that output budget before schema cloning, graph objects, or reverse-edge allocation.",
+    "No .dep-v0 section was found. Absence of .dep-v0 does not mean the binary has no dependencies.",
+    "The rustc commit hash is inferred from a /rustc/<40-hex>/ path in read-only data. It does not by itself prove which compiler produced the binary."
+  ],
+  "relationship_coverage": null,
+  "locations": [
+    {
+      "kind": "artifact-path",
+      "path": "C:\\Program Files\\FilmCraft\\filmcraft.exe"
+    }
+  ],
+  "evidence_links": []
+}

@@ -8,7 +8,7 @@ const ac = new AbortController();
 parentPort.on('message', (m) => { if (m === 'abort') ac.abort(); });
 seedInspectCache(workerData.inspectSeed); // 메인 스레드가 이미 읽은 미디어 정보(같은 파일일 때만 쓰인다)
 try {
-  const report = await renderProject(workerData.project, workerData.output, { ...workerData.opts, signal: ac.signal, onProgress: (f) => parentPort.postMessage({ progress: f }) });
+  const report = await renderProject(workerData.project, workerData.output, { ...workerData.opts, signal: ac.signal, onProgress: (f) => parentPort.postMessage({ progress: f }), onStage: (s) => parentPort.postMessage({ stage: s }) });
   parentPort.postMessage({ ok: true, report });
 } catch (e) {
   parentPort.postMessage({ ok: false, error: { code: e.code, message: e.message, exitCode: e.exitCode } });

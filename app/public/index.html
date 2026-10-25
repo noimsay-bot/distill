@@ -9,19 +9,6 @@
   /* 화이트밸런스 기준 카드·제안(D-078) */
   .card-panel { border: 1px solid var(--line, #3a414c); border-radius: 6px; padding: 8px; margin: 8px 0; }
   .swatch { display: inline-block; width: 22px; height: 16px; border: 1px solid #000; border-radius: 3px; vertical-align: middle; margin-right: 4px; }
-/* 편집 모드(기본): 모니터 하나 + 빈/팔레트 + 컷편집 타임라인 — 컷편집과 출력을 빠르게
-   복구 모드: 왼쪽 원본(플레이어) | 오른쪽 복구 결과(레코더) + 복구 팔레트 + 클립 타임라인 (EDIUS 배치 참고) */
-html, body { height: 100%; overflow: hidden; }
-.app { display: grid; grid-template-rows: 38px minmax(0, 1fr); height: 100vh; }
-.ws { display: grid; gap: 3px; padding: 3px; min-height: 0; }
-body.mode-edit .ws { grid-template-columns: minmax(0, 1fr) 410px; grid-template-rows: minmax(0, 1fr) 300px; grid-template-areas: "monitor side" "seq side"; }
-body.mode-restore .ws { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 410px; grid-template-rows: minmax(0, 1fr) 260px; grid-template-areas: "player recorder side" "timeline timeline side"; }
-body.mode-edit #pPlayer, body.mode-edit #pRecorder, body.mode-edit #pTimeline, body.mode-edit .only-restore { display: none !important; }
-body.mode-restore #pMonitor, body.mode-restore #pSeq, body.mode-restore .only-edit { display: none !important; }
-#pMonitor { grid-area: monitor; } #pSeq { grid-area: seq; }
-#pPlayer { grid-area: player; } #pRecorder { grid-area: recorder; } #pTimeline { grid-area: timeline; }
-#side { grid-area: side; display: flex; flex-direction: column; gap: 3px; min-height: 0; }
-#pBin { flex: 5 1 0; } #pPalette { flex: 6 1 0; }
 .engine { display: flex; align-items: center; gap: 6px; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; }
 .dot.bad { background: var(--danger); }
@@ -188,24 +175,114 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
 .tl-canvas.drop { outline: 2px dashed var(--focus); outline-offset: -2px; }
 .monitor.drop, #pTimeline.drop { outline: 2px dashed var(--focus); outline-offset: -3px; }
 #loopBtn.on { border-color: var(--focus); color: var(--hot-text); }
-@media (max-width: 1200px) {
-  html, body { overflow: auto; }
-  .app { height: auto; min-height: 100vh; }
-  body.mode-edit .ws, body.mode-restore .ws { grid-template-columns: 1fr; grid-template-rows: auto; grid-template-areas: "monitor" "player" "recorder" "seq" "timeline" "side"; }
-  #side { min-height: 900px; }
-  .fc-panel { min-height: 280px; }
-}
+
+/* ---- 작업공간 골격(FilmCraft식, layout.js가 비율을 정함): 위 행과 아래 행의 열 경계가 따로다 ---- */
+html, body { height: 100%; overflow: hidden; }
+.app { display: grid; grid-template-rows: 40px minmax(0, 1fr) 20px; height: 100vh; min-width: 1024px; }
+.app > .ws, .app > .ws-export { grid-row: 2; }
+.fc-header { height: 40px; position: relative; }
+.fc-title { position: absolute; left: 50%; transform: translateX(-50%); font-weight: 600; color: var(--text); max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.ws { display: grid; grid-template-rows: minmax(160px, .57fr) 4px minmax(150px, .43fr); padding: 3px 3px 0; min-height: 0; min-width: 0; }
+.ws-top, .ws-bottom { display: grid; min-height: 0; min-width: 0; }
+.ws-top { grid-template-columns: minmax(220px, .357fr) 4px minmax(240px, .357fr) 4px minmax(220px, .286fr); }
+.ws-bottom { grid-template-columns: minmax(200px, .327fr) 4px 64px minmax(280px, .673fr) 116px; }
+.ws-top > *, .ws-bottom > * { min-width: 0; min-height: 0; }
+.ws-export { display: none; padding: 3px 3px 0; min-height: 0; grid-template-columns: minmax(180px, .19fr) 4px minmax(320px, .41fr) 4px minmax(280px, .4fr); }
+body.mode-export .ws { display: none; }
+body.mode-export .ws-export { display: grid; }
+body.mode-edit .only-restore, body.mode-export .only-restore { display: none !important; }
+body.mode-restore .only-edit, body.mode-export .only-edit { display: none !important; }
+#pTools { margin-right: 4px; }
+#pMeter { margin-left: 4px; }
+/* 경계: 끌어서 크기, 두 번 누르면 기본값, 포커스 후 화살표 */
+.splitter { position: relative; z-index: 2; border-radius: 2px; outline: none; }
+.splitter.v { cursor: col-resize; }
+.splitter.h { cursor: row-resize; }
+.splitter:hover, .splitter.drag, .splitter:focus-visible { background: var(--focus); }
+/* 왼쪽 위 묶음: 소스 / 효과 컨트롤 — 같은 자리를 탭으로 나눈다 */
+.pgroup { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.pgroup > .fc-panel { flex: 1; }
+.pgroup > .fc-panel:not(.gon) { display: none; }
+body.mode-edit #pSource { display: flex; }
+.fc-tabs .gtab .listen { margin-left: 6px; }
+.subbar { display: flex; gap: 6px; align-items: center; height: 28px; padding: 0 6px; flex: none; border-bottom: 1px solid var(--separator); overflow-x: auto; overflow-y: hidden; }
+.subbar .plabel { margin-right: auto; }
+.fc-tabs.sub { height: 24px; background: #191919; }
+.fc-tabs.sub > button { height: 24px; padding: 0 8px; font-size: 11px; }
+/* 모니터 아래 조작부: 시간코드 · 스크럽 · 재생 버튼을 한 줄로 작게 */
+.scrub { flex: none; padding: 4px 10px 0; }
+.scrub input[type=range] { display: block; width: 100%; height: 14px; margin: 0; }
+.mbar { flex-wrap: nowrap; overflow: hidden; min-height: 32px; padding: 2px 8px 3px; gap: 4px; border-top: 0; }
+.mbar .btn.icon { padding: 2px 6px; min-width: 26px; }
+.mbar .bigtc.dim { color: var(--text-dim); }
+/* 세로 편집 도구: 실제로 연결된 동작만 */
+#pTools .fc-body { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 3px; overflow-y: auto; }
+#pTools .tbtn { width: 52px; min-height: 36px; padding: 2px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; background: transparent; border: 1px solid transparent; border-radius: 4px; color: var(--text-dim); cursor: pointer; font-size: 15px; line-height: 1; }
+#pTools .tbtn small { font-size: 9px; line-height: 1.1; color: var(--text-faint); white-space: nowrap; }
+#pTools .tbtn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+#pTools .tbtn:disabled { opacity: .35; cursor: default; }
+#pTools .tbtn.primary { color: #fff; background: var(--accent); }
+#pTools .tsep { width: 30px; height: 1px; background: var(--separator); margin: 2px 0; flex: none; }
+/* 오디오 미터 */
+#pMeter .fc-body { display: flex; flex-direction: column; padding: 4px 4px 2px; overflow: hidden; }
+#meterCanvas { flex: 1; min-height: 0; width: 100%; display: block; }
+#meterNote { flex: none; font-size: 9px; color: var(--text-faint); text-align: center; line-height: 1.2; padding-top: 2px; }
+/* 상태줄 */
+.fc-status { display: flex; align-items: center; gap: 12px; padding: 0 10px; font-size: 11px; color: var(--text-faint); background: var(--header-bg); border-top: 1px solid #000; white-space: nowrap; overflow: hidden; }
+.fc-status .grow { flex: 1; }
+.fc-status #perfHint { font-family: var(--mono); font-size: 10px; }
+/* 작업공간 메뉴 */
+.wsmenu { position: relative; }
+.wsmenu .menu { position: absolute; right: 0; top: 30px; z-index: 50; width: 300px; padding: 6px; background: var(--panel-bg); border: 1px solid var(--separator); border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.5); white-space: normal; }
+.wsmenu .menu button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 6px 8px; border-radius: 4px; color: var(--text); cursor: pointer; }
+.wsmenu .menu button:hover, .wsmenu .menu button:focus-visible { background: var(--hover); outline: none; }
+.wsmenu .menu .hint { padding: 4px 8px 2px; }
+/* 키보드 포커스가 보이게 */
+button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, input[type=range]:focus-visible, [tabindex]:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
+/* 효과 컨트롤: 작은 행 · 접는 묶음 · 설명은 필요할 때만 */
+#pFx .pdesc { display: none; }
+#pFx.showdesc .pdesc { display: block; }
+#pFx .sect.fold { cursor: pointer; user-select: none; margin: 8px 0 4px; }
+#pFx .sect.fold::before { content: "▾"; color: var(--text-faint); width: 10px; }
+#pFx .sect.fold.closed::before { content: "▸"; }
+#pFx .folded { display: none !important; }
+#pFx .autobtn { margin: 6px 0 3px; padding: 6px 10px; font-size: 12px; box-shadow: 0 0 0 1px #5794ec inset; }
+#pFx .step2 { margin: 3px 0 1px; }
+#pFx .param { margin-top: 3px; }
+#pFx .fc-body { padding: 4px 10px 8px; }
+/* 출력 작업 화면(대상 · 설정 · 미리보기/요약) */
+.xtargets button { display: block; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 4px; padding: 6px 8px; color: var(--text); cursor: pointer; margin-bottom: 2px; }
+.xtargets button:hover { background: var(--hover); }
+.xtargets button.on { background: var(--row-selected); border-color: var(--focus); }
+.xtargets button .hint { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xjobs > div { font-size: 11px; padding: 5px 6px; border: 1px solid var(--separator); border-radius: 4px; margin-bottom: 4px; }
+.xjobs b { font-weight: 600; display: block; }
+.xsec { display: none; }
+.xsec.on { display: block; }
+.xprev { position: relative; background: #000; aspect-ratio: 16 / 9; display: grid; place-items: center; border-radius: 4px; overflow: hidden; }
+.xprev img { max-width: 100%; max-height: 100%; display: block; }
+.xprev .empty { position: absolute; inset: 0; display: grid; place-items: center; }
+#pExPreview .kv { grid-template-columns: 96px 1fr; }
+#pExPreview .kv .warn { color: #f0c08a; }
+.xact { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
 </style>
 </head>
 <body class="mode-edit">
 <div class="app">
   <header class="fc-header">
     <div class="fc-brand"><span class="mark">N</span>뉴스 원본 편집기</div>
-    <div class="modeseg" id="modeSeg" title="편집: 컷편집과 출력 · 복구: 원본/복구 비교하며 음성·영상 복구">
-      <button data-m="edit" class="on">편집</button><button data-m="restore">복구</button>
-    </div>
-    <span class="faint small" style="margin-left:10px" id="modeHint">컷편집 · 출력 — 클립을 복구하려면 고르고 "복구"</span>
-    <div class="right"><span id="projName"></span><span id="dirty"></span><span id="integrity"></span><span class="engine small" id="engine"><span class="dot"></span>엔진 확인 중</span><button class="btn small" id="exitBtn" title="작업 저장 여부를 묻고 프로그램을 끝냅니다">종료</button></div>
+    <nav class="fc-workspaces" id="modeSeg" aria-label="작업 흐름" title="가져오기(Alt+1): 빈을 넓게 · 편집(Alt+2): 컷편집 · 복구(Alt+3): 원본/복구 비교 · 내보내기(Alt+4): 출력 작업 화면">
+      <button data-m="import">가져오기</button><button data-m="edit" class="on">편집</button><button data-m="restore">복구</button><button data-m="export">내보내기</button>
+    </nav>
+    <div class="fc-title" id="projName"></div>
+    <div class="right"><span id="dirty"></span><span id="integrity"></span><span class="engine small" id="engine"><span class="dot"></span>엔진 확인 중</span>
+      <div class="wsmenu"><button class="btn small" id="wsMenuBtn" aria-haspopup="menu" aria-expanded="false" title="패널 배치">작업공간 ▾</button>
+        <div class="menu" id="wsMenu" role="menu" hidden>
+          <button role="menuitem" id="wsReset">기본 배치로 되돌리기</button>
+          <div class="hint">패널 경계를 끌어 크기를 바꿉니다. 경계를 두 번 누르면 그 경계만 기본값으로, 경계에 포커스를 두고 화살표로도 옮깁니다. 배치·탭은 이 컴퓨터 브라우저에만 저장되며 프로젝트·복구 설정과 따로입니다.</div>
+        </div>
+      </div>
+      <button class="btn small" id="exitBtn" title="작업 저장 여부를 묻고 프로그램을 끝냅니다">종료</button></div>
     <dialog id="exitDlg" class="exitdlg">
       <div class="sect" style="margin-top:0">종료</div>
       <div id="exitMsg"></div>
@@ -215,71 +292,48 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
     </dialog>
   </header>
 
-  <main class="ws">
-    <!-- 편집 모드: 모니터 하나 (소스 클립 / 타임라인) -->
-    <section class="fc-panel monitor" id="pMonitor">
-      <div class="fc-tabs"><span class="tab on">모니터</span>
-        <div class="tools"><div class="seg" id="monMode"><button data-m="src" title="빈에서 고른 클립">소스</button><button data-m="tl" class="on" title="타임라인 재생">타임라인</button></div></div>
-      </div>
-      <div class="fc-body">
-        <div class="screen"><div class="viewer" id="monViewer">
-          <video id="monVideo" preload="auto"></video>
-          <video id="monVideo2" preload="auto" style="visibility:hidden"></video>
-          <span class="badge-src" id="monBadge">타임라인</span>
-          <div class="empty faint" id="monEmpty">빈에서 클립을 고르거나(소스) 타임라인에 클립을 넣으세요.</div>
-        </div></div>
-        <div class="mbar">
-          <span class="bigtc" id="monTc">00:00:00:00</span>
-          <button class="btn icon" id="monHome" title="처음 (Home)">⏮</button>
-          <button class="btn icon" id="monPrev" title="이전 프레임 (←)">◀</button>
-          <button class="btn primary icon" id="monPlay" title="재생/정지 (Space)" style="min-width:44px">▶</button>
-          <button class="btn icon" id="monNext" title="다음 프레임 (→)">▶</button>
-          <button class="btn icon" id="monEnd" title="끝 (End)">⏭</button>
-          <span class="grow small muted" id="monName"></span>
-          <span class="srcTools row">
-            <button class="btn small" id="srcIn" title="소스 시작점 (I)">I</button>
-            <button class="btn small" id="srcOut" title="소스 끝점 (O)">O</button>
-            <span class="inout" id="srcInOut">—</span>
-            <button class="btn small primary" id="srcAdd" title="타임라인 끝에 추가 (Enter)">타임라인에 추가</button>
-          </span>
-        </div>
-      </div>
-    </section>
-
-    <!-- 편집 모드: 컷편집 타임라인 -->
-    <section class="fc-panel" id="pSeq">
-      <div class="fc-tabs"><span class="tab on">타임라인</span>
-        <div class="tools small muted">
-          <span id="seqInfo">0개 · 00:00:00:00</span>
-          <button class="btn small" id="seqUndo" title="되돌리기 (Ctrl+Z)">↶</button>
-          <button class="btn small" id="seqRedo" title="다시 실행 (Ctrl+Y)">↷</button>
-          <button class="btn small" id="seqCut" title="재생 헤드에서 자르기 (C)">✂ 자르기</button>
-          <button class="btn small" id="seqDel" title="선택 클립 삭제·뒤를 당김 (Delete)">삭제</button>
-          <button class="btn small primary" id="seqRestore" title="선택 클립을 복구 모드에서 열기">복구</button>
-          <button class="btn small" id="seqOrig" title="선택 클립을 복구 결과 대신 원본으로 되돌리기(복구 결과 파일은 지우지 않음)" disabled>원본으로</button>
-        </div>
-      </div>
-      <div class="fc-body flush">
-        <div class="tl"><div class="tl-heads" id="seqHeads"></div><div class="tl-canvas" id="seqBox"><canvas id="seqCanvas"></canvas></div></div>
-      </div>
-    </section>
-
-    <!-- 복구 모드: 왼쪽 원본(플레이어) -->
-    <section class="fc-panel monitor" id="pPlayer">
-      <div class="fc-tabs"><span class="tab on"><span class="plabel">원본</span>플레이어<span class="listen">듣는 중</span></span>
-        <div class="tools">
+  <main class="ws" id="ws">
+    <div class="ws-top" id="wsTop">
+      <!-- 왼쪽 위: 소스(편집 = 빈에서 고른 클립, 복구 = 원본 플레이어) / 효과 컨트롤(복구) -->
+      <div class="pgroup" id="gSource">
+        <section class="fc-panel monitor only-edit gon" id="pSource" data-g="src" data-gv="src">
+          <div class="fc-tabs" role="tablist"><button class="gtab on" data-g="src" data-v="src" role="tab">소스</button><div class="tools small muted"><span id="srcName"></span></div></div>
+          <div class="fc-body">
+            <div class="screen"><div class="viewer" id="srcViewer">
+              <video id="srcMonVideo" preload="auto"></video>
+              <div class="empty faint" id="srcEmpty">빈에서 클립을 고르면 여기 보입니다. I / O로 구간을 정해 타임라인에 추가하세요.</div>
+            </div></div>
+            <div class="scrub"><input type="range" id="srcScrub" min="0" max="0" value="0" step="1" title="소스 위치(끌어서 찾기)" aria-label="소스 위치"></div>
+            <div class="mbar">
+              <span class="bigtc" id="srcTc">00:00:00:00</span>
+              <span class="grow"></span>
+              <button class="btn icon" id="srcIn" title="소스 시작점 (I)">{</button>
+              <button class="btn icon" id="srcPrev" title="이전 프레임 (←)">◀</button>
+              <button class="btn primary icon" id="srcPlay" title="소스 재생/정지 (Space)" style="min-width:38px">▶</button>
+              <button class="btn icon" id="srcNext" title="다음 프레임 (→)">▶</button>
+              <button class="btn icon" id="srcOut" title="소스 끝점 (O)">}</button>
+              <span class="grow"></span>
+              <span class="inout" id="srcInOut">—</span>
+              <button class="btn small primary" id="srcAdd" title="타임라인 끝에 추가 (Enter)">타임라인에 추가</button>
+            </div>
+          </div>
+        </section>
+        <section class="fc-panel monitor only-restore gon" id="pPlayer" data-g="src" data-gv="src">
+          <div class="fc-tabs" role="tablist"><button class="gtab on" data-g="src" data-v="src" role="tab">소스 · 원본<span class="listen">듣는 중</span></button><button class="gtab" data-g="src" data-v="fx" role="tab">효과 컨트롤</button></div>
+          <div class="subbar">
+            <span class="plabel small" title="마스크·기준 카드·클릭 지점은 원본 프레임 좌표로 저장됩니다">마스크</span>
           <div class="seg" id="mTarget" title="편집할 마스크"><button data-id="face1" class="on">인물</button><button data-id="wb1">WB1</button><button data-id="wb2">WB2</button><button data-id="head1" title="흔들림 헤드룸 보호 영역(머리카락·모자까지 머리 전체를 그리세요)">머리</button></div>
           <div class="seg" id="mType"><button data-m="ellipse" class="on" title="타원">◯</button><button data-m="polygon" title="다각형">⬠</button><button data-m="wand" title="마법봉: 클릭한 곳과 색·밝기가 비슷하고 이어진 영역을 선택">🪄</button></div>
           <span class="row small" id="wandBox" style="display:none;gap:4px" title="허용 범위: 클릭한 색과 얼마나 다른 색까지 포함할지"><span class="hint">허용</span><input type="range" id="wandTol" min="0" max="100" step="1" value="30" style="width:70px"><span class="mono" id="wandTolV">30</span></span>
           <span class="row small" id="angBox" style="display:none;gap:4px" title="타원 회전(도, + = 시계 방향). 지금 프레임에 키프레임으로 저장합니다. 플레이어에서 타원 위 동그란 손잡이를 끌어도 됩니다(Shift: 15° 단위)."><span class="hint">회전</span><input type="number" id="mAngle" min="-180" max="180" step="1" value="0" style="width:56px"><span class="hint">°</span><button class="btn icon" id="mAngle0" title="회전 0°로">0°</button></span>
           <button class="btn icon" id="mClear" title="편집 중인 마스크 지우기">✕</button>
-        </div>
-      </div>
-      <div class="fc-body">
+          </div>
+          <div class="fc-body">
         <div class="screen"><div class="viewer" id="viewer">
           <img id="srcImg" alt=""><video id="srcVideo" muted playsinline preload="auto"></video><svg id="maskSvg"></svg><span class="badge-src" id="srcBadge" style="display:none" title="마스크·기준 카드·클릭 지점은 모두 원본 프레임 좌표로 저장됩니다(흔들림 보정 화면 좌표가 아님)">원본 좌표 · 편집·측정은 여기서</span>
           <div class="empty faint" id="viewerEmpty">복구할 클립을 여세요.</div>
         </div></div>
+            <div class="scrub"><input type="range" id="fScrub" min="0" max="0" value="0" step="1" title="원본 프레임 위치(끌어서 찾기)" aria-label="원본 프레임 위치"></div>
         <div class="mbar">
           <span class="bigtc" id="ftc">--:--:--:--</span>
           <button class="btn icon" id="fPrev" title="이전 프레임 (←)">◀</button>
@@ -289,123 +343,16 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
           <button class="btn small" id="kfDel" title="현재 프레임의 키프레임 삭제">◆ 삭제</button>
           <span class="small muted" id="pickInfo"></span><span class="small" id="maskShare" style="color:#e5b450"></span>
         </div>
-      </div>
-    </section>
-
-    <!-- 복구 모드: 오른쪽 복구 결과(레코더) -->
-    <section class="fc-panel monitor listening" id="pRecorder">
-      <div class="fc-tabs"><span class="tab on"><span class="plabel">복구</span>레코더<span class="listen">듣는 중</span></span>
-        <div class="tools"><div class="seg" id="vab"><button data-k="processed" class="on">처리</button><button data-k="split">분할</button><button data-k="matte" title="편집 중인 마스크의 최종 선택 영역(색상 키 포함)">매트</button><button data-k="wave" title="음성 원본/복구/제거 성분 파형·스펙트로그램과 A/B 재생">음성 파형</button></div></div>
-      </div>
-      <div class="fc-body">
-        <div class="screen"><div class="viewer" id="pviewer"><img id="frameImg" alt=""><canvas id="recVideo"></canvas><span class="badge-src" id="recLive" style="display:none">재생 중: 원본 영상 · 정지하면 복구 프레임</span><span class="badge-src" id="recBadge" style="display:none"></span><div class="wipe" id="wipe"><img id="wipeImg" alt=""></div><div class="empty faint" id="pviewerEmpty">복구 결과가 여기에 보입니다.</div></div></div>
-        <div id="recWave">
-          <div class="row small muted" style="margin-bottom:4px;flex-wrap:wrap">
-            <div class="seg" id="waveCh" title="표시·재생할 채널"></div>
-            작업 구간 <span class="mono" id="workInfo">—</span><span style="flex:1"></span><button class="btn small" id="previewBtn" disabled>미리듣기 만들기</button>
           </div>
-          <div id="waves">
-            <div class="wave" data-k="orig"><canvas></canvas><span class="lbl" style="color:var(--orig)">원본</span><div class="sel"></div></div>
-            <div class="wave" data-k="processed"><canvas></canvas><span class="lbl" style="color:var(--proc)">복구 결과</span><div class="sel"></div></div>
-            <div class="wave" data-k="removed"><canvas></canvas><span class="lbl" style="color:var(--rem)">제거된 성분 (원본 − 결과)</span><div class="sel"></div></div>
-            <div class="wave spec" data-k="spec"><canvas></canvas><span class="lbl" id="specLbl">스펙트로그램</span><div class="sel"></div></div>
+        </section>
+        <section class="fc-panel only-restore" id="pFx" data-g="src" data-gv="fx">
+          <div class="fc-tabs" role="tablist"><button class="gtab" data-g="src" data-v="src" role="tab">소스 · 원본</button><button class="gtab on" data-g="src" data-v="fx" role="tab">효과 컨트롤</button>
+            <div class="tools"><label class="small row" style="gap:4px" title="효과마다 붙은 설명 문단을 보입니다"><input type="checkbox" id="fxDesc">설명</label></div></div>
+          <div class="fc-tabs sub" id="fxTabs">
+            <button data-t="audio" class="on">음성</button><button data-t="expo">노출</button><button data-t="dn">노이즈</button><button data-t="stab">흔들림</button><button data-t="wb">WB</button>
           </div>
-          <div class="transport">
-            <button class="btn primary" id="playBtn" disabled>▶ 재생</button>
-            <button class="btn small" id="loopBtn" title="작업 구간(I~O)을 끊김 없이 반복 재생">↻ 반복</button>
-            <div class="seg" id="ab"><button data-k="orig">A 원본</button><button data-k="processed" class="on">B 복구</button><button data-k="removed">제거 성분</button></div>
-            <label class="small" title="비교 청취 전용: 복구음을 원본과 같은 라우드니스로 들려줍니다(재생 이득만). 렌더 결과·프로젝트 설정에는 들어가지 않습니다."><input type="checkbox" id="listenMatch" checked> 청취 음량 맞춤<span class="muted" id="listenMatchDb"></span></label>
-            <span class="tc" id="tc">--:--:--:--</span>
-            <span class="small muted" id="selInfo"></span>
-          </div>
-          <div class="hint" style="margin-top:4px">스페이스: 재생/정지 · A / B: 즉시 전환(같은 위치·같은 레벨) · 파형 드래그: 구간 선택(→ 음성 팔레트에서 잡음 샘플/바이패스) · 작업 구간은 타임라인에서 I / O</div>
-          <div class="status" id="pvStatus"></div>
-          <div class="warnlist" id="pvWarn"></div>
-        </div>
-        <div class="mbar">
-          <span class="bigtc" id="ptc">--:--:--:--</span>
-          <span class="small muted" id="frStatus" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1"></span>
-          <input type="range" id="wipePos" min="0" max="100" value="50" style="width:110px;display:none" title="분할 위치">
-        </div>
-      </div>
-    </section>
-
-    <div id="side">
-      <section class="fc-panel" id="pBin">
-        <div class="fc-tabs" id="binTabs"><button data-b="bin" class="on">빈</button><button data-b="proj">파일</button>
-          <div class="tools"><div class="seg" id="filter"><button data-f="all" class="on">전체</button><button data-f="sync">싱크</button><button data-f="sketch">스케치</button></div></div>
-        </div>
-        <div class="fc-body" id="binBody" style="display:flex;flex-direction:column">
-          <div id="binTab" style="display:flex;flex-direction:column;min-height:0;flex:1">
-            <div class="row">
-              <div class="seg" id="binView"><button data-v="folder" class="on" title="폴더 트리 + 미리보기">폴더</button><button data-v="list" title="빈에 넣은 클립 목록(자동 분석·자동 정렬)">목록</button></div>
-              <span class="small muted" id="binCount" style="margin-left:auto"></span>
-            </div>
-            <div class="binview" id="binFolder">
-              <div class="row"><input type="text" id="browseDir" style="flex:1;width:0" placeholder="폴더 경로 (Enter로 이동)" title="경로를 입력하고 Enter"><button class="btn small" id="treeRefresh" title="드라이브 다시 읽기(카드를 꽂은 뒤)">↻</button><button class="btn small" id="pickFiles" title="영상 파일을 골라(여러 개 가능) 빈에 넣고 타임라인 끝에 얹습니다">파일…</button></div>
-              <div class="bfsplit">
-                <div><div class="tree" id="tree" tabindex="0"></div></div>
-                <div><div class="clipgrid" id="clipGrid" tabindex="0"><div class="grp faint">왼쪽에서 폴더를 고르면 그 폴더의 영상이 보입니다.</div></div></div>
-              </div>
-              <div class="row" style="gap:6px;margin-top:3px"><div class="clipline mono" id="clipLine" style="flex:1;margin:0"></div><span class="small" id="treeStatus"></span>
-                <span class="small muted" title="클릭: 고르고 모니터에서 보기(Ctrl·Shift로 여러 개, Ctrl+A 전부, 화살표로 이동) · Shift+Enter: 고른 클립을 타임라인 끝에 내리기 · 더블클릭·끌어 놓기도 됨 · 폴더 더블클릭: 펼치기 · 경로 칸에 입력하고 Enter: 그 폴더로">Shift+Enter: 타임라인 ⓘ</span></div>
-            </div>
-            <div class="binview" id="binList" style="display:none">
-            <div class="row">
-              <input type="text" id="cardDir" style="flex:1;width:0" placeholder="P2 카드(E:\CONTENTS) 또는 카메라 폴더 — 하위 폴더까지 한꺼번에">
-              <button class="btn primary" id="loadBtn" title="목록을 새로 만듭니다(하위 폴더 포함)">불러오기</button>
-              <button class="btn" id="addBtn" title="지금 목록에 이 폴더를 더합니다(하위 폴더 포함)">+</button>
-            </div>
-            <div class="small muted" id="cardInfo" style="margin-top:4px">카드나 카메라 폴더를 불러오세요. P2는 영상·음성 4채널·연결 클립을 한 샷으로 묶습니다.</div>
-            <div class="row" style="margin-top:6px">
-              <button class="btn small" id="analyzeBtn" disabled title="싱크/스케치 분류, 흔들림 컷, 보정 후보를 찾습니다">자동 분석</button>
-              <button class="btn small primary" id="arrangeBtn" disabled title="싱크 → 스케치 순서로 타임라인에 배치합니다(체크된 클립)">타임라인에 자동 정렬</button>
-              <label class="row small" style="gap:4px;margin-left:auto"><input type="checkbox" id="allCheck" checked>모두</label>
-            </div>
-            <div class="progress" id="anProgress" style="display:none"><div></div></div>
-            <div class="binwrap">
-              <table class="bintable">
-                <thead><tr><th style="width:20px"></th><th style="width:52px"></th><th>클립</th><th>TC</th><th>길이</th><th>분류</th><th>컷</th><th>보정</th></tr></thead>
-                <tbody id="rows"><tr><td colspan="8" class="faint" style="padding:20px;text-align:center">카드를 불러오면 촬영 순서대로 표시됩니다.</td></tr></tbody>
-              </table>
-            </div>
-            <div class="status" id="anStatus"></div>
-            <details>
-              <summary class="small">자동 정렬 옵션</summary>
-              <div class="toggles" style="margin-top:6px">
-                <label class="toggle"><input type="checkbox" id="optShake" checked><div><b>흔들림 앞뒤 컷</b><span>4초 이상 스케치의 REC 누를 때 흔들림을 앞뒤에서 잘라 냄(최대 1.5초)</span></div></label>
-                <label class="toggle"><input type="checkbox" id="optShotcut"><div><b>Shotcut으로도 열기</b><span>같은 순서로 Shotcut 프로젝트를 만들어 엶</span></div></label>
-              </div>
-              <div style="display:none"><input type="checkbox" id="optWb"><input type="checkbox" id="optExposure"><input type="checkbox" id="optNoise"><input type="range" id="hdrStrength"><output id="hdrOut"></output><input type="range" id="voiceAmount"><output id="voiceOut"></output></div>
-              <div class="status" id="vcStatus"></div>
-            </details>
-            <div class="status" id="arStatus"></div>
-            <div class="hint">클릭: 모니터에서 보기 · 더블클릭/끌어 놓기: 타임라인에 추가 · 분류 클릭: 싱크/스케치 바꾸기</div>
-            </div>
-          </div>
-          <div id="projTab" style="display:none">
-            <div class="row" style="margin-top:4px"><button class="btn primary" id="newBtn" title="작업할 파일을 여러 개 한 번에 고를 수 있습니다(Ctrl/Shift+클릭). 불러올 때마다 목록에 쌓입니다.">파일 불러오기…</button></div>
-            <div class="sect">불러온 파일 <span class="faint small" id="workCount"></span></div>
-            <div id="openedList" class="opened"></div>
-            <div class="status" id="projStatus"></div>
-          </div>
-        </div>
-      </section>
-
-      <section class="fc-panel" id="pPalette">
-        <div class="fc-tabs" id="tabs">
-          <button data-t="audio" class="only-restore">음성</button>
-          <button data-t="expo" class="only-restore">노출</button>
-          <button data-t="dn" class="only-restore">노이즈</button>
-          <button data-t="stab" class="only-restore">흔들림</button>
-          <button data-t="wb" class="only-restore">WB</button>
-          <button data-t="scope" class="only-restore">스코프</button>
-          <button data-t="loud" class="only-restore">라우드니스</button>
-          <button data-t="info">정보</button>
-          <button data-t="out" class="on">출력</button>
-        </div>
-        <div class="fc-body">
-          <div class="vt" data-tab="audio">
+          <div class="fc-body">
+          <div class="vt on" data-tab="audio">
             <button class="autobtn" data-auto="audio"><span class="ico">✦</span>자동 복구 (음성)</button>
             <div class="autonote" id="autoNote_audio"></div>
             <div class="step2">자동 복구 뒤 필요하면 아래에서 세세하게 조정하세요.</div>
@@ -532,6 +479,83 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
               <div class="hint" style="margin-top:8px">선형광 기준 채널 이득(밝기 유지)만 씁니다. 채널이 잘린 곳의 색은 복구할 수 없습니다. 영상만으로 조명색·물체 고유색·카메라 설정 오류를 항상 가를 수는 없어, 촬영 당시 눈으로 본 색을 정확히 되살린다고 보장하지 않습니다.</div>
             </div>
           </div>
+          <div class="warnlist" id="vWarn"></div>
+          <div class="status" id="fxStatus"></div>
+          </div>
+        </section>
+      </div>
+      <div class="splitter v" data-split="tl" tabindex="0" role="separator" aria-orientation="vertical" aria-label="소스와 프로그램 경계" title="끌어서 크기 · 두 번 눌러 기본값"></div>
+
+      <!-- 가운데 위: 프로그램(편집 = 타임라인 재생, 복구 = 복구 결과) -->
+      <section class="fc-panel monitor only-edit" id="pMonitor">
+        <div class="fc-tabs"><span class="tab on">프로그램</span><div class="tools small muted"><span id="monName"></span></div></div>
+        <div class="fc-body">
+        <div class="screen"><div class="viewer" id="monViewer">
+          <video id="monVideo" preload="auto"></video>
+          <video id="monVideo2" preload="auto" style="visibility:hidden"></video>
+          <span class="badge-src" id="monBadge" style="display:none"></span>
+          <div class="empty faint" id="monEmpty">빈에서 클립을 고르거나(소스) 타임라인에 클립을 넣으세요.</div>
+        </div></div>
+          <div class="scrub"><input type="range" id="monScrub" min="0" max="0" value="0" step="1" title="타임라인 위치(끌어서 찾기)" aria-label="타임라인 위치"></div>
+          <div class="mbar">
+            <span class="bigtc" id="monTc">00:00:00:00</span>
+            <span class="grow"></span>
+            <button class="btn icon" id="monHome" title="처음 (Home)">⏮</button>
+            <button class="btn icon" id="monPrev" title="이전 프레임 (←)">◀</button>
+            <button class="btn primary icon" id="monPlay" title="재생/정지 (Space)" style="min-width:38px">▶</button>
+            <button class="btn icon" id="monNext" title="다음 프레임 (→)">▶</button>
+            <button class="btn icon" id="monEnd" title="끝 (End)">⏭</button>
+            <span class="grow"></span>
+            <span class="bigtc dim" id="monDur" title="타임라인 전체 길이">00:00:00:00</span>
+          </div>
+        </div>
+      </section>
+    <section class="fc-panel monitor listening only-restore" id="pRecorder">
+      <div class="fc-tabs"><span class="tab on">프로그램 · 복구 결과<span class="listen">듣는 중</span></span>
+        <div class="tools"><div class="seg" id="vab"><button data-k="processed" class="on">처리</button><button data-k="split">분할</button><button data-k="matte" title="편집 중인 마스크의 최종 선택 영역(색상 키 포함)">매트</button><button data-k="wave" title="음성 원본/복구/제거 성분 파형·스펙트로그램과 A/B 재생">음성 파형</button></div></div>
+      </div>
+      <div class="fc-body">
+        <div class="screen"><div class="viewer" id="pviewer"><img id="frameImg" alt=""><canvas id="recVideo"></canvas><span class="badge-src" id="recLive" style="display:none">재생 중: 원본 영상 · 정지하면 복구 프레임</span><span class="badge-src" id="recBadge" style="display:none"></span><div class="wipe" id="wipe"><img id="wipeImg" alt=""></div><div class="empty faint" id="pviewerEmpty">복구 결과가 여기에 보입니다.</div></div></div>
+        <div id="recWave">
+          <div class="row small muted" style="margin-bottom:4px;flex-wrap:wrap">
+            <div class="seg" id="waveCh" title="표시·재생할 채널"></div>
+            작업 구간 <span class="mono" id="workInfo">—</span><span style="flex:1"></span><button class="btn small" id="previewBtn" disabled>미리듣기 만들기</button>
+          </div>
+          <div id="waves">
+            <div class="wave" data-k="orig"><canvas></canvas><span class="lbl" style="color:var(--orig)">원본</span><div class="sel"></div></div>
+            <div class="wave" data-k="processed"><canvas></canvas><span class="lbl" style="color:var(--proc)">복구 결과</span><div class="sel"></div></div>
+            <div class="wave" data-k="removed"><canvas></canvas><span class="lbl" style="color:var(--rem)">제거된 성분 (원본 − 결과)</span><div class="sel"></div></div>
+            <div class="wave spec" data-k="spec"><canvas></canvas><span class="lbl" id="specLbl">스펙트로그램</span><div class="sel"></div></div>
+          </div>
+          <div class="transport">
+            <button class="btn primary" id="playBtn" disabled>▶ 재생</button>
+            <button class="btn small" id="loopBtn" title="작업 구간(I~O)을 끊김 없이 반복 재생">↻ 반복</button>
+            <div class="seg" id="ab"><button data-k="orig">A 원본</button><button data-k="processed" class="on">B 복구</button><button data-k="removed">제거 성분</button></div>
+            <label class="small" title="비교 청취 전용: 복구음을 원본과 같은 라우드니스로 들려줍니다(재생 이득만). 렌더 결과·프로젝트 설정에는 들어가지 않습니다."><input type="checkbox" id="listenMatch" checked> 청취 음량 맞춤<span class="muted" id="listenMatchDb"></span></label>
+            <span class="tc" id="tc">--:--:--:--</span>
+            <span class="small muted" id="selInfo"></span>
+          </div>
+          <div class="hint" style="margin-top:4px">스페이스: 재생/정지 · A / B: 즉시 전환(같은 위치·같은 레벨) · 파형 드래그: 구간 선택(→ 음성 팔레트에서 잡음 샘플/바이패스) · 작업 구간은 타임라인에서 I / O</div>
+          <div class="status" id="pvStatus"></div>
+          <div class="warnlist" id="pvWarn"></div>
+        </div>
+        <div class="mbar">
+          <span class="bigtc" id="ptc">--:--:--:--</span>
+          <span class="small muted" id="frStatus" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1"></span>
+          <input type="range" id="wipePos" min="0" max="100" value="50" style="width:110px;display:none" title="분할 위치">
+        </div>
+      </div>
+    </section>
+      <div class="splitter v" data-split="tc" tabindex="0" role="separator" aria-orientation="vertical" aria-label="프로그램과 속성 경계" title="끌어서 크기 · 두 번 눌러 기본값"></div>
+
+      <!-- 오른쪽 위: 속성(고른 항목 정보) · 스코프 · 라우드니스 -->
+      <section class="fc-panel" id="pPalette">
+        <div class="fc-tabs" id="tabs">
+          <button data-t="info" class="on">속성</button>
+          <button data-t="scope" class="only-restore">스코프</button>
+          <button data-t="loud" class="only-restore">라우드니스</button>
+        </div>
+        <div class="fc-body">
           <div class="vt" data-tab="scope">
             <div class="row" style="margin-bottom:6px;flex-wrap:wrap">
               <div class="seg" id="scopeKind"><button data-k="waveform" class="on">파형</button><button data-k="parade">퍼레이드</button><button data-k="vectorscope">벡터</button><button data-k="histogram">히스토그램</button></div>
@@ -545,15 +569,141 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
             <canvas id="loudCurve" style="width:100%;height:90px;margin-top:8px;background:var(--meter-readout);border-radius:4px"></canvas>
             <div class="hint">통합 = 구간 전체의 체감 크기, 트루 피크 = 디지털 변환 뒤 실제 최고점. 점선: −23 LUFS(EBU R128), −24 LKFS(ATSC A/85) 참고선 — 방송사 기준은 확인 필요. 측정만 하며 자동으로 맞추지 않습니다.</div>
           </div>
-          <div class="vt" data-tab="info">
+          <div class="vt on" data-tab="info">
             <div class="sect" style="margin-top:4px">빈에서 고른 클립</div>
             <div class="kv" id="shotInfo"><div>—</div><div></div></div>
             <div class="row" style="margin-top:6px"><button class="btn small" id="shotcutBtn" disabled title="원본 샷을 Shotcut에서 엽니다">Shotcut에서 열기</button></div>
+            <div class="sect only-edit">타임라인에서 고른 클립</div>
+            <div class="kv only-edit" id="seqSelInfo"><div>—</div><div></div></div>
             <div class="sect">복구 중인 클립</div>
             <div id="meta"><div class="faint">복구 모드에서 클립을 열면 ffprobe로 읽은 실제 값이 표시됩니다.</div></div>
           </div>
-          <div class="vt on" data-tab="out">
-            <div class="only-edit">
+        </div>
+      </section>
+    </div>
+    <div class="splitter h" data-split="top" tabindex="0" role="separator" aria-orientation="horizontal" aria-label="위 행과 아래 행 경계" title="끌어서 크기 · 두 번 눌러 기본값"></div>
+    <div class="ws-bottom" id="wsBottom">
+      <section class="fc-panel" id="pBin">
+        <div class="fc-tabs" id="binTabs"><button data-b="bin" class="on">프로젝트 빈</button><button data-b="proj">불러온 파일</button>
+          <div class="tools"><div class="seg" id="filter"><button data-f="all" class="on">전체</button><button data-f="sync">싱크</button><button data-f="sketch">스케치</button></div></div>
+        </div>
+        <div class="fc-body" id="binBody" style="display:flex;flex-direction:column">
+          <div id="binTab" style="display:flex;flex-direction:column;min-height:0;flex:1">
+            <div class="row">
+              <div class="seg" id="binView"><button data-v="folder" class="on" title="폴더 트리 + 미리보기">폴더</button><button data-v="list" title="빈에 넣은 클립 목록(자동 분석·자동 정렬)">목록</button></div>
+              <span class="small muted" id="binCount" style="margin-left:auto"></span>
+            </div>
+            <div class="binview" id="binFolder">
+              <div class="row"><input type="text" id="browseDir" style="flex:1;width:0" placeholder="폴더 경로 (Enter로 이동)" title="경로를 입력하고 Enter"><button class="btn small" id="treeRefresh" title="드라이브 다시 읽기(카드를 꽂은 뒤)">↻</button><button class="btn small" id="pickFiles" title="영상 파일을 골라(여러 개 가능) 빈에 넣고 타임라인 끝에 얹습니다">파일…</button></div>
+              <div class="bfsplit">
+                <div><div class="tree" id="tree" tabindex="0"></div></div>
+                <div><div class="clipgrid" id="clipGrid" tabindex="0"><div class="grp faint">왼쪽에서 폴더를 고르면 그 폴더의 영상이 보입니다.</div></div></div>
+              </div>
+              <div class="row" style="gap:6px;margin-top:3px"><div class="clipline mono" id="clipLine" style="flex:1;margin:0"></div><span class="small" id="treeStatus"></span>
+                <span class="small muted" title="클릭: 고르고 모니터에서 보기(Ctrl·Shift로 여러 개, Ctrl+A 전부, 화살표로 이동) · Shift+Enter: 고른 클립을 타임라인 끝에 내리기 · 더블클릭·끌어 놓기도 됨 · 폴더 더블클릭: 펼치기 · 경로 칸에 입력하고 Enter: 그 폴더로">Shift+Enter: 타임라인 ⓘ</span></div>
+            </div>
+            <div class="binview" id="binList" style="display:none">
+            <div class="row">
+              <input type="text" id="cardDir" style="flex:1;width:0" placeholder="P2 카드(E:\CONTENTS) 또는 카메라 폴더 — 하위 폴더까지 한꺼번에">
+              <button class="btn primary" id="loadBtn" title="목록을 새로 만듭니다(하위 폴더 포함)">불러오기</button>
+              <button class="btn" id="addBtn" title="지금 목록에 이 폴더를 더합니다(하위 폴더 포함)">+</button>
+            </div>
+            <div class="small muted" id="cardInfo" style="margin-top:4px">카드나 카메라 폴더를 불러오세요. P2는 영상·음성 4채널·연결 클립을 한 샷으로 묶습니다.</div>
+            <div class="row" style="margin-top:6px">
+              <button class="btn small" id="analyzeBtn" disabled title="싱크/스케치 분류, 흔들림 컷, 보정 후보를 찾습니다">자동 분석</button>
+              <button class="btn small primary" id="arrangeBtn" disabled title="싱크 → 스케치 순서로 타임라인에 배치합니다(체크된 클립)">타임라인에 자동 정렬</button>
+              <label class="row small" style="gap:4px;margin-left:auto"><input type="checkbox" id="allCheck" checked>모두</label>
+            </div>
+            <div class="progress" id="anProgress" style="display:none"><div></div></div>
+            <div class="binwrap">
+              <table class="bintable">
+                <thead><tr><th style="width:20px"></th><th style="width:52px"></th><th>클립</th><th>TC</th><th>길이</th><th>분류</th><th>컷</th><th>보정</th></tr></thead>
+                <tbody id="rows"><tr><td colspan="8" class="faint" style="padding:20px;text-align:center">카드를 불러오면 촬영 순서대로 표시됩니다.</td></tr></tbody>
+              </table>
+            </div>
+            <div class="status" id="anStatus"></div>
+            <details>
+              <summary class="small">자동 정렬 옵션</summary>
+              <div class="toggles" style="margin-top:6px">
+                <label class="toggle"><input type="checkbox" id="optShake" checked><div><b>흔들림 앞뒤 컷</b><span>4초 이상 스케치의 REC 누를 때 흔들림을 앞뒤에서 잘라 냄(최대 1.5초)</span></div></label>
+                <label class="toggle"><input type="checkbox" id="optShotcut"><div><b>Shotcut으로도 열기</b><span>같은 순서로 Shotcut 프로젝트를 만들어 엶</span></div></label>
+              </div>
+              <div style="display:none"><input type="checkbox" id="optWb"><input type="checkbox" id="optExposure"><input type="checkbox" id="optNoise"><input type="range" id="hdrStrength"><output id="hdrOut"></output><input type="range" id="voiceAmount"><output id="voiceOut"></output></div>
+              <div class="status" id="vcStatus"></div>
+            </details>
+            <div class="status" id="arStatus"></div>
+            <div class="hint">클릭: 모니터에서 보기 · 더블클릭/끌어 놓기: 타임라인에 추가 · 분류 클릭: 싱크/스케치 바꾸기</div>
+            </div>
+          </div>
+          <div id="projTab" style="display:none">
+            <div class="row" style="margin-top:4px"><button class="btn primary" id="newBtn" title="작업할 파일을 여러 개 한 번에 고를 수 있습니다(Ctrl/Shift+클릭). 불러올 때마다 목록에 쌓입니다.">파일 불러오기…</button></div>
+            <div class="sect">불러온 파일 <span class="faint small" id="workCount"></span></div>
+            <div id="openedList" class="opened"></div>
+            <div class="status" id="projStatus"></div>
+          </div>
+        </div>
+      </section>
+      <div class="splitter v" data-split="bin" tabindex="0" role="separator" aria-orientation="vertical" aria-label="빈과 타임라인 경계" title="끌어서 크기 · 두 번 눌러 기본값"></div>
+      <!-- 세로 편집 도구: 편집 = 타임라인 명령, 복구 = 작업 구간·프레임 이동 (모두 기존 단축키와 같은 동작) -->
+      <section class="fc-panel" id="pTools" aria-label="편집 도구">
+        <div class="fc-body">
+          <button class="tbtn only-edit" id="seqUndo" title="되돌리기 (Ctrl+Z)">↶<small>되돌리기</small></button>
+          <button class="tbtn only-edit" id="seqRedo" title="다시 실행 (Ctrl+Y)">↷<small>다시</small></button>
+          <span class="tsep only-edit"></span>
+          <button class="tbtn only-edit" id="seqCut" title="재생 헤드에서 자르기 (C)">✂<small>자르기 C</small></button>
+          <button class="tbtn only-edit" id="seqDel" title="선택 클립 삭제·뒤를 당김 (Delete)">⌫<small>삭제</small></button>
+          <span class="tsep only-edit"></span>
+          <button class="tbtn only-edit primary" id="seqRestore" title="선택 클립을 복구 모드에서 열기">✦<small>복구</small></button>
+          <button class="tbtn only-edit" id="seqOrig" title="선택 클립을 복구 결과 대신 원본으로 되돌리기(복구 결과 파일은 지우지 않음)" disabled>⟲<small>원본으로</small></button>
+          <button class="tbtn only-restore" id="rtIn" title="작업 구간 시작 = 재생 헤드 (I)">{<small>시작 I</small></button>
+          <button class="tbtn only-restore" id="rtOut" title="작업 구간 끝 = 재생 헤드 (O)">}<small>끝 O</small></button>
+          <span class="tsep only-restore"></span>
+          <button class="tbtn only-restore" id="rtPrev" title="이전 프레임 (←)">◀<small>이전</small></button>
+          <button class="tbtn only-restore" id="rtPlay" title="재생/정지 (Space)">▶<small>재생</small></button>
+          <button class="tbtn only-restore" id="rtNext" title="다음 프레임 (→)">▶<small>다음</small></button>
+        </div>
+      </section>
+      <section class="fc-panel only-edit" id="pSeq">
+        <div class="fc-tabs"><span class="tab on">타임라인</span><span class="bigtc" id="seqTc" style="font-size:13px;margin-left:6px">00:00:00:00</span>
+          <div class="tools small muted"><span id="seqInfo">0개 · 00:00:00:00</span><span class="hint">C 자르기 · Delete 삭제 · Ctrl+Z 되돌리기 · 휠 확대</span></div>
+        </div>
+        <div class="fc-body flush">
+          <div class="tl"><div class="tl-heads" id="seqHeads"></div><div class="tl-canvas" id="seqBox"><canvas id="seqCanvas"></canvas></div></div>
+        </div>
+      </section>
+    <section class="fc-panel only-restore" id="pTimeline">
+      <div class="fc-tabs"><span class="tab on" id="tlName">복구 클립</span>
+        <div class="tools small muted"><span class="bigtc" id="tlTc" style="font-size:13px">--:--:--:--</span> I / O 작업 구간 · ← / → 프레임 · Space 재생/정지</div>
+      </div>
+      <div class="fc-body flush">
+        <div class="tl"><div class="tl-heads" id="tlHeads"></div><div class="tl-canvas" id="tlBox"><canvas id="tlCanvas"></canvas></div></div>
+      </div>
+    </section>
+      <section class="fc-panel" id="pMeter" aria-label="오디오 미터">
+        <div class="fc-body"><canvas id="meterCanvas"></canvas><div id="meterNote">재생할 때 측정</div></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 내보내기: 대상 · 설정 · 미리보기/규격 요약 (실제 출력 API 그대로) -->
+  <div class="ws-export" id="wsExport">
+    <section class="fc-panel" id="pExTargets">
+      <div class="fc-tabs"><span class="tab on">대상</span></div>
+      <div class="fc-body">
+        <div class="xtargets" id="xTargets">
+          <button data-x="timeline" class="on">편집 타임라인<span class="hint">XDCAM MPEG-2 · MXF</span></button>
+          <button data-x="restore">복구 클립<span class="hint" id="xRestoreName">열린 복구 작업 없음</span></button>
+        </div>
+        <div class="sect">작업</div>
+        <div class="xjobs"><div id="xJobTimeline"><b>타임라인 출력</b><span class="faint">실행 중 아님</span></div><div id="xJobRestore"><b>복구 렌더</b><span class="faint">실행 중 아님</span></div></div>
+        <div class="hint">대기열은 없습니다. 출력은 누르면 바로 하나씩 실행하고, 진행률·중지·실패 이유는 서버 작업 상태를 그대로 보입니다.</div>
+      </div>
+    </section>
+    <div class="splitter v" data-split="exl" tabindex="0" role="separator" aria-orientation="vertical" aria-label="대상과 설정 경계" title="끌어서 크기 · 두 번 눌러 기본값"></div>
+    <section class="fc-panel" id="pExSettings">
+      <div class="fc-tabs"><span class="tab on">설정</span></div>
+      <div class="fc-body">
+        <div class="xsec on" data-x="timeline">
               <div class="sect" style="margin-top:4px">타임라인 출력 (XDCAM MPEG-2)</div>
               <div class="row">
                 <label class="row small" style="gap:5px;cursor:pointer"><input type="checkbox" id="dateOn">오늘 날짜</label>
@@ -587,47 +737,53 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
                 <div class="status" id="pfStatus"></div>
               </div>
               <div class="hint" style="margin-top:4px">기본 프리셋은 실제 인제스트된 정제본(EDIUS 출력)을 분석한 형식입니다. 송출 규격 문서는 없고, 이 앱 출력의 인제스트 수용은 아직 확인 전입니다. 출력 뒤 ffprobe로 다시 읽어 프리셋과 대조한 보고서(.export_report.json)를 같은 폴더에 씁니다.</div>
-              <div class="row" style="margin-top:8px"><button class="autobtn" id="exportBtn" style="margin:0" disabled>타임라인 MPEG-2 출력</button><button class="btn" id="xCancelBtn" style="display:none">중지</button></div>
-              <div class="progress" id="exProgress" style="display:none"><div></div></div>
-              <div class="status" id="exStatus">빈에서 클립을 타임라인에 넣고(또는 자동 정렬) 컷편집한 뒤 출력하세요.</div>
-              <div id="exVerify"></div>
-            </div>
-            <div class="only-restore">
+        </div>
+        <div class="xsec" data-x="restore">
               <div class="sect" style="margin-top:4px">복구 렌더 (지금 클립)</div>
               <input type="text" id="outPath" style="width:100%" placeholder="출력 경로 (.wav / .mov / .mkv / .mxf)">
               <div class="row small" style="margin-top:6px">
                 <label class="row" style="gap:5px;cursor:pointer"><input type="checkbox" id="outRemoved">제거된 성분 WAV도</label>
                 <label class="row" style="gap:5px;cursor:pointer"><input type="checkbox" id="outOverwrite">덮어쓰기</label>
               </div>
+          <div class="hint" style="margin-top:6px">영상 효과를 쓰면 무손실 .mkv(FFV1), 음성만이면 영상은 그대로 복사합니다. 보고서(.restoration_report.json)를 함께 씁니다.</div>
+        </div>
+      </div>
+    </section>
+    <div class="splitter v" data-split="exc" tabindex="0" role="separator" aria-orientation="vertical" aria-label="설정과 미리보기 경계" title="끌어서 크기 · 두 번 눌러 기본값"></div>
+    <section class="fc-panel" id="pExPreview">
+      <div class="fc-tabs"><span class="tab on">미리보기 · 규격 요약</span></div>
+      <div class="fc-body">
+        <div class="xprev"><img id="xPrevImg" alt=""><div class="empty faint" id="xPrevEmpty">미리볼 화면이 없습니다.</div></div>
+        <div class="xsec on" data-x="timeline">
+          <div class="sect">요약</div>
+          <div class="kv" id="xSumTimeline"></div>
+              <div class="row" style="margin-top:8px"><button class="autobtn" id="exportBtn" style="margin:0" disabled>타임라인 MPEG-2 출력</button><button class="btn" id="xCancelBtn" style="display:none">중지</button></div>
+              <div class="progress" id="exProgress" style="display:none"><div></div></div>
+              <div class="status" id="exStatus">빈에서 클립을 타임라인에 넣고(또는 자동 정렬) 컷편집한 뒤 출력하세요.</div>
+              <div id="exVerify"></div>
+        </div>
+        <div class="xsec" data-x="restore">
+          <div class="sect">요약</div>
+          <div class="kv" id="xSumRestore"></div>
               <div class="row" style="margin-top:6px"><button class="btn primary" id="renderBtn" disabled style="flex:1">렌더</button><button class="btn" id="cancelBtn" style="display:none">취소</button></div>
               <div class="progress" id="rProgress" style="display:none"><div></div></div>
-              <div class="status" id="rStatus">영상 효과를 쓰면 무손실 .mkv(FFV1), 음성만이면 영상은 그대로 복사합니다. 보고서(.restoration_report.json)를 함께 씁니다.</div>
+              <div class="status" id="rStatus"></div>
               <div id="report"></div>
               <div class="row" id="toSeqRow" style="margin-top:6px;display:none"><button class="btn primary" id="toSeqBtn" style="flex:1">편집 타임라인 클립에 넣기</button></div>
               <div class="status" id="toSeqStatus"></div>
-            </div>
-          </div>
-          <div class="warnlist" id="vWarn"></div>
-          <div class="status" id="fxStatus"></div>
         </div>
-      </section>
-    </div>
-
-    <!-- 복구 모드: 클립 타임라인 -->
-    <section class="fc-panel" id="pTimeline">
-      <div class="fc-tabs"><span class="tab on" id="tlName">복구 클립</span>
-        <div class="tools small muted"><span class="bigtc" id="tlTc" style="font-size:13px">--:--:--:--</span> I / O 작업 구간 · ← / → 프레임 · Space 재생/정지</div>
-      </div>
-      <div class="fc-body flush">
-        <div class="tl"><div class="tl-heads" id="tlHeads"></div><div class="tl-canvas" id="tlBox"><canvas id="tlCanvas"></canvas></div></div>
       </div>
     </section>
-  </main>
+  </div>
+  <footer class="fc-status"><span id="modeHint"></span><span class="grow"></span><span id="perfHint" title="최근 보정 프레임 처리 시간과 미리보기 캐시 상태"></span></footer>
 </div>
+<script src="/static/layout_store.js"></script>
+<script src="/static/meter.js"></script>
 <script src="/static/mask_geom.js"></script>
 <script src="/static/card_geom.js"></script>
 <script src="/static/restore.js"></script>
 <script src="/static/seq.js"></script>
 <script src="/static/bin.js"></script>
+<script src="/static/layout.js"></script>
 </body>
 </html>

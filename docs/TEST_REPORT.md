@@ -1,5 +1,60 @@
 # 테스트 보고서 (TEST_REPORT)
 
+## 세션 2026-10-25 (D-090 ~ D-092) — FilmCraft 개선 리뷰 R1~R4 수정
+- 기준: 리뷰 `research/filmcraft-review-2026-10-25/`(재현 스크립트는 문제가 있으면 성공하도록 쓰였으므로 다시 돌리지 않고 원자료 보존). 새 결과는 `research/filmcraft-review-fixes-2026-10-25/`.
+- 새 회귀 시험 `tests/review_fixes.test.mjs` 8개(정상 동작 기대): R1 엔진(같은 크기 내용 변경·덧붙임·삭제 → MEDIA_MISMATCH, 렌더도 같은 거부, 출력·보고서·프로젝트 해시 그대로, 되돌리면 재사용, 확인 중 취소 → CANCELLED) · R1 실제 HTTP API(시험 전용 workDir 서비스) · R2 별도 음성 440→880Hz(재사용 거부, 새 렌더 880Hz·표본 수 그대로, 같은 의존성 반복 재사용, 같은 이름은 OUTPUT_EXISTS) · R2 의존성 항목(origin·mask_id·구간·크기·효과 값)과 예전/불완전 보고서 · R2 톤 맞추기 기준 내용 변경 · R3 60초 8채널, 첫 채널 파일 바이트 뒤 취소(디코드·렌더 각각: 채널 파일·렌더 임시 파일·출력 없음, 해당 ffmpeg 프로세스 0, 원본 SHA-256 동일) · R3 시작 전 취소·디코드 실패·구간 밖 거부·정상 4채널(표본 바이트·채널 순서·길이가 decodePcm과 동일) · R4 같은 파일 새 프레임 계산 뒤에 줄 선 스코프 → STALE, 파일 전환 3회 → 스코프 CANCELLED·프레임 STALE, INTERNAL 0, A의 프레임·스코프·그림 404, B 프레임·스코프 정상.
+- `node --test --test-reporter=spec tests/render_reuse.test.mjs tests/chunked_render.test.mjs tests/render_prep.test.mjs tests/frame_preview.test.mjs tests/restore_api.test.mjs tests/review_fixes.test.mjs` → **34 통과 / 0 실패**(`targeted-tests.log`).
+- `npm test` → **종료 0, 259개 중 258 통과 / 0 실패 / 1 건너뜀**(383초, `full-tests.log`). 건너뜀 = 실제 기기 VFR 표본(test-media 없음, 리뷰 때와 같음). 리뷰 때 250+1 → 새 시험 8개 추가분.
+- `npm run test:quality` → **종료 1, 통과 3 / 실패 5 / 미실행 0**(`quality-tests.log`, 보고서 `test-media/quality/quality-2026-10-25T12-37-54-930Z.json`). 리뷰 때 보고서(`quality-2026-10-25T12-01-32-258Z.json`)와 8항목 모두 판정·측정값 동일(시간 필드 제외 비교, `quality-comparison.json`). 실패 = 기존 자음 보존 3·헤드룸 미측정 2 — **이번 수정의 새 품질 회귀 없음**, 기존 불합격은 그대로 남은 문제.
+- 실제 경로 확인 `node research/filmcraft-review-fixes-2026-10-25/verify-fixes.mjs`(1080p 시험 영상 복사본, 프로세스 안 임시 포트 HTTP 서버, LOCALAPPDATA·작업 폴더 = 그 폴더의 work/ — 끝나면 삭제 확인) → 종료 0, `verify-fixes.json`:
+  - R1 API: 렌더 690ms → 같은 설정 재사용 147ms(원본 SHA-256 다시 읽기 포함). 같은 크기 변경·덧붙임·삭제 → 세 경우 모두 `ok=false`, `MEDIA_MISMATCH`, 단계 `reuse_check`(reused 아님), 출력 SHA-256 그대로. 원래대로 되돌리면 다시 `reused`.
+  - R2: 바뀐 별도 음성 재사용 거부, 예전 출력 440Hz / 새 렌더 880Hz·61,440표본, 같은 의존성 반복 재사용.
+  - R3: 첫 채널 파일 2,621,440바이트 시점 취소 → AbortError, 출력 없음, 남은 임시 파일 0(리뷰 때 8개 10,485,760바이트), 해당 ffmpeg 0.
+  - R4: 5회 모두 전환 200, 이전 스코프 CANCELLED·이전 프레임 STALE, 활성 B·frame null·이전 스코프 그림 404, B 스코프 200(made_at 일치). 시험 원본 SHA-256 전후 동일.
+- 화면(내장 브라우저, `app-test` 구성 — 별도 LOCALAPPDATA, 4330): 복구 화면 스코프 탭 표시 정상 → 화면이 열린 채 API로 같은 전환 경합 3회(스코프 CANCELLED·프레임 STALE) → 다시 열면 B 파일·스코프 정상, 스코프 문구에 오류 없음. 화면에서 직접 클릭으로 재사용·취소 흐름은 미실행.
+- 확인 중 본 기존 문제(이번 변경과 무관, 고치지 않음): 이 1080p MP4(AAC)의 미리듣기 `/api/restore/preview`가 `DECODE_FAILED`(구간 표본 수 60,416 ≠ 기대 61,440) — `decodePcm` 구간 검사(D-081)이며 이번에 바꾸지 않은 코드.
+- 원본 무결성·생성 금지: 모든 시험·확인에서 시험 원본 SHA-256 전후 동일, 효과 OFF 경로 그대로. 생성형 기능·외부 업로드·모델 다운로드 추가 없음. `npm run self-test` 미실행.
+
+## 세션 2026-10-25 (D-085 ~ D-089) — FilmCraft식 화면 · 미리보기/미리듣기 작업자·캐시 · 출력 개선
+- 새·바뀐 시험(개별 실행, 모두 통과): `tests/layout_store.test.mjs` 7/7, `tests/frame_preview.test.mjs` 7/7(기존 previewVideoFrame과 PNG·통계 바이트 동일 — 8bit MPEG-2·10bit 4:2:2 인터레이스, 캐시 재사용 구분, 원본 변경, 메모리 상한, 스코프 지연 계산, 작업자 대체·취소·오류 복구), `tests/audio_preview_cache.test.mjs` 5/5, `tests/render_reuse.test.mjs` 1/1, `tests/restore_api.test.mjs` 12/12(스코프 API 계약 변경 반영), `tests/chunked_render.test.mjs`·`integration_chain`·`worker_failure`·`render_prep` 16/16, `sequence`·`source_browser`·`workspace`·`mask_geom` 10/10.
+- 전체 `npm test` 1회차(`npm-test.log`): 종료 1 — 250개 중 248 통과 / 1 실패 / 1 건너뜀. 실패 = `M1-gui`가 같은 설정 재렌더를 `OUTPUT_EXISTS`로 기대 — D-089 재사용이 의도한 새 동작이라 시험을 고침(같은 설정 → 재사용, 설정 변경 → OUTPUT_EXISTS).
+- 새 통합 시험 `SWITCH-gui`(tests/restore_api.test.mjs): 무거운 프레임 미리보기(인물 기준 + 노이즈 반경 2) 중 다른 파일로 전환 → 이전 요청 400 CANCELLED(작업자 ffmpeg 끊김, 취소 1회 계수), 상태의 frame·그림 비움(이전 그림 404), 새 파일 프레임 정상·이전 효과 없음, 두 원본 SHA-256 불변. 단독 4회 모두 취소 경로로 통과.
+- 전체 `npm test` 2회차(`npm-test-2.log`): **종료 0 — 251개 중 250 통과 / 0 실패 / 1 건너뜀**(348초).
+- `npm run test:quality`(`test-quality.log`, 보고서 `test-media/quality/quality-2026-10-25T10-24-42-162Z.json`): **종료 1 — 불합격, 통과 3 · 실패 5 · 미실행 0**. 실패 = 자음 보존 3(v2@48k·v3@48k·v3@44.1k)·헤드룸 미측정 2(기본 장면·교차 장면) — D-084 기준 실행(`quality-2026-10-24T08-52-11-490Z.json`)과 항목별 판정·측정값이 모두 같다(시간 필드 제외 비교). 이번 변경으로 품질이 바뀌지 않았고, 불합격은 기존 남은 문제 그대로.
+- `npm run self-test` 미실행.
+- 전후 성능(같은 입력·HTTP·5회 중앙값, `research/filmcraft-improvement-2026-10-25/REPORT.md`·`SUMMARY.json`): 상태 응답 p95 71~4,084ms → 1~3ms, 이벤트 루프 최대 97~15,351ms → 15~20ms, 같은 프레임 반복 287~5,903ms → 1~2ms, 1080p WB 값 변경 500 → 221ms, 4K 노이즈 이웃 19.0 → 15.0초, 전후 PNG 바이트 전부 동일. 불러오기: 프록시 생성 중 뒤쪽 탐색 1,246 → 935ms(MXF).
+- 화면 실제 흐름(브라우저): 빈 → 소스 I/O → 타임라인 → 되돌리기/다시 → C 자르기 → 복구 → 노이즈 값 연속 변경(마지막 값만 표시) → 스코프 지연 계산 → 미터 −18.1 dBFS(기대 −18.06) → 복구 렌더(100=100프레임·TFF·원본 불변) → 재렌더 재사용 0.57초 → 타임라인 MPEG-2 출력(검증 17항목 통과, 이동 0ms). 1600×1000·1920×1080·1366×768 페이지 스크롤 없음.
+- 원본 무결성: 시험 미디어 SHA-256 전후 모든 실행에서 동일, 렌더 보고서 `unchanged: true`. 생성 금지: 생성형 기능·외부 업로드·모델 다운로드 추가 없음.
+- 미실행·미검증: 실제 P2 AVC-Intra 카드, 느린/네트워크 저장장치, HDD 다른 드라이브 출력, 파일 전환 중 진행 요청 취소의 HTTP 통합 시험(작업자 단위 취소 시험만 있음).
+
+## 세션 2026-10-24 (D-084) — 모든 인물 헤드룸 판정 · 남은 미측정 원인과 측정 개선 · 자음 후속
+- 기준 커밋 bdbf340(브랜치 d082-d083-quality-verifier) + 이번 미커밋 변경. 제품 처리 코드(engine/)는 바꾸지 않음(검증 도구·시험만). 새 결과는 `test-media/headroom-d084/`, `test-media/consonant-diag-d084/`, `test-media/integ-eval/011240_d084_consonants/`, `test-media/test-logs/d084-*`(이전 결과는 그대로). 최종 tools/integ-synth.mjs SHA-256 b72d1e32…(`d084-final-exits.txt`, 각 report.json `run`).
+- **수동 경로 두 번째 사람 판정 누락 — 수정 전·후**(`node test-media/headroom-d084/repro-p2.mjs <모듈>`, 320×180·60프레임, 정상 σ1.5 seed 11, 10~12 왼쪽 35% 8px 위):
+  - 수정 전(bdbf340 사본, `prefix/repro-p2-before.txt`): 기본·['p1','p2'] → fail(p2 손실 [10,11,12]), **['p1'] → p2.status fail인데 전체 pass**. 품질 검사 로그(D-083): 기본 장면 `all`의 p2 95~99 미측정인데 전체 pass.
+  - 수정 후(`repro-p2-after.txt`): 세 경우 모두 fail(손실 [10,11,12]), `all_people: true`. `targets:['p1']`만 재면 `partial`/`unmeasured`(합격 아님).
+  - 실제 판정 경로: `evaluateSynth`의 `outputHeadroom`(렌더 판정과 같은 호출)으로 수동 경로 실제 렌더 디코드 사본에서 두 번째 사람만 머리 위 여유 + 3px(이 렌더 여유 ≈6.5px → 10px) 올림 → 전체 fail, p2 손실 [10,11,12] — 일반 회귀(`tests/integration_d081.test.mjs`)와 품질 시험 둘 다.
+- **모든 인물 포함 다시 산출**(개선 전, `pre-breakdown.txt`, 320×180 실제 렌더): 기본 장면 `all`·음성 끔·WB 끔·노출 끔 각 미측정 5(p2 95~99 열 부족), 노이즈 끔 17, 흔들림만 18 / 교차 장면 `all` 15, 노이즈 끔 51, 자동 검출 8. 손실 0.
+- **원인 분류와 개선**(DECISIONS D-084): ① 두 번째 사람 머리가 줌·팬 끝에 화면 왼쪽 끝(출력 머리 가운데 x ≈ −5 ~ −10px, 머리카락 윗부분 0~12px 보임) — 구현 문제 → 머리 위 경계 열 창을 화면 안으로 옮기고 원본 대응 열(변환 역산)의 원본 경계와 비교, 반올림 오차 기울기 보정, 기울기 > 1.0이면 사용 안 함. ② 두 사람 모두 머리 위가 화면 위에 닿는 프레임에서 배율 없음 — 첫 번째 사람 눈 아래 경계 추가, (경계, 안쪽 경계) 쌍 배율, 둘째 경계는 좁은 창. ③ 교차 장면 끝 두 번째 사람 얼굴 아래 일부만 남음 — 원본 근거 부족, 미측정 유지.
+  - 처음엔 안쪽 경계에도 옮긴 창을 썼는데, 교차 장면 수동 경로 p2 98프레임에 4.9px '손실'이 나왔다. 변환식 위반 0이고, **같은 변환식으로 warp한 깨끗한 원본(실제 손실 0)에서도 같은 값** → 측정 결함(곡선 경계의 옆 열 원본 위치가 탐색 창 밖)으로 확인해 되돌림. 이 대조 검사를 `headroom_geometry_check`로 상설화하고 품질 시험에 넣음.
+- **개선 전후 오탐·누락**(`compare-*.txt`, 같은 시험 사본): 정상 1,600 인물·프레임 손실 오판 0 → 0, 미측정 320×180 172 → 125, 640×360 104 → 10. 손상 5종(두 번째 사람 8px, 상단 근접 1px·5px, 왼쪽 끝 두 번째 사람 3px, 잘린 두 번째 사람 3px) 누락 0 → 0. 왼쪽 밖 변환(실제 warpFrame, 옮긴 창 60프레임) 정상 통과·여유 + 3px 손실 3.00~3.41px 검출.
+- **검증기 시험** `node --test tests/integ_verifier.test.mjs` **17/17**(+3: 모든 인물·partial·예전 protectedIds 무시 / 화면 밖 인물 not_in_source vs 화면 안 미측정 / 왼쪽 밖 옮긴 창). 높이 교차 σ1 시험은 개선으로 전부 측정·통과가 되어 기대값을 '통과'로 강화.
+- **실제 최종 출력(개선 후, 모든 인물)** — 변환식 최악 −0.000001px·위반 0, 오탐 점검(warp 대조) 손실 0(모든 조합·해상도):
+  - 640×360 기본(`v4-640`): 전체·흔들림만·음성 끔·WB 끔·노출 끔·자동 검출 **두 사람 100/100 통과**. 노이즈 끔 p1 56 미측정(안쪽 경계 0.69px 손실 후보 — 같은 렌더 두 방법 실측 차이 1.35px 안 = 불확실).
+  - 640×360 교차(`v4-cross-640`): p1 전체·노이즈 끔 100/100, 자동 검출 99/100(84 불확실). **p2 94~99(전체·노이즈 끔)·96~99(자동 검출) 미측정** — 얼굴 아래 일부만 원본에 남음.
+  - 320×180 기본(`v4-320`): 전체·음성 끔·WB 끔·노출 끔 두 사람 통과, 노이즈 끔 p1 3·흔들림만 1·자동 검출 1 미측정(배율 없음/배율 불일치). 320×180 교차: 전체 p2 87~99, 노이즈 끔 38, 자동 검출 8 미측정.
+  - 1080p(`v4-1080`)·4K(`v4-4k`) 기본 장면 전체·노이즈 끔·자동 검출: **두 사람 100/100 통과**, 의도 동작 틸트 31~50·팬 56~80·줌 80~99, 틸트 보존 1.000, 프레임 100, 원본 SHA-256 같음.
+  - 프레임별 잔상·디테일(640, 7조합): 모두 통과. 음성(640): 다섯 기능 쉼 잡음 −39.5dB, CH2 그대로, 지연 0, 표본 192000 = 원본.
+- **자음**: `node tools/consonant-diag.mjs --out test-media/consonant-diag-d084` — 수치 2,648개 전부 D-083과 같음. 품질 시험: v2@48k 마찰 −33.3·파열 −38.4 / v3@48k 파열 −10.1 / v3@44.1k 마찰 −10.0·파열 −11.1dB(기준 −6dB) **불합격**, 쉼 잡음 감소는 기준 안. 제품 음성 코드 수정 없음(근거 있는 안전한 수정으로 기준을 맞출 수 없음 — 엔진 단계 파열 −8.9dB). 실제 녹음 비교 자료 `test-media/integ-eval/011240_d084_consonants/`(원본·분리만·분리+후처리·다섯 기능·제거 성분, 같은 음량 6구간 — D-083과 같음). **청취·사람 표시 없음 → 실제 자음 보존 미검증.**
+- **정식 실행**(`test-media/test-logs/d084-final-exits.txt`):
+  - `npm run test:log -- test-media/test-logs/d084-run1.log`·`run2.log` **종료 1** — 228 통과 / 1 실패 / 1 건너뜀. 실패 = 이번에 추가한 D084 통합 시험의 손상량이 이 렌더의 머리 위 여유(≈6.5px)보다 작아(6px) 실제 손실이 아니었던 **시험 설계 오류**(검사는 옳게 pass). 손상량을 여유 + 3px로 고침(integ-synth 그대로).
+  - `npm run test:log -- test-media/test-logs/d084-run3.log`·`run4.log` **종료 0** — 230개: 229 통과 / 0 실패 / 1 건너뜀 / todo 0 / 실행 오류 0(2회).
+  - `npm run test:quality` **종료 1 — 불합격**: 통과 3(판정 경로, 프레임별 7조합, 의도 동작) · 실패 5(자음 3, 헤드룸 기본 장면 미측정: 노이즈 끔 3·흔들림만 1·자동 검출 1, 헤드룸 교차 장면 미측정: 전체 13·노이즈 끔 38·자동 검출 8; **손실 0, 오탐 점검 손실 0**) · 미실행 0 · todo 0. `test-media/quality/quality-2026-10-24T05-38-09-403Z.json`.
+  - `NRS_DEEP_FILTER=D:/news-editor/no-such-engine.exe npm run test:quality` **종료 3 — 미실행 8**(합격 아님).
+  - `npm run self-test` **종료 0**(29/0).
+- **전체 실행 오류**: 공용 임시 폴더 경쟁 — 4회 실행 모두 SEP 시험 통과(테스트 파일별 격리 유지). "Unable to deserialize cloned data" — 4회 모두 0건, **이번 실행 미재현, 원인 미확인**. 로그 실행기는 자식 종료 코드를 그대로(1·1·0·0), 품질 실행기 1·3.
+- 원본 무결성: 모든 평가에서 합성 원본 SHA-256 같음. 동기: 프레임 100·PTS 오차 0, 음성 지연 0. 생성 금지: 제품 경로 변경 없음, 손상은 시험 메모리 사본만, 네트워크 호출 없음, DeepFilterNet 정책 그대로.
+- 판정: **모든 인물 판정 누락 수정(예)** · **헤드룸 검증 완료(아니오 — 손실 0이지만 노이즈 끔·교차 장면 등에 미측정 남음)** · **자음 품질 합격(아니오)** · **전체 실행 오류 해결(부분 — 임시 폴더 경쟁은 격리 유지·재현 안 됨, 직렬화 오류는 미재현·원인 미확인)**. 다섯 기능 통합 품질 검증은 **완료가 아니다**.
+
 ## 세션 2026-10-23 (D-083) — 통합 품질 검증기 누락 세 가지 수정 · 실제 최종 출력 재검사 · 자음·전체 실행 후속
 - 환경: Windows 11, Node v24.14.0, FFmpeg n9.0.2(Shotcut), DeepFilterNet3 0.5.6(연구용 — 평가·품질 시험에서만 명시적으로 켬). 제품 처리 코드(engine/)는 바꾸지 않음(검증 도구·시험만). 이전 결과물은 읽기만, 새 결과는 `test-media/verifier-d083/`·`test-media/integ-synth-d083/`·`test-media/consonant-diag-d083/`·`test-media/integ-eval/011240_d083_consonants/`·`test-media/test-logs/d083-*`.
 - **수정 전 재현**(수정 전 `tools/integ-synth.mjs` 사본 `test-media/verifier-d083/prefix/integ-synth.prefix.mjs` + `repro.mjs`, 결과 `prefix/repro-before.txt`): 320×180·60프레임, 정상 σ1.5 seed 11, 기준선 σ3 seed 23.

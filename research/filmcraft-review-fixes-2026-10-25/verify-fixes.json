@@ -1,0 +1,114 @@
+{
+  "fixture": {
+    "path": "D:\\news-editor\\research\\filmcraft-performance-2026-10-25\\media\\common-1080p.mp4",
+    "sha256": "b38b241d8eece590420278e458b9dbe90b98244da2c47e9f9fe48cab8fce4d73"
+  },
+  "R1": {
+    "first": {
+      "ok": true,
+      "stage": "hash_after"
+    },
+    "reuse": {
+      "ok": true,
+      "stage": "reused"
+    },
+    "render_ms": 690,
+    "reuse_ms": 147,
+    "source_hash_before_ms": 28,
+    "after_change": [
+      {
+        "change": "same-size-content",
+        "ok": false,
+        "stage": "reuse_check",
+        "code": "MEDIA_MISMATCH",
+        "output_unchanged": true
+      },
+      {
+        "change": "appended",
+        "ok": false,
+        "stage": "reuse_check",
+        "code": "MEDIA_MISMATCH",
+        "output_unchanged": true
+      },
+      {
+        "change": "missing",
+        "ok": false,
+        "stage": "reuse_check",
+        "code": "MEDIA_MISMATCH",
+        "output_unchanged": true
+      }
+    ],
+    "restored": {
+      "ok": true,
+      "stage": "reused"
+    }
+  },
+  "R2": {
+    "reuse_after_companion_change": false,
+    "old_output_hz": 440,
+    "fresh_output_hz": 880,
+    "fresh_samples": 61440,
+    "same_dependencies_reused": true
+  },
+  "R3": {
+    "error": {
+      "name": "AbortError",
+      "code": "ABORT_ERR"
+    },
+    "channel0_bytes_at_abort": 2621440,
+    "output_exists": false,
+    "leftovers": [],
+    "ffmpeg_still_running": 0
+  },
+  "R4": {
+    "attempts": [
+      {
+        "switch": 200,
+        "old_frame": "STALE",
+        "old_scope": "CANCELLED",
+        "active_is_b": true,
+        "frame_null": true,
+        "stale_scope_image": 404
+      },
+      {
+        "switch": 200,
+        "old_frame": "STALE",
+        "old_scope": "CANCELLED",
+        "active_is_b": true,
+        "frame_null": true,
+        "stale_scope_image": 404
+      },
+      {
+        "switch": 200,
+        "old_frame": "STALE",
+        "old_scope": "CANCELLED",
+        "active_is_b": true,
+        "frame_null": true,
+        "stale_scope_image": 404
+      },
+      {
+        "switch": 200,
+        "old_frame": "STALE",
+        "old_scope": "CANCELLED",
+        "active_is_b": true,
+        "frame_null": true,
+        "stale_scope_image": 404
+      },
+      {
+        "switch": 200,
+        "old_frame": "STALE",
+        "old_scope": "CANCELLED",
+        "active_is_b": true,
+        "frame_null": true,
+        "stale_scope_image": 404
+      }
+    ],
+    "b_frame": 200,
+    "b_scope": 200,
+    "b_scope_made_at_matches": true,
+    "b_scope_image": 200
+  },
+  "fixture_unchanged": true,
+  "ok": true,
+  "work_removed": true
+}

@@ -2,7 +2,10 @@
 // 편집 모드(모니터·컷편집 타임라인)는 seq.js, 빈·출력은 bin.js.
 'use strict';
 const $ = (id) => document.getElementById(id);
+// 효과·마스크를 바꾼 횟수 — 이전 설정으로 만든 프레임이 늦게 도착해 새 설정 화면을 덮지 않게(loadFrame, D-085)
+let fxRev = 0;
 const api = async (path, body) => {
+  if (body !== undefined && (path === '/api/restore/filter' || path === '/api/restore/mask')) fxRev++;
   const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json();
   if (!r.ok) { const e = new Error(j.error || r.statusText); e.code = j.code; throw e; }
@@ -68,37 +71,113 @@ function tcOf(sec) {
 // ---------------------------------------------------------------- 패널 · 팔레트 탭
 function focusPanel(id) { document.querySelectorAll('.fc-panel').forEach((p) => p.classList.toggle('focus', p.id === id)); }
 document.querySelectorAll('.fc-panel').forEach((p) => p.addEventListener('pointerdown', () => focusPanel(p.id)));
-function setTab(t) {
-  [...$('tabs').querySelectorAll('button')].forEach((x) => x.classList.toggle('on', x.dataset.t === t));
-  document.querySelectorAll('#pPalette .vt').forEach((v) => v.classList.toggle('on', v.dataset.tab === t));
+// 탭 두 묶음: 효과 컨트롤(왼쪽 위 — 음성·노출·노이즈·흔들림·WB) / 속성(오른쪽 위 — 속성·스코프·라우드니스)
+const FX_TABS = ['audio', 'expo', 'dn', 'stab', 'wb'];
+function setTab(t, { persist = true } = {}) {
+  const fx = FX_TABS.includes(t), bar = fx ? $('fxTabs') : $('tabs'), panel = fx ? $('pFx') : $('pPalette');
+  [...bar.querySelectorAll('button')].forEach((x) => x.classList.toggle('on', x.dataset.t === t));
+  panel.querySelectorAll('.vt').forEach((v) => v.classList.toggle('on', v.dataset.tab === t));
+  if (persist) window.Layout?.setTab(fx ? 'fx' : 'prop', t);
   if (t === 'loud') requestAnimationFrame(drawLoudCurve);
   if (t === 'scope') drawScopes();
   if (t === 'expo') requestAnimationFrame(drawHisto);
   if (t === 'stab') updateStabPlan();
 }
 $('tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) setTab(b.dataset.t); };
+$('fxTabs').onclick = (e) => { const b = e.target.closest('button'); if (b) setTab(b.dataset.t); };
 
-// 화면 모드: 편집(기본, 컷편집·출력) / 복구(원본 | 복구 비교)
-let mode = 'edit';
-const MODE_HINT = { edit: '컷편집 · 출력 — 클립을 복구하려면 타임라인이나 빈에서 고르고 "복구"', restore: '왼쪽 원본 · 오른쪽 복구 결과 — 도구마다 "자동 복구"를 누른 뒤 세세하게 조정' };
+// 작업 흐름(머리줄): 가져오기(편집 화면 + 빈을 넓게) / 편집(컷편집) / 복구(원본 | 복구 비교) / 내보내기(출력 작업 화면)
+// mode = 화면 내용('edit' | 'restore' | 'export' — 가져오기는 편집 내용), workspace = 머리줄에서 고른 것(배치 비율이 따로)
+let mode = 'edit', workspace = 'edit', lastContent = 'edit';
+const MODE_HINT = {
+  import: '가져오기 — 왼쪽 아래 빈에서 폴더·카드를 열고 클립을 골라 소스 모니터에서 확인 · Shift+Enter: 타임라인 끝에 넣기',
+  edit: '편집 — 소스에서 I / O로 구간 → 타임라인에 추가 · C 자르기 · Delete 삭제 · Ctrl+Z 되돌리기 · 클립을 고르고 "복구"',
+  restore: '복구 — 소스(원본)에서 마스크를 그리고 효과 컨트롤에서 "자동 복구" 뒤 조정 · 프로그램 = 복구 결과(분할·매트·음성 파형) · I / O 작업 구간',
+  export: '내보내기 — 왼쪽에서 대상을 고르고 설정을 확인한 뒤 출력 · 원본은 읽기만 하며, 출력 뒤 다시 읽어 검증합니다',
+};
 window.setMode = (m) => {
-  mode = m === 'restore' ? 'restore' : 'edit';
+  workspace = ['import', 'edit', 'restore', 'export'].includes(m) ? m : 'edit';
+  mode = workspace === 'import' ? 'edit' : workspace;
+  if (mode !== 'export') lastContent = mode;
   document.body.classList.toggle('mode-edit', mode === 'edit');
   document.body.classList.toggle('mode-restore', mode === 'restore');
-  [...$('modeSeg').children].forEach((b) => b.classList.toggle('on', b.dataset.m === mode));
-  $('modeHint').textContent = MODE_HINT[mode];
-  setTab(mode === 'edit' ? 'out' : 'audio');
-  if (mode === 'restore' && !S.project) status($('fxStatus'), '복구할 클립을 여세요: 편집 타임라인에서 클립을 고르고 "복구", 또는 빈 → "파일로 열기".', 'err');
+  document.body.classList.toggle('mode-export', mode === 'export');
+  document.body.classList.toggle('ws-import', workspace === 'import');
+  [...$('modeSeg').children].forEach((b) => b.classList.toggle('on', b.dataset.m === workspace));
+  $('modeHint').textContent = MODE_HINT[workspace];
+  if (mode === 'export') setXTarget(window.Layout?.tab('xtarget') === 'restore' && S.project ? 'restore' : lastContent === 'restore' && S.project ? 'restore' : 'timeline');
+  else if (mode === 'restore') setTab(window.Layout?.tab('prop') || 'info');
+  else setTab('info', { persist: false }); // 편집 화면의 속성 탭은 하나뿐 — 복구 화면에서 고른 탭은 그대로 기억
+  if (mode === 'restore') setTab(window.Layout?.tab('fx') || 'audio');
+  if (mode === 'restore' && !S.project) status($('fxStatus'), '복구할 클립을 여세요: 편집 타임라인에서 클립을 고르고 "복구", 또는 빈 → "불러온 파일" → "파일 불러오기…".', 'err');
+  window.Layout?.apply();
   window.dispatchEvent(new CustomEvent('modechange', { detail: mode }));
-  requestAnimationFrame(() => { specCache = {}; drawAll(); drawTimeline(); showView(); drawHisto(); });
+  requestAnimationFrame(() => { specCache = {}; drawAll(); drawTimeline(); showView(); drawHisto(); window.dispatchEvent(new Event('resize')); });
 };
 window.getMode = () => mode;
+window.getWorkspace = () => workspace;
+// 작업 흐름 단축키: Alt+1 가져오기 · Alt+2 편집 · Alt+3 복구 · Alt+4 내보내기(머리줄 버튼과 같은 동작)
+document.addEventListener('keydown', (e) => {
+  if (!e.altKey || e.ctrlKey || e.metaKey || !/^Digit[1-4]$/.test(e.code)) return;
+  e.preventDefault();
+  $('modeSeg').querySelector(`[data-m="${['import', 'edit', 'restore', 'export'][Number(e.code.slice(5)) - 1]}"]`)?.click();
+});
 $('modeSeg').onclick = (e) => {
   const m = e.target.dataset.m;
   if (!m) return;
   if (m === 'restore' && !S.project && window.seqSelectedShot?.()) return window.openShotForRestore(window.seqSelectedShot());
   window.setMode(m);
+  if (m === 'import') { document.querySelector('#binTabs [data-b="bin"]')?.click(); $('browseDir')?.focus(); }
 };
+
+// ---------------------------------------------------------------- 내보내기 작업 화면: 대상 고르기 · 복구 렌더 요약
+function setXTarget(x) {
+  if (x === 'restore' && !S.project) x = 'timeline';
+  [...$('xTargets').querySelectorAll('button')].forEach((b) => b.classList.toggle('on', b.dataset.x === x));
+  document.querySelectorAll('#wsExport .xsec').forEach((s) => s.classList.toggle('on', s.dataset.x === x));
+  window.Layout?.setTab('xtarget', x);
+  if (x === 'restore') renderXRestore(); else window.binRenderExportSummary?.();
+}
+$('xTargets').onclick = (e) => { const b = e.target.closest('button[data-x]'); if (b) setXTarget(b.dataset.x); };
+window.xTarget = () => document.querySelector('#xTargets button.on')?.dataset.x || 'timeline';
+// 출력 경로 상태(있는지·쓸 수 있는 공간·같은 드라이브인지)는 서버가 확인한다
+const pathStatus = { key: null, v: null, timer: null };
+function checkPath(p, done) {
+  if (pathStatus.key === p) return done(pathStatus.v);
+  clearTimeout(pathStatus.timer);
+  pathStatus.timer = setTimeout(() => api('/api/path-status', { path: p, file: true }).then((v) => { pathStatus.key = p; pathStatus.v = v; done(v); }).catch(() => done(null)), 250);
+}
+window.pathStatusText = (v, creates = false) => !v ? '확인 중' : v.error ? `<span class="warn">${esc(v.error)}</span>` : `${v.dir_exists ? '폴더 있음' : creates ? '폴더 없음 — 출력할 때 만듦' : '<span class="warn">폴더 없음 — 먼저 만드세요</span>'}${v.free_bytes != null ? ` · 남은 공간 ${(v.free_bytes / 1e9).toFixed(1)} GB` : ''}${v.exists ? ' · <span class="warn">같은 이름 파일 있음(덮어쓰기 필요)</span>' : ''}`;
+function renderXRestore() {
+  const src = source();
+  $('xRestoreName').textContent = src ? src.path.split(/[\\/]/).pop() : '열린 복구 작업 없음';
+  if (window.xTarget() !== 'restore') return;
+  const img = $('xPrevImg');
+  if (S.frame) { img.src = `/api/restore/image/processed?t=${S.frame.made_at}`; img.style.display = ''; $('xPrevEmpty').style.display = 'none'; }
+  else { img.removeAttribute('src'); img.style.display = 'none'; $('xPrevEmpty').style.display = ''; $('xPrevEmpty').textContent = src ? '복구 모드에서 프레임을 보면 마지막 처리 화면이 여기 보입니다.' : '복구 작업을 먼저 여세요.'; }
+  if (!src || !S.info) { setHtml($('xSumRestore'), '<div>—</div><div class="faint">복구 작업이 없습니다.</div>'); return; }
+  const v = S.info.video?.[0], a = S.info.audio?.[0], out = $('outPath').value.trim(), ext = (out.match(/\.([^.\\/]+)$/)?.[1] || '').toLowerCase();
+  const fx = S.project.clips[0].filters.filter((f) => f.enabled);
+  const vfx = fx.filter((f) => f.id !== 'audio_restore');
+  const color = v ? [v.color_space, v.color_primaries, v.color_transfer, v.color_range].map((x) => x || '미기재').join(' / ') : null;
+  const field = v ? (S.frame ? (S.frame.interlaced ? `인터레이스(${esc(v.field_order || '필드 순서 미기재')})` : '프로그레시브') : esc(v.field_order || '미기재')) : null;
+  const val = S.validation;
+  const rows = [
+    ['원본', `<span class="mono">${esc(src.path)}</span>`],
+    ['원본 확인', val?.ok ? '<span class="badge ok">SHA-256 확인됨</span>' : val?.pending ? '<span class="badge off">확인 중 — 렌더는 끝난 뒤 시작</span>' : '<span class="badge bad">불일치 — 렌더 거부</span>'],
+    v && ['영상', `${v.width}×${v.height} · ${v.fps_num}/${v.fps_den} (${v.fps}) ${v.vfr ? 'VFR' : 'CFR'} · ${esc(v.pix_fmt)} ${v.bit_depth}bit`],
+    v && ['필드', field],
+    v && ['색 정보', `${esc(color)}${/미기재/.test(color) ? ' <span class="warn">(자동으로 BT.709로 가정하지 않음)</span>' : ''}`],
+    a && ['음성', `${a.channels}ch · ${a.sample_rate} Hz · ${esc(a.codec)}`],
+    ['켠 효과', fx.length ? fx.map((f) => FX_NAMES[f.id] || f.id).join(' · ') : '없음(원본과 같은 신호)'],
+    ['출력', out ? `<span class="mono">${esc(out)}</span>` : '<span class="warn">출력 경로를 입력하세요</span>'],
+    ['형식', vfx.length ? (ext === 'mkv' ? '영상 FFV1 무손실 · MKV' : `<span class="warn">영상 효과가 있으면 .mkv(FFV1)만 — 지금 .${esc(ext || '?')}</span>`) : v ? `영상 스트림 복사 · .${esc(ext || '?')}` : `음성 WAV`],
+    ['경로 상태', '<span id="xPathR">확인 중</span>'],
+  ].filter(Boolean);
+  setHtml($('xSumRestore'), rows.map(([k, x]) => `<div>${k}</div><div>${x}</div>`).join(''));
+  if (out) checkPath(out, (st) => { const el = $('xPathR'); if (el) el.innerHTML = window.pathStatusText(st); });
+}
+$('outPath').addEventListener('input', () => { pathStatus.key = null; renderXRestore(); });
 function setPlayerMode() {}
 // bin.js가 부른다: 샷으로 복구 작업 열기(P2는 작업용 묶음 파일을 스트림 복사로 만든다)
 // 원본·복구 화면 칸의 비율(화면 칸 크기 계산의 --ar도 같이 — index.html .viewer)
@@ -198,7 +277,10 @@ function apply(v, { meta = true } = {}) {
   renderJob();
   renderLoudness();
   drawTimeline();
+  renderXRestore();
 }
+// 렌더 단계 이름(서버 job.stage)
+const STAGE_LABEL = { reuse_check: '같은 설정의 기존 결과 확인', reused: '기존 결과 재사용', inspect: '원본 검사', audio: '음성 디코드·처리', encode: '영상 처리·인코드', verify: '출력 검증(프레임·PTS·음성)', wait_source_hash: '원본 SHA-256 확인 대기', finalize: '최종 경로로 이동', hash_after: '원본·출력 사후 해시' };
 
 // 원본 확인(SHA-256)이 뒤에서 도는 동안 진행률·결과를 받아 온다(D-054)
 let hashWatch = null;
@@ -538,7 +620,7 @@ async function makePreview(keepPos = false) {
     drawTimeline();
     if (wasPlaying) play();
   } catch (e) {
-    status($('pvStatus'), e.message, 'err');
+    if (!['SUPERSEDED', 'CANCELLED', 'STALE'].includes(e.code)) status($('pvStatus'), e.message, 'err'); // 더 새 요청에 밀렸거나 파일이 바뀌어 취소된 것은 오류가 아님
   } finally {
     $('previewBtn').disabled = !S.project;
   }
@@ -561,6 +643,8 @@ function setLoop(on) {
 // 오디오 장치(AudioContext)가 깨어나기 전에는 시계(currentTime)가 멈춰 있다. 그 상태로 시작 시각을 잡으면
 // 영상이 앞서 나가 맞춤 로직이 영상을 되감는다(멈췄다 뒤로 튀는 현상) — 완전히 깨어난 뒤에 시작한다.
 let playGen = 0;
+// 미터 입력: 지금 듣는 A/B 이득 뒤 신호를 모은다(스피커로 나가는 것과 같은 값). AudioContext마다 하나
+const meterBus = () => (ctx._meterBus ??= ctx.createGain());
 async function play() {
   if (!buffers || playing) return;
   if (ctx.state !== 'running') {
@@ -579,9 +663,11 @@ async function play() {
     s.connect(split);
     split.connect(mono, Math.min(waveCh, buffers[k].numberOfChannels - 1));
     mono.connect(g).connect(ctx.destination);
+    g.connect(meterBus());
     s.start(t0, offset);
     return { k, s, g };
   });
+  window.AudioMeter?.attach('restore', ctx, [meterBus()], [`CH${waveCh + 1}`], () => playing);
   nodes[0].s.onended = () => { if (playing && !loopOn && position() >= buffers.orig.duration - 0.02) { stop(); offset = 0; drawHead(); } };
   startedAt = t0 - offset;
   playing = true;
@@ -1290,6 +1376,8 @@ async function loadFrame(n, { seekAudio = true } = {}) {
   T.t = frameTime(F.frame);
   if (seekAudio && S.preview && buffers && T.t >= S.preview.start && T.t <= S.preview.end) seek(T.t - S.preview.start);
   $('fNum').value = F.frame;
+  $('fScrub').max = Math.max(0, total - 1);
+  if (!$('fScrub').dataset.drag) $('fScrub').value = F.frame;
   $('ftc').textContent = $('ptc').textContent = tcOf(T.t);
   if (vplay) srcVideo.currentTime = T.t;
   else if (!playing) showLiveAt(T.t);
@@ -1297,12 +1385,18 @@ async function loadFrame(n, { seekAudio = true } = {}) {
   drawTimelineHead();
   if (F.inflight) { F.want = F.frame; return; }
   F.inflight = true;
+  const sig = () => `${fxRev}|${JSON.stringify(F.wbTry || null)}|${F.view === 'matte' ? F.target : ''}`, sent = sig(), t0 = performance.now();
+  let stale = false;
   try {
     // 그림은 화면 칸 크기(기기 픽셀)로 받는다 — 처리·스코프는 서버에서 원본 해상도 그대로(D-056). 4K 원본 PNG 2장 약 10MB → 약 2MB
     const maxWidth = Math.ceil(Math.max($('viewer').clientWidth, $('pviewer').clientWidth) * (window.devicePixelRatio || 1) / 64) * 64 || undefined;
     const v = await api('/api/restore/frame', { frame: F.frame, matte: F.view === 'matte' ? F.target : undefined, max_width: maxWidth, ...(F.wbTry && { wb_try: F.wbTry }) });
+    // 보내는 사이에 효과·마스크가 바뀌었으면 이 그림은 보이지 않고 새로 요청한다(이전 설정 결과가 최신 화면을 덮지 않게)
+    if (sig() !== sent) { stale = true; return; }
     apply(v, { meta: false });
     const fr = v.frame, t = fr.made_at;
+    const c = fr.cache;
+    $('perfHint').textContent = `보정 프레임 ${Math.round(performance.now() - t0)}ms${c ? ` · ${c.result_hit ? '결과 재사용' : `디코드 ${c.frames_decoded}장(새 ffmpeg ${c.decode_spawns})·PNG ${c.png_encodes ?? c.png_spawns}`} · 캐시 ${c.cache_mb}MB` : ''}`;
     const sar = (fr.sample_aspect_ratio || '1:1').split(':').map(Number);
     const ar = `${fr.width * (sar[0] / sar[1] || 1)} / ${fr.height}`;
     setViewerAr(ar);
@@ -1320,10 +1414,11 @@ async function loadFrame(n, { seekAudio = true } = {}) {
     status($('frStatus'), (fr.wb_try ? '화이트밸런스 제안 미리보기(저장 안 됨) · ' : '') + (fr.applied ? `처리: ${fr.steps.map((s) => s.split(' ')[0].replace('nrs-', '')).join(' → ')}${fr.interlaced ? ' · 인터레이스' : ''}` : '영상 효과 꺼짐 — 처리 = 원본') + (skipped.length ? ` · ⚠ 빠진 효과: ${skipped.join(', ')} — 이 화면은 전체 적용 결과가 아니며 렌더는 실패합니다` : ''), skipped.length ? 'err' : fr.applied ? 'ok' : '');
     renderRecBadge();
   } catch (e) {
-    status($('frStatus'), e.message, 'err');
+    // 더 새 요청에 밀렸거나(SUPERSEDED) 파일이 바뀌어 취소된 요청은 오류가 아니다
+    if (!['SUPERSEDED', 'CANCELLED', 'STALE'].includes(e.code)) status($('frStatus'), e.message, 'err');
   } finally {
     F.inflight = false;
-    if (F.want != null && F.want !== S.frame?.frame) { const w = F.want; F.want = null; loadFrame(w); } else F.want = null;
+    if (F.want != null && (F.want !== S.frame?.frame || stale)) { const w = F.want; F.want = null; loadFrame(w); } else if (stale) loadFrame(F.frame); else F.want = null;
   }
 }
 // 레코더 표시(D-079): 흔들림 보정 화면은 원본과 좌표가 다르다 — 마스크·카드는 소스 모니터(원본)에서 편집, 분할 비교는 같은 기하 변환을 한 원본과
@@ -1369,6 +1464,16 @@ $('wipePos').oninput = showView;
 $('fNum').onchange = () => loadFrame(Number($('fNum').value));
 $('fPrev').onclick = () => loadFrame(F.frame - 1);
 $('fNext').onclick = () => loadFrame(F.frame + 1);
+// 소스 모니터 스크럽: 끄는 동안은 영상(프록시)으로 바로 보이고 처리 프레임은 뒤따른다(요청 1개 + 마지막 위치 병합 — loadFrame)
+$('fScrub').addEventListener('input', () => { if (playing || vplay) { stopVideoOnly(); stop(); } loadFrame(Number($('fScrub').value)); });
+// 세로 도구(복구): 키보드 I / O / ← / → / Space와 같은 동작
+function setWorkIn() { if (!S.project) return; T.in = T.t; if (T.out <= T.in || T.out - T.in > 60) T.out = Math.min(duration(), T.in + 10); updateWork(); }
+function setWorkOut() { if (!S.project) return; T.out = T.t; if (T.out <= T.in) T.in = Math.max(0, T.out - 10); if (T.out - T.in > 60) T.in = T.out - 60; updateWork(); }
+$('rtIn').onclick = setWorkIn;
+$('rtOut').onclick = setWorkOut;
+$('rtPrev').onclick = () => { if (hasVideo()) loadFrame(F.frame - 1); };
+$('rtNext').onclick = () => { if (hasVideo()) loadFrame(F.frame + 1); };
+$('rtPlay').onclick = () => togglePlay();
 
 // 효과 값 전송(효과별로 모아서 0.3초 뒤)
 const fxPending = {};
@@ -1466,7 +1571,7 @@ $('wAssume').onchange = () => sendFx('white_balance', { params: { assume_color: 
 $('wAlgo').onchange = () => sendFx('white_balance', { params: { algorithm: $('wAlgo').value } });
 $('wbBlocks').onclick = (e) => {
   const pick = e.target.dataset.pick, edit = e.target.dataset.edit;
-  if (pick) { F.pick = F.pick?.owner === pick && F.pick.type === 'neutral' ? null : { type: 'neutral', owner: pick }; renderExpoPanel(); }
+  if (pick) { F.pick = F.pick?.owner === pick && F.pick.type === 'neutral' ? null : { type: 'neutral', owner: pick }; renderExpoPanel(); if (F.pick) window.Layout?.reveal('src', 'src'); }
   if (edit) setTarget(edit);
 };
 
@@ -1616,6 +1721,7 @@ function setTarget(id) {
   if (m && maskFamily(F.mtype) !== m.type) F.mtype = m.type;
   if (F.view === 'matte') loadFrame(F.frame);
   renderExpoPanel();
+  window.Layout?.reveal('src', 'src'); // 마스크·카드·클릭 지점은 소스(원본) 모니터에서 — 효과 컨트롤 탭이 앞에 있으면 바꾼다
   focusPanel('pPlayer');
 }
 $('mTarget').onclick = (e) => { const id = e.target.dataset.id; if (id) setTarget(id); };
@@ -1821,15 +1927,34 @@ let scopeKind = 'waveform', scopeSrc = 'processed';
 function setScopeKind(k) { scopeKind = k; drawScopes(); }
 $('scopeKind').onclick = (e) => { const k = e.target.dataset.k; if (k) setScopeKind(k); };
 $('scopeSrc').onclick = (e) => { const v = e.target.dataset.v; if (v) { scopeSrc = v; drawScopes(); } };
+// 스코프는 스코프 탭이 보일 때만 서버에 요청한다(D-085) — 프레임마다 4종 × 원본/처리를 만들지 않는다. 같은 프레임·같은 종류면 다시 요청하지 않음
+let scopeReq = 0, scopeKey = null;
 function drawScopes() {
+  if (mode !== 'restore' || !$('pPalette').querySelector('.vt[data-tab="scope"]').classList.contains('on')) return;
   [...$('scopeKind').children].forEach((b) => b.classList.toggle('on', b.dataset.k === scopeKind));
   [...$('scopeSrc').children].forEach((b) => b.classList.toggle('on', b.dataset.v === scopeSrc));
   const view = $('scopeView');
   view.className = 'scope ' + { waveform: 'wf', parade: 'par', vectorscope: 'vec', histogram: 'hist' }[scopeKind];
   view.querySelectorAll('.scale').forEach((e) => e.remove());
   const fr = S.frame;
-  if (!fr) { $('scopeImg').removeAttribute('src'); $('scopeGrat').innerHTML = ''; return; }
-  $('scopeImg').src = `/api/restore/image/${scopeSrc}_${scopeKind}?t=${fr.made_at}`;
+  if (!fr) { $('scopeImg').removeAttribute('src'); $('scopeGrat').innerHTML = ''; scopeKey = null; return; }
+  const key = `${fr.made_at}|${scopeSrc}|${scopeKind}`;
+  if (key !== scopeKey) {
+    scopeKey = key;
+    const my = ++scopeReq, src = scopeSrc, kind = scopeKind;
+    api('/api/restore/scope', { src, kind }).then((r) => {
+      if (my !== scopeReq || r.made_at !== S.frame?.made_at) return;
+      $('scopeImg').src = `/api/restore/image/${src}_${kind}?t=${r.made_at}`;
+      const sm = r.summary;
+      $('scopeInfo').textContent = `평균 휘도 ${sm.luma_mean_pct}% · 0% 아래 ${sm.below_black_pct}% · 100% 위 ${sm.above_white_pct}% · 평균 채도 ${sm.chroma_mean}${kind === 'vectorscope' ? ' · 점선 = 피부색 선(123°)' : ''} — 원본 Y'CbCr에서 계산(색 행렬 가정 없음)`;
+    }).catch((e) => {
+      if (my !== scopeReq) return;
+      scopeKey = null;
+      // 파일·프레임이 바뀌어 버린 이전 요청은 오류로 보이지 않는다 — 새 프레임이 오면 그 스코프를 다시 요청한다
+      if (['STALE', 'CANCELLED', 'SUPERSEDED'].includes(e.code)) return;
+      $('scopeInfo').textContent = e.message;
+    });
+  }
   const g = $('scopeGrat');
   g.innerHTML = '';
   const yOf = (v) => ((1.09 - v) / 1.16) * 100;
@@ -1845,8 +1970,6 @@ function drawScopes() {
       <line x1="50" y1="${50 - r - 4}" x2="50" y2="${50 + r + 4}" stroke="#333" stroke-width="0.5"/><line x1="${50 - r - 4}" y1="50" x2="${50 + r + 4}" y2="50" stroke="#333" stroke-width="0.5"/>
       <line x1="50" y1="50" x2="${50 + Math.cos(a) * r * 1.1}" y2="${50 - Math.sin(a) * r * 1.1}" stroke="#d6a36a" stroke-width="0.6" stroke-dasharray="2 1.5"/>`;
   }
-  const sm = fr.scopes?.[scopeSrc];
-  $('scopeInfo').textContent = sm ? `평균 휘도 ${sm.luma_mean_pct}% · 0% 아래 ${sm.below_black_pct}% · 100% 위 ${sm.above_white_pct}% · 평균 채도 ${sm.chroma_mean}${scopeKind === 'vectorscope' ? ' · 점선 = 피부색 선(123°)' : ''} — 원본 Y'CbCr에서 계산(색 행렬 가정 없음)` : '';
 }
 
 // ---------------------------------------------------------------- 타임라인 (FilmCraft식: 눈금자 · V1 · A1 · 재생 헤드)
@@ -2019,8 +2142,8 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && S.project) { e.preventDefault(); if (e.repeat) return; if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur(); togglePlay(); }
   else if (k === 'a') setAb('orig');
   else if (k === 'b') setAb('processed');
-  else if (k === 'i' && S.project) { T.in = T.t; if (T.out <= T.in || T.out - T.in > 60) T.out = Math.min(duration(), T.in + 10); updateWork(); }
-  else if (k === 'o' && S.project) { T.out = T.t; if (T.out <= T.in) T.in = Math.max(0, T.out - 10); if (T.out - T.in > 60) T.in = T.out - 60; updateWork(); }
+  else if (k === 'i' && S.project) setWorkIn();
+  else if (k === 'o' && S.project) setWorkOut();
   else if (e.key === 'ArrowLeft' && hasVideo()) { e.preventDefault(); loadFrame(F.frame - 1); }
   else if (e.key === 'ArrowRight' && hasVideo()) { e.preventDefault(); loadFrame(F.frame + 1); }
   else if (e.key === 'Escape') { F.building = null; F.pick = null; renderExpoPanel(); }
@@ -2080,6 +2203,9 @@ async function pollJob() {
 function renderJob() {
   const j = S.job;
   const running = j && !j.finished;
+  // 내보내기 화면의 작업 목록: 서버 작업 상태 그대로(단계·진행률·실패 이유)
+  const stage = j?.stage ? ` · ${esc(STAGE_LABEL[j.stage] || j.stage)}` : '';
+  setHtml($('xJobRestore'), `<b>복구 렌더</b>${!j ? '<span class="faint">실행 중 아님</span>' : running ? `${j.phase === 'hashing' ? '원본 확인(SHA-256) 기다리는 중' : '렌더 중'} ${(j.progress * 100).toFixed(0)}%${stage}` : j.ok ? `<span class="badge ok">완료</span> <span class="mono small">${esc(j.output.split(/[\\/]/).pop())}</span>` : `<span class="badge bad">실패</span> ${esc(j.error.message)} [${esc(j.error.code)}]`}`);
   renderToSeq();
   $('cancelBtn').style.display = running ? '' : 'none';
   $('rProgress').style.display = running ? '' : 'none';
@@ -2091,7 +2217,7 @@ function renderJob() {
   const r = j.report;
   const unchanged = r.sources.every((s) => s.unchanged);
   const L = r.loudness;
-  status($('rStatus'), '렌더 완료', 'ok');
+  status($('rStatus'), r.reused ? '같은 원본·같은 설정으로 만든 결과가 이미 있어 다시 렌더하지 않았습니다(출력 SHA-256 다시 확인 · 보고서 그대로).' : '렌더 완료', 'ok');
   setHtml($('report'), `<div class="kv" style="margin-top:8px">
     <div>출력</div><div class="mono">${esc(r.output.path)}</div>
     <div>출력 SHA-256</div><div class="mono">${r.output.sha256}</div>

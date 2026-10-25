@@ -1,0 +1,17 @@
+{
+  "issue": "Render reuse ignores companion audio identity",
+  "validNewSource": true,
+  "previousCompanion": {
+    "path": "D:\\news-editor\\research\\filmcraft-review-2026-10-25\\companion-440.wav",
+    "sha256": "0c0967420d74ac39142ef0d8036a3b3979d658736913e8cca37a20c9a59574c0",
+    "size": 245838
+  },
+  "currentCompanion": {
+    "path": "D:\\news-editor\\research\\filmcraft-review-2026-10-25\\companion-880.wav",
+    "sha256": "0a4e5f56e7d6bc505d12c3b7106a00fff731d64f67aea27f88301c15e092a86d",
+    "size": 245838
+  },
+  "cachedRenderAccepted": true,
+  "cachedOutputAudioSamplesSha256": "9280d945e157997eb2a001272ea01823536b7cdcd816e773a46a328b4d42c376",
+  "correctFreshOutputAudioSamplesSha256": "f66e0e735b14b5fdda1f67e0d47d37b2b0df12b7907ee2594c7315498543fa34"
+}

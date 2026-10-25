@@ -1,0 +1,82 @@
+{
+  "collectedAt": "2026-10-25T03:58:00.318Z",
+  "executable": "C:/Program Files/FilmCraft/filmcraft-cli.exe",
+  "executableSha256": "bb9c1fa77a5ad5d5ca1ba9cb64e1362ab36f88105825fd9c5366186c09c48e55",
+  "commands": [
+    {
+      "file": "perf-stats-empty-demo.json",
+      "args": [
+        "--demo",
+        "exec",
+        "perf.stats"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "sha256": "7913d8e9d2fd82b3f9b4907f9980252b8f47b0150b20d9767f0b8a0547fda0e6"
+    },
+    {
+      "file": "media-cache-info-empty.json",
+      "args": [
+        "exec",
+        "mediaCache.info"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "sha256": "5ef38d35ce18117b0dd4cc596bf9725e53f11e0c69f9ba20954111cb85fe3cda"
+    },
+    {
+      "file": "proxy-presets.json",
+      "args": [
+        "exec",
+        "media.proxyPresets"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "sha256": "1ea3cec0880c7b850e272a456b0e2fd4460cadad89d19a89121e2af9e7b1ba30"
+    },
+    {
+      "file": "prefs-schema-memory.json",
+      "args": [
+        "exec",
+        "prefs.schema",
+        "category=memory"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "sha256": "acbd1d09f7dc0f483a3f54fa33de0f4702bc1eea2cdb703a6b556bf267b65ad1"
+    },
+    {
+      "file": "prefs-schema-playback.json",
+      "args": [
+        "exec",
+        "prefs.schema",
+        "category=playback"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "sha256": "14cbcf798ebab279cc5e25f504f20a1972b2ac24fbc9207313ea989b63aa8c0b"
+    },
+    {
+      "file": "prefs-schema-mediaCache.json",
+      "args": [
+        "exec",
+        "prefs.schema",
+        "category=mediaCache"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "sha256": "89cb1f913356e81d7dd97b603c24ce80fab845439365794acf16f2c07a3e05d4"
+    },
+    {
+      "file": "prefs-schema-media.json",
+      "args": [
+        "exec",
+        "prefs.schema",
+        "category=media"
+      ],
+      "exitCode": 0,
+      "stderr": "",
+      "sha256": "9a702ce782f30a4f0c8d4a0e2af818744cefaa5d0afd6adbc899c0d3a9703332"
+    }
+  ]
+}

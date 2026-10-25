@@ -1,0 +1,353 @@
+{
+  "startedAt": "2026-10-25T03:59:39.840Z",
+  "fixture": {
+    "width": 1920,
+    "height": 1080,
+    "fps": "25/1",
+    "frames": 32,
+    "seconds": 1.28,
+    "codec": "h264",
+    "audio": "AAC stereo 48kHz",
+    "type": "deterministic local test pattern; no user media"
+  },
+  "environment": {
+    "node": "v24.14.0",
+    "platform": "win32",
+    "cpu": "AMD Ryzen 5 5600 6-Core Processor              ",
+    "logicalCpus": 12,
+    "ramGiB": 31.886844635009766,
+    "ffmpeg": "C:\\Users\\noims\\AppData\\Local\\Programs\\Shotcut\\ffmpeg.exe",
+    "ffprobe": "C:\\Users\\noims\\AppData\\Local\\Programs\\Shotcut\\ffprobe.exe",
+    "videoWorkers": 8
+  },
+  "commands": [
+    {
+      "name": "make-fixture",
+      "exe": "C:\\Users\\noims\\AppData\\Local\\Programs\\Shotcut\\ffmpeg.exe",
+      "args": [
+        "-v",
+        "error",
+        "-nostdin",
+        "-n",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=1920x1080:rate=25:duration=1.28",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:sample_rate=48000:duration=1.28",
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "20",
+        "-pix_fmt",
+        "yuv420p",
+        "-g",
+        "12",
+        "-bf",
+        "0",
+        "-threads",
+        "2",
+        "-color_primaries",
+        "bt709",
+        "-color_trc",
+        "bt709",
+        "-colorspace",
+        "bt709",
+        "-color_range",
+        "tv",
+        "-c:a",
+        "aac",
+        "-ac",
+        "2",
+        "-b:a",
+        "192k",
+        "D:\\news-editor\\research\\filmcraft-performance-2026-10-25\\media\\common-1080p.mp4"
+      ]
+    },
+    {
+      "name": "make-explicit-research-proxy",
+      "exe": "C:\\Users\\noims\\AppData\\Local\\Programs\\Shotcut\\ffmpeg.exe",
+      "args": [
+        "-v",
+        "error",
+        "-nostdin",
+        "-n",
+        "-i",
+        "D:\\news-editor\\research\\filmcraft-performance-2026-10-25\\media\\common-1080p.mp4",
+        "-vf",
+        "scale=960:540",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "18",
+        "-threads",
+        "2",
+        "-c:a",
+        "copy",
+        "D:\\news-editor\\research\\filmcraft-performance-2026-10-25\\media\\explicit-research-540p.mp4"
+      ]
+    }
+  ],
+  "measurements": [
+    {
+      "name": "make-fixture",
+      "wallMs": 775,
+      "code": 0
+    },
+    {
+      "name": "make-explicit-research-proxy",
+      "wallMs": 157,
+      "code": 0
+    },
+    {
+      "name": "inspect-first-process-cache-miss",
+      "wallMs": 239,
+      "eventLoopMaxDelayMs": 53,
+      "eventLoopP99Ms": 53
+    },
+    {
+      "name": "inspect-process-cache-hit",
+      "wallMs": 0,
+      "eventLoopMaxDelayMs": 15,
+      "eventLoopP99Ms": 15
+    },
+    {
+      "name": "add-source-including-sha256-after-metadata-cache",
+      "wallMs": 6,
+      "eventLoopMaxDelayMs": 16,
+      "eventLoopP99Ms": 16
+    },
+    {
+      "name": "ffmpeg-decode-32-raw-frames-includes-spawn-and-pipe",
+      "wallMs": 222,
+      "eventLoopMaxDelayMs": 45,
+      "eventLoopP99Ms": 45
+    },
+    {
+      "name": "preview-effects-off-display960-repeat1",
+      "wallMs": 422,
+      "eventLoopMaxDelayMs": 117,
+      "eventLoopP99Ms": 117,
+      "timings_ms": {
+        "setup": 117,
+        "decode": 144,
+        "process": 0,
+        "scopes": 111,
+        "png_wait": 39,
+        "histogram": 10
+      },
+      "display": {
+        "width": 960,
+        "height": 540,
+        "scaled": true
+      },
+      "source": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "name": "preview-effects-off-display960-repeat2",
+      "wallMs": 294,
+      "eventLoopMaxDelayMs": 92,
+      "eventLoopP99Ms": 92,
+      "timings_ms": {
+        "setup": 0,
+        "decode": 147,
+        "process": 0,
+        "scopes": 87,
+        "png_wait": 47,
+        "histogram": 13
+      },
+      "display": {
+        "width": 960,
+        "height": 540,
+        "scaled": true
+      },
+      "source": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "name": "preview-WB-full-process-display960-repeat1",
+      "wallMs": 267,
+      "eventLoopMaxDelayMs": 86,
+      "eventLoopP99Ms": 86,
+      "timings_ms": {
+        "setup": 1,
+        "decode": 125,
+        "process": 0,
+        "scopes": 80,
+        "png_wait": 47,
+        "histogram": 14
+      },
+      "display": {
+        "width": 960,
+        "height": 540,
+        "scaled": true
+      },
+      "source": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "name": "preview-WB-full-process-display960-repeat2",
+      "wallMs": 272,
+      "eventLoopMaxDelayMs": 80,
+      "eventLoopP99Ms": 80,
+      "timings_ms": {
+        "setup": 0,
+        "decode": 133,
+        "process": 0,
+        "scopes": 76,
+        "png_wait": 49,
+        "histogram": 13
+      },
+      "display": {
+        "width": 960,
+        "height": 540,
+        "scaled": true
+      },
+      "source": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "name": "preview-WB-full-process-display1920",
+      "wallMs": 279,
+      "eventLoopMaxDelayMs": 83,
+      "eventLoopP99Ms": 83,
+      "timings_ms": {
+        "setup": 0,
+        "decode": 131,
+        "process": 0,
+        "scopes": 78,
+        "png_wait": 57,
+        "histogram": 13
+      },
+      "display": {
+        "width": 1920,
+        "height": 1080,
+        "scaled": false
+      },
+      "source": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "name": "preview-WB-actual960x540-process-sensitivity-only",
+      "wallMs": 334,
+      "eventLoopMaxDelayMs": 69,
+      "eventLoopP99Ms": 69,
+      "timings_ms": {
+        "setup": 103,
+        "decode": 111,
+        "process": 0,
+        "scopes": 60,
+        "png_wait": 56,
+        "histogram": 3
+      },
+      "display": {
+        "width": 960,
+        "height": 540,
+        "scaled": false
+      },
+      "source": {
+        "width": 960,
+        "height": 540
+      }
+    },
+    {
+      "name": "export-effects-off-stream-copy",
+      "wallMs": 402,
+      "eventLoopMaxDelayMs": 32,
+      "eventLoopP99Ms": 32,
+      "timings_ms": {
+        "validate_quick": 1,
+        "inspect": 0,
+        "setup": 0,
+        "audio_removed": 1,
+        "source_hash_before": 20,
+        "encode": 101,
+        "verify_output": 197,
+        "wait_source_hash": 0,
+        "hash_after": 6
+      },
+      "pipeline": [
+        "bypass:stream-copy"
+      ],
+      "output": {
+        "video": [
+          {
+            "index": 0,
+            "codec": "h264",
+            "profile": "Constrained Baseline",
+            "width": 1920,
+            "height": 1080,
+            "sample_aspect_ratio": "1:1",
+            "display_aspect_ratio": "16:9",
+            "fps_num": 25,
+            "fps_den": 1,
+            "fps": 25,
+            "vfr": false,
+            "field_order": "progressive",
+            "pix_fmt": "yuv420p",
+            "bit_depth": 8,
+            "color_space": "bt709",
+            "color_transfer": null,
+            "color_primaries": null,
+            "color_range": "tv",
+            "hdr": false,
+            "nb_frames": 32,
+            "duration": 1.28,
+            "start_time": 0,
+            "timecode": null,
+            "rotation": 0
+          }
+        ],
+        "audio": [
+          {
+            "index": 1,
+            "codec": "aac",
+            "sample_rate": 48000,
+            "channels": 2,
+            "channel_layout": "stereo",
+            "sample_fmt": "fltp",
+            "bit_depth": null,
+            "duration": 1.28,
+            "start_time": 0
+          }
+        ],
+        "bytes": 2473112
+      },
+      "sourceIntegrity": [
+        true
+      ]
+    }
+  ],
+  "input": {
+    "path": "D:\\news-editor\\research\\filmcraft-performance-2026-10-25\\media\\common-1080p.mp4",
+    "sha256": "b38b241d8eece590420278e458b9dbe90b98244da2c47e9f9fe48cab8fce4d73",
+    "bytes": 2473112
+  },
+  "proxy": {
+    "path": "D:\\news-editor\\research\\filmcraft-performance-2026-10-25\\media\\explicit-research-540p.mp4",
+    "sha256": "2026f592de74847e561b8a7873349771dd29a76abba8bde88be5bc55b90d9af4",
+    "bytes": 760192,
+    "purpose": "Processing-size sensitivity experiment, not a product preview quality replacement."
+  }
+}

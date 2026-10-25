@@ -1,0 +1,13 @@
+{"id":"sequence.inspect","params":{}}
+{"id":"effects.setParam","params":{"clip":29,"effect":"opacity","param":"opacity","value":75}}
+{"id":"sequence.inspect","params":{}}
+{"id":"edit.undo","params":{}}
+{"id":"sequence.inspect","params":{}}
+{"id":"edit.redo","params":{}}
+{"id":"sequence.inspect","params":{}}
+{"id":"edit.undo","params":{}}
+{"id":"timeline.razor","params":{"clip":29,"time":508032000000}}
+{"id":"history.list","params":{}}
+{"id":"sequence.inspect","params":{}}
+{"id":"edit.undo","params":{}}
+{"id":"sequence.inspect","params":{}}

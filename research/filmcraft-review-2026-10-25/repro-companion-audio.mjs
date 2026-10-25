@@ -1,0 +1,38 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { createProject, addSource, validateProject } from '../../engine/project_store.mjs';
+import { renderProject, reusableRender } from '../../engine/render.mjs';
+import { decodePcm } from '../../engine/pcm.mjs';
+import { run, requireTool } from '../../engine/tools.mjs';
+const root = path.dirname(fileURLToPath(import.meta.url));
+const video = path.resolve(root, '../filmcraft-performance-2026-10-25/media/common-1080p.mp4');
+const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+const sampleHash = channels => crypto.createHash('sha256').update(Buffer.from(channels[0].buffer)).digest('hex');
+const paths = [440, 880].map(frequency => path.join(root, `companion-${frequency}.wav`));
+for (let i = 0; i < paths.length; i++) {
+  const result = await run(requireTool('ffmpeg'), ['-v','error','-nostdin','-y','-f','lavfi','-i',`sine=frequency=${[440,880][i]}:sample_rate=48000:duration=1.28`,'-ac','2','-c:a','pcm_s16le',paths[i]]);
+  assert.equal(result.code, 0, result.stderr);
+}
+const project = createProject('review-companion');
+await addSource(project, video, { audio: { path: paths[0], sha256: hash(paths[0]) } });
+const af = project.clips[0].filters.find(f => f.id === 'audio_restore');
+af.enabled = true;
+af.params.highpass_hz = 80;
+const output = path.join(root, 'companion-output.mkv'), report = path.join(root, 'companion-output.restoration_report.json');
+await renderProject(project, output, { reportPath: report, overwrite: true });
+const initialPcm = await decodePcm(output);
+const alternate = structuredClone(project);
+alternate.sources[0].audio = { path: paths[1], sha256: hash(paths[1]), size: fs.statSync(paths[1]).size };
+assert.equal((await validateProject(alternate, { deep: true })).ok, true);
+const accepted = await reusableRender(alternate, output, report);
+assert.ok(accepted?.reused, 'Reproduce: old companion audio is incorrectly accepted');
+const fresh = path.join(root, 'companion-fresh.mkv');
+await renderProject(alternate, fresh, { overwrite: true });
+const alternatePcm = await decodePcm(fresh);
+assert.notEqual(sampleHash(initialPcm.channels), sampleHash(alternatePcm.channels));
+const result = { issue: 'Render reuse ignores companion audio identity', validNewSource: true, previousCompanion: project.sources[0].audio, currentCompanion: alternate.sources[0].audio, cachedRenderAccepted: !!accepted.reused, cachedOutputAudioSamplesSha256: sampleHash(initialPcm.channels), correctFreshOutputAudioSamplesSha256: sampleHash(alternatePcm.channels) };
+fs.writeFileSync(path.join(root, 'repro-companion-audio.json'), JSON.stringify(result, null, 2));
+console.log(JSON.stringify(result, null, 2));

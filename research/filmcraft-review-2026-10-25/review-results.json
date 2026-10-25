@@ -1,0 +1,48 @@
+{
+  "reviewedAt": "2026-10-25T12:04:53.604Z",
+  "findings": [
+    {
+      "id": "R1",
+      "priority": 1,
+      "reproduced": true
+    },
+    {
+      "id": "R2",
+      "priority": 1,
+      "reproduced": true
+    },
+    {
+      "id": "R3",
+      "priority": 2,
+      "reproduced": true,
+      "leftoverBytes": 10485760
+    },
+    {
+      "id": "R4",
+      "priority": 2,
+      "reproduced": true
+    }
+  ],
+  "targetedTests": {
+    "pass": 33,
+    "fail": 0
+  },
+  "fullTests": {
+    "pass": 250,
+    "fail": 0,
+    "skip": 1
+  },
+  "quality": {
+    "pass": 3,
+    "fail": 5,
+    "skip": 0,
+    "todo": 0
+  },
+  "qualitySameAsPrior": true,
+  "safety": {
+    "ok": true,
+    "findings": []
+  },
+  "browserReview": "blocked: computer-use tool could not verify current Windows browser URL",
+  "productCodeChangedByReviewer": false
+}

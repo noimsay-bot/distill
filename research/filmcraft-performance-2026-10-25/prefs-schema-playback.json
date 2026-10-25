@@ -1,0 +1,112 @@
+{
+  "categories": [
+    {
+      "command": "app.settings.playback",
+      "fields": [
+        {
+          "enabledBy": null,
+          "key": "playback.prerollSeconds",
+          "kind": {
+            "decimals": 0,
+            "max": 60,
+            "min": 0,
+            "type": "float",
+            "unit": "seconds"
+          },
+          "label": "Preroll",
+          "value": 3,
+          "wired": true
+        },
+        {
+          "enabledBy": null,
+          "key": "playback.postrollSeconds",
+          "kind": {
+            "decimals": 0,
+            "max": 60,
+            "min": 0,
+            "type": "float",
+            "unit": "seconds"
+          },
+          "label": "Postroll",
+          "value": 2,
+          "wired": true
+        },
+        {
+          "enabledBy": null,
+          "key": "playback.stepManyFrames",
+          "kind": {
+            "max": 1000,
+            "min": 1,
+            "type": "int",
+            "unit": "frames"
+          },
+          "label": "Step forward/back many",
+          "value": 5,
+          "wired": true
+        },
+        {
+          "enabledBy": null,
+          "key": "playback.pauseEncoderQueue",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Pause Media Encoder queue during playback",
+          "value": true,
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "playback.enableTransmit",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Enable Mercury Transmit",
+          "value": false,
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "playback.disableVideoInBackground",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Disable video output when in the background",
+          "value": true,
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "playback.draftDecode",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Draft decoding at reduced playback resolution (H.264: faster, some frames less filtered)",
+          "value": false,
+          "wired": true
+        },
+        {
+          "enabledBy": null,
+          "key": "playback.hardwareDecoding",
+          "kind": {
+            "choices": [
+              {
+                "label": "Auto",
+                "value": "auto"
+              },
+              {
+                "label": "Off",
+                "value": "off"
+              }
+            ],
+            "type": "choice"
+          },
+          "label": "Hardware decoding",
+          "value": "auto",
+          "wired": true
+        }
+      ],
+      "id": "playback",
+      "title": "Playback"
+    }
+  ]
+}

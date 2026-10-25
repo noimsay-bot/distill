@@ -1,0 +1,60 @@
+{
+  "label": "after",
+  "root": "D:\\news-editor",
+  "media": "D:\\news-editor\\research\\filmcraft-improvement-2026-10-25\\media\\synth-1080p25-h264-10min.mp4",
+  "size_bytes": 716799379,
+  "cpus": 12,
+  "started_at": "2026-10-25T05:51:48.098Z",
+  "t_ms": {
+    "api_add": 543,
+    "first_original_byte": 682,
+    "first_frame": 1116,
+    "late_seek_frame": 1315,
+    "hash_done": 1317,
+    "overview": 2848,
+    "original_stream_end": 3128
+  },
+  "info": {
+    "duration": 600,
+    "video": [
+      {
+        "codec": "h264",
+        "w": 1920,
+        "h": 1080,
+        "pix": "yuv420p",
+        "vfr": false,
+        "field": "progressive"
+      }
+    ],
+    "audio": [
+      {
+        "codec": "aac",
+        "ch": 1
+      }
+    ]
+  },
+  "total_frames": 15000,
+  "original_stream_bytes": 716799379,
+  "original_stream_kind": "file(range)",
+  "status_latency_ms": {
+    "n": 85,
+    "errors": 0,
+    "p50": 1.9,
+    "p95": 12,
+    "max": 90
+  },
+  "server": {
+    "eld_ms": {
+      "p50": 5.01,
+      "p95": 12.46,
+      "p99": 21.71,
+      "max": 107.48,
+      "mean": 6.04
+    },
+    "rss_mb": 124,
+    "peak_rss_mb": 178,
+    "heap_mb": 9,
+    "external_mb": 4,
+    "array_buffers_mb": 0
+  }
+}

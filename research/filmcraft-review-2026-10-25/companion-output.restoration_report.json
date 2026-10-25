@@ -1,0 +1,224 @@
+{
+  "tool": "News Restoration Studio engine",
+  "engine_version": "0.1.0",
+  "ffmpeg_version": "ffmpeg version n9.0.2-12-gc867e13549 Copyright (c) 2000-2026 the FFmpeg developers",
+  "started_at": "2026-10-25T11:56:27.499Z",
+  "finished_at": "2026-10-25T11:56:29.144Z",
+  "project_name": "review-companion",
+  "no_generation": true,
+  "sources": [
+    {
+      "id": "src1",
+      "path": "D:\\news-editor\\research\\filmcraft-performance-2026-10-25\\media\\common-1080p.mp4",
+      "sha256_before": "b38b241d8eece590420278e458b9dbe90b98244da2c47e9f9fe48cab8fce4d73",
+      "sha256_after": "b38b241d8eece590420278e458b9dbe90b98244da2c47e9f9fe48cab8fce4d73",
+      "unchanged": true
+    }
+  ],
+  "range_seconds": {
+    "start": 0,
+    "end": 1.28
+  },
+  "filters": [
+    {
+      "id": "audio_restore",
+      "enabled": true,
+      "params": {
+        "algorithm": "nrs-spectral-attenuation-2",
+        "strength": 0,
+        "highpass_hz": 80,
+        "notch_hz": 0,
+        "notch_harmonics": 0,
+        "eq": [],
+        "noise_profile": null,
+        "wet": 100,
+        "attack_ms": 50,
+        "release_ms": 300
+      }
+    },
+    {
+      "id": "masked_exposure",
+      "enabled": false,
+      "params": {
+        "algorithm": "nrs-masked-exposure-3",
+        "ev": 0,
+        "shadows": 0,
+        "midtones": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "feather": 0,
+        "expand": 0,
+        "mix": 100,
+        "shading": 50,
+        "highlight": 50,
+        "assume_transfer": null
+      }
+    },
+    {
+      "id": "video_denoise",
+      "enabled": false,
+      "params": {
+        "algorithm": "nrs-temporal-spatial-2",
+        "strength": 0,
+        "chroma": 0,
+        "spatial": 0,
+        "temporal_radius": 0,
+        "mix": 100
+      }
+    },
+    {
+      "id": "white_balance",
+      "enabled": false,
+      "params": {
+        "algorithm": "nrs-white-balance-3",
+        "temperature": 0,
+        "tint": 0,
+        "assume_color": null,
+        "regions": []
+      }
+    },
+    {
+      "id": "stabilize",
+      "enabled": false,
+      "params": {
+        "algorithm": "nrs-stabilize-3",
+        "mode": "smooth",
+        "smoothing": 1.5,
+        "max_crop": 8,
+        "headroom_protect": true,
+        "auto_intent": true,
+        "exclude_ranges": [],
+        "analysis": null
+      }
+    }
+  ],
+  "pipeline": [
+    "video:stream-copy",
+    "highpass 80Hz (zero-phase)",
+    "wet=100%"
+  ],
+  "audio_time": {
+    "media_start_seconds": 0,
+    "media_origin_seconds": 0,
+    "samples": 61440,
+    "sample_rate": 48000
+  },
+  "audio_algorithm": "nrs-spectral-attenuation-2",
+  "audio_stats": {
+    "mode": "off",
+    "algorithm": "nrs-spectral-attenuation-2",
+    "clip_in": 0,
+    "clip_out": 0
+  },
+  "loudness": {
+    "source": {
+      "standard": "ITU-R BS.1770-4 / EBU R128",
+      "duration_sec": 1.28,
+      "integrated_lufs": -21.8,
+      "momentary_max_lufs": -21.8,
+      "short_term_max_lufs": null,
+      "lra_lu": 0,
+      "sample_peak_dbfs": -21.1,
+      "true_peak_dbtp": -20.7,
+      "relative_gate_lufs": -31.8,
+      "short_term_curve": []
+    },
+    "output": {
+      "standard": "ITU-R BS.1770-4 / EBU R128",
+      "duration_sec": 1.28,
+      "integrated_lufs": -21.8,
+      "momentary_max_lufs": -21.8,
+      "short_term_max_lufs": null,
+      "lra_lu": 0,
+      "sample_peak_dbfs": -16.6,
+      "true_peak_dbtp": -16.6,
+      "relative_gate_lufs": -31.8,
+      "short_term_curve": []
+    }
+  },
+  "video_stats": null,
+  "video_combo": null,
+  "frame_check": {
+    "audio": {
+      "source_start_seconds": 0,
+      "output_start_seconds": 0,
+      "start_error_seconds": 0,
+      "source_end_seconds": 1.2800003333333332,
+      "output_end_seconds": 1.2803333333333333,
+      "end_error_seconds": 0.000333,
+      "tolerance_seconds": 0.00101,
+      "output_timeline_issues": 0,
+      "samples_source": 61440,
+      "samples_output": 61440,
+      "channels_source": 2,
+      "channels_output": 2,
+      "sample_rate_output": 48000
+    }
+  },
+  "output": {
+    "path": "D:\\news-editor\\research\\filmcraft-review-2026-10-25\\companion-output.mkv",
+    "sha256": "46762850048f502bc557523b5642e2fd471849e92fe20ec606520540f54a8eae",
+    "container": "matroska,webm",
+    "duration": 1.28,
+    "video": [
+      {
+        "index": 0,
+        "codec": "h264",
+        "profile": "Constrained Baseline",
+        "width": 1920,
+        "height": 1080,
+        "sample_aspect_ratio": "1:1",
+        "display_aspect_ratio": "16:9",
+        "fps_num": 25,
+        "fps_den": 1,
+        "fps": 25,
+        "vfr": false,
+        "field_order": "progressive",
+        "pix_fmt": "yuv420p",
+        "bit_depth": 8,
+        "color_space": "bt709",
+        "color_transfer": null,
+        "color_primaries": null,
+        "color_range": "tv",
+        "hdr": false,
+        "nb_frames": null,
+        "duration": null,
+        "start_time": 0,
+        "timecode": null,
+        "rotation": 0
+      }
+    ],
+    "audio": [
+      {
+        "index": 1,
+        "codec": "pcm_f32le",
+        "sample_rate": 48000,
+        "channels": 2,
+        "channel_layout": null,
+        "sample_fmt": "flt",
+        "bit_depth": 32,
+        "duration": null,
+        "start_time": 0
+      }
+    ]
+  },
+  "warnings": [
+    {
+      "code": "COLOR_METADATA_MISSING",
+      "message": "색공간 메타데이터가 없습니다. 임의로 Rec.709로 가정하지 않습니다."
+    }
+  ],
+  "timings_ms": {
+    "validate_quick": 1,
+    "source_hash_before": 25,
+    "inspect": 131,
+    "setup": 227,
+    "audio_decode": 224,
+    "audio_process": 153,
+    "audio_removed": 0,
+    "encode": 138,
+    "verify_output": 660,
+    "wait_source_hash": 0,
+    "hash_after": 9
+  }
+}

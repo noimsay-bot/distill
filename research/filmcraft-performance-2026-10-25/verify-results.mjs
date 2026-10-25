@@ -1,0 +1,52 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { auditRepository } from '../../engine/safety.mjs';
+const root = path.dirname(fileURLToPath(import.meta.url));
+const read = name => JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'));
+const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+const bench = read('benchmark-results.json');
+assert.ok(bench.finishedAt);
+assert.equal(hash(bench.input.path), bench.input.sha256);
+assert.equal(hash(bench.proxy.path), bench.proxy.sha256);
+const sources = read('source-hashes-before.json');
+for (const item of sources) assert.equal(hash(item.file), item.sha256, item.file);
+for (const target of ['filmcraft.exe', 'filmcraft-cli.exe']) {
+  const observed = JSON.parse(fs.readFileSync(path.resolve(root, '../filmcraft-2026-10-24', target + '.strings.json'), 'utf8'));
+  assert.equal(hash(observed.path), observed.sha256);
+}
+for (const row of bench.measurements.filter(row => row.name.startsWith('preview-WB'))) {
+  assert.equal(row.applied, true);
+  assert.equal(row.skipped.length, 0);
+  assert.ok(row.timings_ms.process > 0);
+}
+assert.notEqual(hash(path.join(root, 'preview-wb/orig.png')), hash(path.join(root, 'preview-wb/processed.png')));
+const render = read('render-wb.json');
+assert.equal(render.no_generation, true);
+assert.ok(render.sources.every(source => source.unchanged));
+assert.equal(render.frame_check.decoded, 32);
+assert.equal(render.frame_check.output, 32);
+assert.equal(render.frame_check.timestamps.max_error_seconds, 0);
+const stats = fs.readFileSync(path.join(root, 'filmcraft-cache-probe.stdout.txt'), 'utf8').trim().split(/\r?\n/).map(JSON.parse);
+assert.ok(stats.every(row => row.ok));
+const decode = stats.filter(row => row.id === 'perf.stats').map(row => row.result.decode);
+assert.equal(decode[2].cacheHits, decode[1].cacheHits + 1);
+assert.equal(decode[2].decodeMs, decode[1].decodeMs);
+assert.equal(decode[4].cacheHits, decode[3].cacheHits + 1);
+assert.equal(decode[4].decodeMs, decode[3].decodeMs);
+assert.equal(decode[4].liveDecoders, 1);
+assert.equal(decode[4].seeks, 1);
+assert.equal(decode[4].hardware.frames, 32);
+assert.equal(hash(path.join(root, 'fc-source-0.png')), hash(path.join(root, 'fc-source-1.png')));
+assert.equal(hash(path.join(root, 'fc-source-0.png')), hash(path.join(root, 'fc-source-3.png')));
+assert.notEqual(hash(path.join(root, 'fc-source-0.png')), hash(path.join(root, 'fc-source-2.png')));
+const repeats = read('preview-repeat-results.json');
+assert.equal(repeats.rows.length, 10);
+assert.ok(repeats.summary.every(row => row.n === 5));
+const safety = auditRepository();
+assert.equal(safety.ok, true, JSON.stringify(safety.findings));
+const result = { checkedAt: new Date().toISOString(), status: 'passed', binariesUnchanged: 2, appSourcesUnchanged: sources.length, mediaSourcesUnchanged: 2, wbPreviewActuallyApplied: true, renderFramesPreserved: 32, renderPtsMaxErrorSeconds: 0, filmcraftRepeatedFrameDecodeCacheVerified: true, filmcraftSameFramePngsIdentical: true, filmcraftHardwareFramesObserved: 32, warmPreviewRepetitions: repeats.rows.length, repositorySafety: safety };
+fs.writeFileSync(path.join(root, 'verification.json'), JSON.stringify(result, null, 2));
+console.log(JSON.stringify(result, null, 2));

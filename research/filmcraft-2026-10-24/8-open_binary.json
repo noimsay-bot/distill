@@ -1,0 +1,9 @@
+{
+  "result": {
+    "path": "C:\\Program Files\\FilmCraft\\filmcraft-cli.exe",
+    "format": "pe",
+    "kind": "executable",
+    "sha256": "bb9c1fa77a5ad5d5ca1ba9cb64e1362ab36f88105825fd9c5366186c09c48e55",
+    "architecture": "x86_64"
+  }
+}

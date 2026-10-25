@@ -1,0 +1,10 @@
+{
+  "error": {
+    "code": "provider_timeout",
+    "message": "Ghidra did not finish importing and analyzing the target within its 330000 ms startup deadline (REA_GHIDRA_STARTUP_TIMEOUT_MS).",
+    "details": {
+      "timeout_ms": 330000,
+      "target_sha256": "d8546153df3ce5b5cba158530a3c645dbf7e328ab0cf4b0f1018679eaa2f76e4"
+    }
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "categories": [
+    {
+      "command": "app.settings.mediaCache",
+      "fields": [
+        {
+          "enabledBy": null,
+          "key": "mediaCache.location",
+          "kind": {
+            "type": "path"
+          },
+          "label": "Location",
+          "value": "",
+          "wired": true
+        },
+        {
+          "enabledBy": null,
+          "key": "mediaCache.saveNextToMedia",
+          "kind": {
+            "type": "bool"
+          },
+          "label": "Save .cfa and .pek media cache files next to original media files when possible",
+          "value": false,
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "mediaCache.databaseLocation",
+          "kind": {
+            "type": "path"
+          },
+          "label": "Location",
+          "value": "",
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "mediaCache.management",
+          "kind": {
+            "choices": [
+              {
+                "label": "Do not delete cache files automatically",
+                "value": "never"
+              },
+              {
+                "label": "Automatically delete cache files older than",
+                "value": "olderThan"
+              },
+              {
+                "label": "Automatically delete oldest cache files when cache exceeds",
+                "value": "exceedsSize"
+              }
+            ],
+            "type": "choice"
+          },
+          "label": "Policy",
+          "value": "never",
+          "wired": true
+        },
+        {
+          "enabledBy": null,
+          "key": "mediaCache.olderThanDays",
+          "kind": {
+            "max": 3650,
+            "min": 1,
+            "type": "int",
+            "unit": "days"
+          },
+          "label": "Delete files older than",
+          "value": 90,
+          "wired": true
+        },
+        {
+          "enabledBy": null,
+          "key": "mediaCache.maxSizeGb",
+          "kind": {
+            "max": 100000,
+            "min": 1,
+            "type": "int",
+            "unit": "GB"
+          },
+          "label": "Delete oldest files when the cache exceeds",
+          "value": 92,
+          "wired": true
+        }
+      ],
+      "id": "mediaCache",
+      "title": "Media Cache"
+    }
+  ]
+}

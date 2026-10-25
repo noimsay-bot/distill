@@ -1,0 +1,398 @@
+{
+  "startedAt": "2026-10-25T04:00:30.058Z",
+  "fixture": {
+    "width": 1920,
+    "height": 1080,
+    "fps": "25/1",
+    "frames": 32,
+    "seconds": 1.28,
+    "codec": "h264",
+    "audio": "AAC stereo 48kHz",
+    "type": "deterministic local test pattern; no user media"
+  },
+  "environment": {
+    "node": "v24.14.0",
+    "platform": "win32",
+    "cpu": "AMD Ryzen 5 5600 6-Core Processor              ",
+    "logicalCpus": 12,
+    "ramGiB": 31.886844635009766,
+    "ffmpeg": "C:\\Users\\noims\\AppData\\Local\\Programs\\Shotcut\\ffmpeg.exe",
+    "ffprobe": "C:\\Users\\noims\\AppData\\Local\\Programs\\Shotcut\\ffprobe.exe",
+    "videoWorkers": 8
+  },
+  "commands": [
+    {
+      "name": "filmcraft-bench-decode",
+      "exe": "C:/Program Files/FilmCraft/filmcraft-cli.exe",
+      "args": [
+        "bench-decode",
+        "D:\\news-editor\\research\\filmcraft-performance-2026-10-25\\media\\common-1080p.mp4",
+        "--frames",
+        "32"
+      ]
+    },
+    {
+      "name": "filmcraft-probe",
+      "exe": "C:/Program Files/FilmCraft/filmcraft-cli.exe",
+      "args": [
+        "probe",
+        "D:\\news-editor\\research\\filmcraft-performance-2026-10-25\\media\\common-1080p.mp4"
+      ]
+    },
+    {
+      "name": "filmcraft-cache-probe",
+      "exe": "C:/Program Files/FilmCraft/filmcraft-cli.exe",
+      "args": [
+        "--compact",
+        "run",
+        "D:\\news-editor\\research\\filmcraft-performance-2026-10-25\\filmcraft-cache-probe.jsonl"
+      ]
+    }
+  ],
+  "measurements": [
+    {
+      "name": "inspect-first-process-cache-miss",
+      "wallMs": 198,
+      "eventLoopMaxDelayMs": 25,
+      "eventLoopP99Ms": 25
+    },
+    {
+      "name": "inspect-process-cache-hit",
+      "wallMs": 0,
+      "eventLoopMaxDelayMs": 15,
+      "eventLoopP99Ms": 15
+    },
+    {
+      "name": "add-source-including-sha256-after-metadata-cache",
+      "wallMs": 6,
+      "eventLoopMaxDelayMs": 16,
+      "eventLoopP99Ms": 16
+    },
+    {
+      "name": "ffmpeg-decode-32-raw-frames-includes-spawn-and-pipe",
+      "wallMs": 215,
+      "eventLoopMaxDelayMs": 38,
+      "eventLoopP99Ms": 38
+    },
+    {
+      "name": "preview-effects-off-display960-repeat1",
+      "wallMs": 424,
+      "eventLoopMaxDelayMs": 130,
+      "eventLoopP99Ms": 130,
+      "timings_ms": {
+        "setup": 100,
+        "decode": 141,
+        "process": 0,
+        "scopes": 126,
+        "png_wait": 44,
+        "histogram": 12
+      },
+      "display": {
+        "width": 960,
+        "height": 540,
+        "scaled": true
+      },
+      "applied": false,
+      "skipped": [],
+      "source": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "name": "preview-effects-off-display960-repeat2",
+      "wallMs": 316,
+      "eventLoopMaxDelayMs": 97,
+      "eventLoopP99Ms": 97,
+      "timings_ms": {
+        "setup": 1,
+        "decode": 158,
+        "process": 0,
+        "scopes": 91,
+        "png_wait": 49,
+        "histogram": 16
+      },
+      "display": {
+        "width": 960,
+        "height": 540,
+        "scaled": true
+      },
+      "applied": false,
+      "skipped": [],
+      "source": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "name": "preview-WB-full-process-display960-repeat1",
+      "wallMs": 643,
+      "eventLoopMaxDelayMs": 459,
+      "eventLoopP99Ms": 459,
+      "timings_ms": {
+        "setup": 1,
+        "decode": 167,
+        "process": 262,
+        "scopes": 193,
+        "png_wait": 2,
+        "histogram": 16
+      },
+      "display": {
+        "width": 960,
+        "height": 540,
+        "scaled": true
+      },
+      "applied": true,
+      "skipped": [],
+      "source": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "name": "preview-WB-full-process-display960-repeat2",
+      "wallMs": 497,
+      "eventLoopMaxDelayMs": 329,
+      "eventLoopP99Ms": 329,
+      "timings_ms": {
+        "setup": 0,
+        "decode": 134,
+        "process": 207,
+        "scopes": 118,
+        "png_wait": 26,
+        "histogram": 11
+      },
+      "display": {
+        "width": 960,
+        "height": 540,
+        "scaled": true
+      },
+      "applied": true,
+      "skipped": [],
+      "source": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "name": "preview-WB-full-process-display1920",
+      "wallMs": 572,
+      "eventLoopMaxDelayMs": 423,
+      "eventLoopP99Ms": 423,
+      "timings_ms": {
+        "setup": 0,
+        "decode": 125,
+        "process": 265,
+        "scopes": 154,
+        "png_wait": 13,
+        "histogram": 15
+      },
+      "display": {
+        "width": 1920,
+        "height": 1080,
+        "scaled": false
+      },
+      "applied": true,
+      "skipped": [],
+      "source": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "name": "preview-WB-actual960x540-process-sensitivity-only",
+      "wallMs": 484,
+      "eventLoopMaxDelayMs": 242,
+      "eventLoopP99Ms": 242,
+      "timings_ms": {
+        "setup": 101,
+        "decode": 127,
+        "process": 106,
+        "scopes": 132,
+        "png_wait": 15,
+        "histogram": 3
+      },
+      "display": {
+        "width": 960,
+        "height": 540,
+        "scaled": false
+      },
+      "applied": true,
+      "skipped": [],
+      "source": {
+        "width": 960,
+        "height": 540
+      }
+    },
+    {
+      "name": "export-effects-off-stream-copy",
+      "wallMs": 454,
+      "eventLoopMaxDelayMs": 32,
+      "eventLoopP99Ms": 32,
+      "timings_ms": {
+        "validate_quick": 1,
+        "inspect": 0,
+        "setup": 0,
+        "audio_removed": 1,
+        "source_hash_before": 20,
+        "encode": 106,
+        "verify_output": 219,
+        "wait_source_hash": 0,
+        "hash_after": 7
+      },
+      "pipeline": [
+        "bypass:stream-copy"
+      ],
+      "output": {
+        "video": [
+          {
+            "index": 0,
+            "codec": "h264",
+            "profile": "Constrained Baseline",
+            "width": 1920,
+            "height": 1080,
+            "sample_aspect_ratio": "1:1",
+            "display_aspect_ratio": "16:9",
+            "fps_num": 25,
+            "fps_den": 1,
+            "fps": 25,
+            "vfr": false,
+            "field_order": "progressive",
+            "pix_fmt": "yuv420p",
+            "bit_depth": 8,
+            "color_space": "bt709",
+            "color_transfer": null,
+            "color_primaries": null,
+            "color_range": "tv",
+            "hdr": false,
+            "nb_frames": 32,
+            "duration": 1.28,
+            "start_time": 0,
+            "timecode": null,
+            "rotation": 0
+          }
+        ],
+        "audio": [
+          {
+            "index": 1,
+            "codec": "aac",
+            "sample_rate": 48000,
+            "channels": 2,
+            "channel_layout": "stereo",
+            "sample_fmt": "fltp",
+            "bit_depth": null,
+            "duration": 1.28,
+            "start_time": 0
+          }
+        ],
+        "bytes": 2473112
+      },
+      "sourceIntegrity": [
+        true
+      ]
+    },
+    {
+      "name": "export-WB-FFV1-lossless-intermediate",
+      "wallMs": 3489,
+      "eventLoopMaxDelayMs": 619,
+      "eventLoopP99Ms": 138,
+      "timings_ms": {
+        "validate_quick": 0,
+        "inspect": 0,
+        "source_hash_before": 22,
+        "setup": 123,
+        "audio_removed": 0,
+        "encode": 2651,
+        "verify_output": 704,
+        "wait_source_hash": 0,
+        "hash_after": 10
+      },
+      "pipeline": [
+        "decode:h264→rawvideo yuv420p (원본 형식 유지)",
+        "nrs-white-balance-3 global(t=25 m=0) matrix=bt709(사용자 지정) transfer=bt709",
+        "encode:ffv1 lossless yuv420p field_mode=prog",
+        "audio:stream-copy",
+        "timestamps:source-frame-PTS → MKV 1ms (검증 허용오차 0.501ms), audio:original-PTS"
+      ],
+      "output": {
+        "video": [
+          {
+            "index": 0,
+            "codec": "ffv1",
+            "profile": null,
+            "width": 1920,
+            "height": 1080,
+            "sample_aspect_ratio": null,
+            "display_aspect_ratio": null,
+            "fps_num": 25,
+            "fps_den": 1,
+            "fps": 25,
+            "vfr": false,
+            "field_order": "progressive",
+            "pix_fmt": "yuv420p",
+            "bit_depth": 8,
+            "color_space": "bt709",
+            "color_transfer": null,
+            "color_primaries": null,
+            "color_range": "tv",
+            "hdr": false,
+            "nb_frames": null,
+            "duration": null,
+            "start_time": 0,
+            "timecode": null,
+            "rotation": 0
+          }
+        ],
+        "audio": [
+          {
+            "index": 1,
+            "codec": "aac",
+            "sample_rate": 48000,
+            "channels": 2,
+            "channel_layout": "stereo",
+            "sample_fmt": "fltp",
+            "bit_depth": null,
+            "duration": null,
+            "start_time": 0
+          }
+        ],
+        "bytes": 4538349
+      },
+      "sourceIntegrity": [
+        true
+      ]
+    },
+    {
+      "name": "filmcraft-bench-decode",
+      "wallMs": 688,
+      "code": 0
+    },
+    {
+      "name": "filmcraft-probe",
+      "wallMs": 130,
+      "code": 0
+    },
+    {
+      "name": "filmcraft-cache-probe",
+      "wallMs": 682,
+      "code": 0
+    }
+  ],
+  "input": {
+    "path": "D:\\news-editor\\research\\filmcraft-performance-2026-10-25\\media\\common-1080p.mp4",
+    "sha256": "b38b241d8eece590420278e458b9dbe90b98244da2c47e9f9fe48cab8fce4d73",
+    "bytes": 2473112
+  },
+  "proxy": {
+    "path": "D:\\news-editor\\research\\filmcraft-performance-2026-10-25\\media\\explicit-research-540p.mp4",
+    "sha256": "2026f592de74847e561b8a7873349771dd29a76abba8bde88be5bc55b90d9af4",
+    "bytes": 760192,
+    "purpose": "Processing-size sensitivity experiment, not a product preview quality replacement."
+  },
+  "integrity": {
+    "inputUnchanged": true,
+    "proxyUnchanged": true,
+    "appSourceFilesUnchanged": 57
+  },
+  "finishedAt": "2026-10-25T04:00:39.770Z"
+}

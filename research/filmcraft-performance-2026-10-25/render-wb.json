@@ -1,0 +1,421 @@
+{
+  "tool": "News Restoration Studio engine",
+  "engine_version": "0.1.0",
+  "ffmpeg_version": "ffmpeg version n9.0.2-12-gc867e13549 Copyright (c) 2000-2026 the FFmpeg developers",
+  "started_at": "2026-10-25T04:00:34.736Z",
+  "finished_at": "2026-10-25T04:00:38.224Z",
+  "project_name": "performance-research",
+  "no_generation": true,
+  "sources": [
+    {
+      "id": "src1",
+      "path": "D:\\news-editor\\research\\filmcraft-performance-2026-10-25\\media\\common-1080p.mp4",
+      "sha256_before": "b38b241d8eece590420278e458b9dbe90b98244da2c47e9f9fe48cab8fce4d73",
+      "sha256_after": "b38b241d8eece590420278e458b9dbe90b98244da2c47e9f9fe48cab8fce4d73",
+      "unchanged": true
+    }
+  ],
+  "range_seconds": {
+    "start": 0,
+    "end": 1.28
+  },
+  "filters": [
+    {
+      "id": "audio_restore",
+      "enabled": false,
+      "params": {
+        "algorithm": "nrs-spectral-attenuation-2",
+        "strength": 0,
+        "highpass_hz": 0,
+        "notch_hz": 0,
+        "notch_harmonics": 0,
+        "eq": [],
+        "noise_profile": null,
+        "wet": 100,
+        "attack_ms": 50,
+        "release_ms": 300
+      }
+    },
+    {
+      "id": "masked_exposure",
+      "enabled": false,
+      "params": {
+        "algorithm": "nrs-masked-exposure-3",
+        "ev": 0,
+        "shadows": 0,
+        "midtones": 0,
+        "contrast": 0,
+        "saturation": 0,
+        "feather": 0,
+        "expand": 0,
+        "mix": 100,
+        "shading": 50,
+        "highlight": 50,
+        "assume_transfer": null
+      }
+    },
+    {
+      "id": "video_denoise",
+      "enabled": false,
+      "params": {
+        "algorithm": "nrs-temporal-spatial-2",
+        "strength": 0,
+        "chroma": 0,
+        "spatial": 0,
+        "temporal_radius": 0,
+        "mix": 100
+      }
+    },
+    {
+      "id": "white_balance",
+      "enabled": true,
+      "params": {
+        "algorithm": "nrs-white-balance-3",
+        "temperature": 25,
+        "tint": 0,
+        "assume_color": "bt709",
+        "regions": []
+      }
+    },
+    {
+      "id": "stabilize",
+      "enabled": false,
+      "params": {
+        "algorithm": "nrs-stabilize-3",
+        "mode": "smooth",
+        "smoothing": 1.5,
+        "max_crop": 8,
+        "headroom_protect": true,
+        "auto_intent": true,
+        "exclude_ranges": [],
+        "analysis": null
+      }
+    }
+  ],
+  "pipeline": [
+    "decode:h264→rawvideo yuv420p (원본 형식 유지)",
+    "nrs-white-balance-3 global(t=25 m=0) matrix=bt709(사용자 지정) transfer=bt709",
+    "encode:ffv1 lossless yuv420p field_mode=prog",
+    "audio:stream-copy",
+    "timestamps:source-frame-PTS → MKV 1ms (검증 허용오차 0.501ms), audio:original-PTS"
+  ],
+  "audio_time": null,
+  "audio_algorithm": null,
+  "audio_stats": null,
+  "loudness": null,
+  "video_stats": {
+    "denoise": null,
+    "wb": [
+      {
+        "px": 66355200,
+        "src_clipped_px": 22724817,
+        "new_clipped_px": 30398138,
+        "sat_boost_px": 14
+      }
+    ],
+    "exposure": null,
+    "combo": {
+      "px": 4147200,
+      "src_clip": 1411909,
+      "new_wb": 0,
+      "new_final": 1916914,
+      "crush_new": 0,
+      "face_px": 0,
+      "face_src_clip": 0,
+      "face_new_wb": 0,
+      "face_new_final": 0,
+      "face_y0": 0,
+      "face_y1": 0,
+      "face_cb0": 0,
+      "face_cr0": 0,
+      "face_cb1": 0,
+      "face_cr1": 0,
+      "face_c0": 0,
+      "face_c1": 0,
+      "frames": [
+        [
+          0,
+          46.5,
+          -1
+        ],
+        [
+          1,
+          46.25,
+          -1
+        ],
+        [
+          2,
+          46.28,
+          -1
+        ],
+        [
+          3,
+          46.2,
+          -1
+        ],
+        [
+          4,
+          46.19,
+          -1
+        ],
+        [
+          5,
+          46.09,
+          -1
+        ],
+        [
+          6,
+          46.08,
+          -1
+        ],
+        [
+          7,
+          46.05,
+          -1
+        ],
+        [
+          8,
+          46.02,
+          -1
+        ],
+        [
+          9,
+          45.91,
+          -1
+        ],
+        [
+          10,
+          45.9,
+          -1
+        ],
+        [
+          11,
+          45.81,
+          -1
+        ],
+        [
+          12,
+          46.3,
+          -1
+        ],
+        [
+          13,
+          46.22,
+          -1
+        ],
+        [
+          14,
+          46.25,
+          -1
+        ],
+        [
+          15,
+          46.31,
+          -1
+        ],
+        [
+          16,
+          46.33,
+          -1
+        ],
+        [
+          17,
+          46.31,
+          -1
+        ],
+        [
+          18,
+          46.32,
+          -1
+        ],
+        [
+          19,
+          46.32,
+          -1
+        ],
+        [
+          20,
+          46.28,
+          -1
+        ],
+        [
+          21,
+          46.28,
+          -1
+        ],
+        [
+          22,
+          46.27,
+          -1
+        ],
+        [
+          23,
+          46.24,
+          -1
+        ],
+        [
+          24,
+          46.56,
+          -1
+        ],
+        [
+          25,
+          46.41,
+          -1
+        ],
+        [
+          26,
+          46.37,
+          -1
+        ],
+        [
+          27,
+          46.24,
+          -1
+        ],
+        [
+          28,
+          46.25,
+          -1
+        ],
+        [
+          29,
+          46.22,
+          -1
+        ],
+        [
+          30,
+          46.21,
+          -1
+        ],
+        [
+          31,
+          46.15,
+          -1
+        ]
+      ]
+    }
+  },
+  "video_combo": {
+    "px_sampled": 4147200,
+    "src_clipped_pct": 34.04,
+    "new_clipped_pct": 46.22,
+    "new_clipped_after_wb_pct": 0,
+    "new_crushed_pct": 0,
+    "face": null,
+    "frames": {
+      "count": 32,
+      "worst_frame": 24,
+      "worst_new_clipped_pct": 46.56,
+      "worst_face_frame": null,
+      "worst_face_new_clipped_pct": null,
+      "problem_ranges": [
+        [
+          0,
+          31
+        ]
+      ]
+    }
+  },
+  "masks": [],
+  "frame_check": {
+    "decoded": 32,
+    "output": 32,
+    "source_packets": 32,
+    "interlace_source": {
+      "interlaced": false,
+      "top_field_first": false
+    },
+    "interlace_output": {
+      "interlaced": false,
+      "top_field_first": false
+    },
+    "timestamps": {
+      "source": "decoded-frame-PTS",
+      "frames": 32,
+      "max_error_seconds": 0,
+      "tolerance_seconds": 0.000501,
+      "audio_packets_verified": 61
+    }
+  },
+  "output": {
+    "path": "D:\\news-editor\\research\\filmcraft-performance-2026-10-25\\media\\wb.mkv",
+    "sha256": "676bf989c7ccd8c9233148de482303213af56c76509e932c486fe8b484e58d8e",
+    "container": "matroska,webm",
+    "duration": 1.301,
+    "video": [
+      {
+        "index": 0,
+        "codec": "ffv1",
+        "profile": null,
+        "width": 1920,
+        "height": 1080,
+        "sample_aspect_ratio": null,
+        "display_aspect_ratio": null,
+        "fps_num": 25,
+        "fps_den": 1,
+        "fps": 25,
+        "vfr": false,
+        "field_order": "progressive",
+        "pix_fmt": "yuv420p",
+        "bit_depth": 8,
+        "color_space": "bt709",
+        "color_transfer": null,
+        "color_primaries": null,
+        "color_range": "tv",
+        "hdr": false,
+        "nb_frames": null,
+        "duration": null,
+        "start_time": 0,
+        "timecode": null,
+        "rotation": 0
+      }
+    ],
+    "audio": [
+      {
+        "index": 1,
+        "codec": "aac",
+        "sample_rate": 48000,
+        "channels": 2,
+        "channel_layout": "stereo",
+        "sample_fmt": "fltp",
+        "bit_depth": null,
+        "duration": null,
+        "start_time": 0
+      }
+    ]
+  },
+  "warnings": [
+    {
+      "code": "COLOR_METADATA_MISSING",
+      "message": "색공간 메타데이터가 없습니다. 임의로 Rec.709로 가정하지 않습니다."
+    },
+    {
+      "code": "COLOR_ASSUMED",
+      "message": "색 정보가 기록되지 않아 사용자가 고른 BT.709 기준으로 계산합니다."
+    },
+    {
+      "code": "WB_SOURCE_CLIPPED",
+      "message": "화이트밸런스: 34.2%는 원본에서 이미 색 채널이 잘렸습니다. 잘린 색 정보는 복구할 수 없습니다."
+    },
+    {
+      "code": "WB_OUTPUT_CLIPPING",
+      "message": "화이트밸런스: 보정 때문에 45.8%의 색 채널이 잘립니다. 값을 줄이세요."
+    },
+    {
+      "code": "COMBINED_NEW_CLIP",
+      "message": "효과를 합친 결과에서 새로 잘린 색 채널: 화면 46.22%(원본부터 잘린 34.04%는 따로). 프레임별로는 0~31에서 화면 1%·얼굴 2%를 넘습니다(최대 화면 46.56% @24). 잘린 곳은 되돌릴 수 없습니다. 조절안: WB 강도를 낮추거나 현장 색감을 더 남기기. 자동으로 바꾸지 않았습니다."
+    }
+  ],
+  "timings_ms": {
+    "validate_quick": 0,
+    "inspect": 0,
+    "source_hash_before": 22,
+    "setup": 123,
+    "audio_removed": 0,
+    "encode": 2651,
+    "verify_output": 704,
+    "wait_source_hash": 0,
+    "hash_after": 10
+  }
+}

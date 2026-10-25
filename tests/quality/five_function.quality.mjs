@@ -49,29 +49,50 @@ before(async () => {
   // 다인물 높이 교차(D-083): 두 번째 사람이 일어서 첫 번째보다 위로, 틸트 뒤에는 원본부터 화면 위로 잘림 — 헤드룸만(전체·노이즈 끔·자동 검출)
   X = await evaluateSynth(path.join(dir, 'cross'), { W: 320, H: 180, N: 100, crossing: true, variants: 'headroom', metrics: false, pictures: false, log: () => {}, keep: true });
 });
-// 실제 최종 출력 헤드룸(D-083): 인물별, 판정 대상 = 제품이 지키기로 한 머리(수동 경로 head1 = 첫 번째 사람, 자동 검출 경로 = 두 사람). 손실 0이고 미측정 0이어야 합격.
-const headroomCheck = (rep, keys) => {
-  const v = rep.report.video, bad = [];
+// 실제 최종 출력 헤드룸: 인물별, 판정 대상 = 장면의 인물 전부(D-084 — 수동 경로도 두 번째 사람 포함). 한 명이라도 손실이면 실패, 화면 안에서 못 잰 인물·프레임이 있으면 미측정.
+// 흔들림을 켠 모든 제품 조합(기준선용 base_* 렌더 제외)을 본다.
+const headroomCheck = (rep) => {
+  const v = rep.report.video, bad = [], ids = rep.spec.people.map((p) => p.id);
+  const keys = Object.keys(v).filter((k) => v[k]?.headroom_output && !k.startsWith('base_'));
   for (const k of keys) {
     const h = v[k].headroom, o = v[k].headroom_output;
-    log(`헤드룸 ${k}`, { formula_worst_px: h.formula_worst_px, violations: h.formula_violations, output: { status: o.status, protected: o.protected, ok: o.ok, loss: o.loss, unmeasured: o.unmeasured, worst_margin_px: o.worst_margin_px, reasons: o.reasons }, targets: Object.fromEntries(Object.entries(o.targets).map(([id, t]) => [id, { protected: t.protected, status: t.status, ok: t.ok, loss: t.loss, max_loss_px: t.max_loss_px, unmeasured: t.unmeasured_ranges, by_method: t.by_method, worst: t.worst_margin_px, agree: t.method_agreement_px, not_in_source: t.not_in_source }])) });
+    log(`헤드룸 ${k}`, { formula_worst_px: h.formula_worst_px, violations: h.formula_violations, output: { status: o.status, all_people: o.all_people, ok: o.ok, loss: o.loss, unmeasured: o.unmeasured, not_in_source: o.not_in_source, worst_margin_px: o.worst_margin_px, reasons: o.reasons }, targets: Object.fromEntries(Object.entries(o.targets).map(([id, t]) => [id, { status: t.status, ok: t.ok, loss: t.loss, max_loss_px: t.max_loss_px, unmeasured: t.unmeasured_ranges, not_in_source: t.not_in_source_ranges, by_method: t.by_method, worst: t.worst_margin_px, agree: t.method_agreement_px }])) });
+    assert.ok(o.all_people && JSON.stringify(o.people) === JSON.stringify(ids), `${k}: 장면 인물 전부를 재지 않음 ${JSON.stringify(o.people)}`);
     if (!(h.formula_worst_px >= -1e-6 && h.formula_violations === 0)) bad.push(`${k} 변환식 ${h.formula_worst_px}`);
     if (o.status !== 'pass') bad.push(`${k} 실제 출력 픽셀 ${o.status} ${JSON.stringify({ loss: o.loss, unmeasured: o.unmeasured, reasons: o.reasons })}`);
+    // 검증기 오탐 점검: 변환식 그대로 warp한 깨끗한 원본에서는 손실이 없어야(있으면 측정 결함 — 실제 출력 손실 판정을 믿을 수 없음)
+    const gc = v[k].headroom_geometry_check;
+    if (!gc || gc.loss.length) bad.push(`${k} 검증기 오탐 점검 ${gc ? JSON.stringify(gc.loss) : '없음'}`);
   }
-  return bad;
+  return { bad, keys };
 };
-test('품질: 다섯 기능 — 실제 최종 출력 헤드룸(인물별: 머리 위 닿음·작은 여백·원본부터 잘림·움직임·두 사람·검출 유실, 변환식·픽셀 따로)', { skip }, () => {
-  const bad = headroomCheck(R, ['all', 'all-audio', 'all-dn', 'all-wb', 'all-expo', 'only_stab', 'all_autoheads']);
+test('품질: 다섯 기능 — 실제 최종 출력 헤드룸(모든 인물: 머리 위 닿음·작은 여백·원본부터 잘림·움직임·검출 유실, 변환식·픽셀 따로)', { skip }, () => {
+  const { bad, keys } = headroomCheck(R);
+  assert.ok(['all', 'all-audio', 'all-dn', 'all-wb', 'all-expo', 'only_stab', 'all_autoheads'].every((k) => keys.includes(k)), JSON.stringify(keys));
   const a = R.report.renders.all_autoheads.headroom;
   log('자동 검출 경로', { auto: a.auto, unknown: a.unknown, limited: a.limited });
   assert.ok(a.unknown > 0 && a.auto > 0, '두 사람 검출 + 유실 구간이 실제로 쓰임');
   assert.deepEqual(bad, [], bad.join(' / '));
 });
-test('품질: 다인물 높이 교차 — 두 번째 사람이 가장 위·원본부터 잘림, 실제 최종 출력 헤드룸(인물별)', { skip }, () => {
-  const bad = headroomCheck(X, ['all', 'all-dn', 'all_autoheads']);
-  const p2 = X.report.video.all.headroom_output.targets.p2;
-  log('수동 경로의 두 번째 사람(head1 밖 — 판정 대상 아님, 참고)', { status: p2.status, loss: p2.loss, max_loss_px: p2.max_loss_px, unmeasured: p2.unmeasured_ranges });
+test('품질: 다인물 높이 교차 — 두 번째 사람이 가장 위·원본부터 잘림, 실제 최종 출력 헤드룸(모든 인물)', { skip }, () => {
+  const { bad } = headroomCheck(X);
   assert.deepEqual(bad, [], bad.join(' / '));
+});
+// 같은 판정 경로(evaluateSynth의 outputHeadroom)로 실제 렌더 디코드 프레임의 메모리 사본에 두 번째 사람만 손상 → 실패해야(수동 경로 'all')
+test('품질: 판정 경로 확인 — 수동 경로 실제 출력에서 두 번째 사람만 잘린 사본은 전체 실패', { skip }, async () => {
+  const o = R.outs.all, frames = await R.decode(o.out), f = R.f, W = f.width, H = f.height, x1 = Math.round(0.35 * W);
+  const same = R.outputHeadroom(frames, o.plan);
+  assert.equal(JSON.stringify(same.loss), JSON.stringify(R.report.video.all.headroom_output.loss), '보고서와 같은 호출');
+  const hit = [10, 11, 12].filter((n) => same.targets.p2.rows[n].status === 'ok');
+  assert.ok(hit.length >= 2, '손상 넣을 프레임에서 두 번째 사람이 정상 측정');
+  // 흔들림 보정이 머리 위 여유를 남긴다(이 렌더 ≈6.5px) — 실제 손실이 되려면 그 여유 + 3px 넘게 올려야 한다
+  const lift = (n) => Math.ceil(same.targets.p2.rows[n].measured - same.targets.p2.rows[n].src_top) + 3;
+  for (const n of hit) { const p = frames[n].subarray(0, W * H), y0 = Uint8Array.from(p), d = lift(n); for (let y = 0; y < H; y++) for (let x = 0; x < x1; x++) p[y * W + x] = y0[Math.min(H - 1, y + d) * W + x]; }
+  const h = R.outputHeadroom(frames, o.plan);
+  log('두 번째 사람만 여유+3px', { lift: hit.map(lift), status: h.status, loss: h.loss, p1: h.targets.p1.loss, p2: h.targets.p2.loss });
+  assert.equal(h.status, 'fail');
+  assert.deepEqual(h.targets.p2.loss, hit);
+  assert.deepEqual(h.targets.p1.loss, same.targets.p1.loss);
 });
 test('품질: 다섯 기능 — 프레임별 잔상(휘도·색차, 상쇄 없는 지표)·대비·디테일, 전체·단독·하나씩 끔·자동 검출 각각의 기준선과', { skip }, () => {
   const v = R.report.video, bad = [];

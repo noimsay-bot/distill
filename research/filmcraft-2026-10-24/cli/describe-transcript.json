@@ -1,0 +1,13 @@
+{
+  "defaultShortcut": null,
+  "enabled": false,
+  "id": "transcript.generate",
+  "label": "Transcribe…",
+  "menu": [
+    "Sequence",
+    "Transcript"
+  ],
+  "params": "{\"items\":[id]?,\"model\":\"whisper-base\"?,\"language\":\"en|auto\"?,\"diarize\":bool?,\"maxSpeakers\":n?}",
+  "shortcut": null,
+  "shortcuts": []
+}

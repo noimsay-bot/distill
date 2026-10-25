@@ -128,9 +128,11 @@
     draw();
   };
 
-  // ---------------------------------------------------------------- 모니터 (소스 / 타임라인)
-  // 모니터 영상은 둘이다: 보이는 쪽(video)과 숨은 쪽. 타임라인 재생 중에는 숨은 쪽에 다음 클립을 미리 불러 찾아 두고 경계에서 바꿔 보인다
+  // ---------------------------------------------------------------- 모니터: 소스(왼쪽 위, 빈에서 고른 클립) / 프로그램(가운데 위, 타임라인)
+  // 프로그램 영상은 둘이다: 보이는 쪽(video)과 숨은 쪽. 타임라인 재생 중에는 숨은 쪽에 다음 클립을 미리 불러 찾아 두고 경계에서 바꿔 보인다
+  // 소스 모니터는 영상 하나(srcVid). Q.mon = 재생·화살표·I/O 키가 향하는 모니터('src' | 'tl') — 그 패널을 누르면 바뀐다
   const vids = [$('monVideo'), $('monVideo2')];
+  const srcVid = $('srcMonVideo');
   let video = vids[0];
   const other = () => (video === vids[0] ? vids[1] : vids[0]);
   function showVid(v) {
@@ -140,15 +142,15 @@
     video.pause();
     video = v;
   }
-  function setMon(m) {
+  function setMon(m, { show = true } = {}) {
+    if (Q.mon !== m) stopPlay();
     Q.mon = m;
-    [...$('monMode').children].forEach((b) => b.classList.toggle('on', b.dataset.m === m));
-    $('monBadge').textContent = m === 'src' ? '소스' : '타임라인';
-    document.querySelector('.srcTools').style.display = m === 'src' ? '' : 'none';
-    stopPlay();
+    document.querySelectorAll('#pSource, #pMonitor').forEach((p) => p.classList.toggle('focus', p.id === (m === 'src' ? 'pSource' : 'pMonitor')));
+    if (!show) return;
     if (m === 'tl') showTimelineFrame(); else showSource();
   }
-  $('monMode').onclick = (e) => { const m = e.target.dataset.m; if (m) setMon(m); };
+  $('pSource').addEventListener('pointerdown', () => { if (Q.mon !== 'src') setMon('src', { show: false }); });
+  $('pMonitor').addEventListener('pointerdown', () => { if (Q.mon !== 'tl') setMon('tl', { show: false }); });
   function loadName(m, v = video) {
     return new Promise((resolve) => {
       if (v.dataset.name === m.key && v.readyState >= 1) return resolve();
@@ -186,6 +188,22 @@
     Q.srcOut = shot.frames - 1;
     setMon('src');
   };
+  // 소스 모니터 프레임 이동(스크럽·화살표·처음/끝): 클립 범위 안에서
+  async function seekSource(frame) {
+    const s = Q.src;
+    if (!s) return;
+    const f = Math.max(0, Math.min(s.frames - 1, Math.round(frame)));
+    // 위치는 바로 정한다 — 영상(프록시)을 아직 불러오는 중이어도 I/O·시간코드는 고른 프레임 기준(영상이 준비되면 그 자리로)
+    Q.srcPos = f;
+    showSourcePos(f);
+    await loadName(media(s), srcVid);
+    if (Q.srcPos === f) srcVid.currentTime = f / FPS + 0.001;
+  }
+  function showSourcePos(f = srcFrame()) {
+    $('srcTc').textContent = tc(f);
+    const sc = $('srcScrub');
+    if (!sc.dataset.drag) sc.value = f;
+  }
   // 빈 폴더 보기의 Shift+Enter: 고른 클립을 타임라인 끝(또는 index)에 순서대로 — 되돌리기 한 번
   window.seqAddClips = (shots, index = Q.clips.length) => {
     if (!shots.length) return;
@@ -201,19 +219,26 @@
   };
   async function showSource() {
     const s = Q.src;
-    $('monEmpty').style.display = s ? 'none' : '';
-    $('monName').textContent = s ? s.label : '';
-    $('srcInOut').textContent = s ? `${tc(Q.srcIn)} ~ ${tc(Q.srcOut)} (${tc(Q.srcOut - Q.srcIn + 1)})` : '—';
-    if (s) {
-      await seekVideo(media(s), Q.srcIn);
-      $('monTc').textContent = tc(Q.srcIn);
-    }
+    $('srcEmpty').style.display = s ? 'none' : '';
+    $('srcName').textContent = s ? s.label : '';
+    $('srcScrub').max = s ? s.frames - 1 : 0;
+    showSourceInfo();
+    if (s) await seekSource(Q.srcIn);
   }
-  const srcFrame = () => Math.round(video.currentTime * FPS);
+  // 소스 위치: 재생 중이면 영상 시각, 멈춰 있으면 마지막으로 고른 프레임(Q.srcPos)
+  const srcFrame = () => (Q.playing && Q.mon === 'src' ? Math.round(srcVid.currentTime * FPS) : Q.srcPos ?? 0);
   $('srcIn').onclick = () => { if (!Q.src) return; Q.srcIn = Math.min(srcFrame(), Q.srcOut); showSourceInfo(); };
   $('srcOut').onclick = () => { if (!Q.src) return; Q.srcOut = Math.max(srcFrame(), Q.srcIn); showSourceInfo(); };
-  function showSourceInfo() { $('srcInOut').textContent = `${tc(Q.srcIn)} ~ ${tc(Q.srcOut)} (${tc(Q.srcOut - Q.srcIn + 1)})`; }
+  // 구간 표시: 스크럽 막대 배경에 I~O를 밝게
+  function showSourceInfo() {
+    const s = Q.src;
+    $('srcInOut').textContent = s ? `${tc(Q.srcIn)} ~ ${tc(Q.srcOut)} (${tc(Q.srcOut - Q.srcIn + 1)})` : '—';
+    const n = Math.max(1, (s?.frames || 1) - 1), a = (Q.srcIn / n) * 100, b = (Q.srcOut / n) * 100;
+    $('srcScrub').style.background = s ? `linear-gradient(90deg, transparent ${a}%, rgba(88,149,236,.35) ${a}%, rgba(88,149,236,.35) ${b}%, transparent ${b}%)` : '';
+  }
   $('srcAdd').onclick = () => { if (Q.src) { addClip(Q.src, Q.srcIn, Q.srcOut); setMon('tl'); } };
+  $('srcScrub').addEventListener('input', () => { if (Q.mon !== 'src') setMon('src', { show: false }); stopPlay(); seekSource(Number($('srcScrub').value)); });
+  $('monScrub').addEventListener('input', () => { if (Q.mon !== 'tl') setMon('tl', { show: false }); stopPlay(); Q.t = Math.max(0, Math.min(total() - 1, Number($('monScrub').value))); showTimelineFrame(); });
 
   // 재생: 타임라인은 클립 경계에서 다음 클립으로 넘어간다.
   // 같은 샷의 이어지는 구간(자르기만 한 컷)은 그대로 재생을 잇고, 그 밖에는 숨은 영상에 미리 불러 찾아 둔 다음 클립으로 바꾼다
@@ -233,11 +258,13 @@
     if (Q.mon === 'src') {
       if (!Q.src) return;
       Q.playing = true;
-      $('monPlay').textContent = '❚❚';
-      await video.play().catch(() => {});
+      $('srcPlay').textContent = '❚❚';
+      await loadName(media(Q.src), srcVid);
+      await srcVid.play().catch(() => {});
       const loop = () => {
         if (!Q.playing) return;
-        $('monTc').textContent = tc(srcFrame());
+        Q.srcPos = srcFrame();
+        showSourcePos(Q.srcPos);
         raf = requestAnimationFrame(loop);
       };
       loop();
@@ -314,15 +341,23 @@
     prep = null;
     cancelAnimationFrame(raf);
     vids.forEach((v) => v.pause());
+    if (!srcVid.paused) Q.srcPos = Math.round(srcVid.currentTime * FPS);
+    srcVid.pause();
     $('monPlay').textContent = '▶';
+    $('srcPlay').textContent = '▶';
   }
-  $('monPlay').onclick = () => (Q.playing ? stopPlay() : startPlay());
+  const togglePlay = (m) => { if (Q.mon !== m) setMon(m, { show: false }); Q.playing ? stopPlay() : startPlay(); };
+  $('monPlay').onclick = () => togglePlay('tl');
+  $('srcPlay').onclick = () => togglePlay('src');
   const stepTl = (d) => { stopPlay(); Q.t = Math.max(0, Math.min(total() - 1, Q.t + d)); showTimelineFrame(); };
-  const stepSrc = (d) => { stopPlay(); video.currentTime = Math.max(0, video.currentTime + d / FPS); $('monTc').textContent = tc(srcFrame()); };
-  $('monPrev').onclick = () => (Q.mon === 'tl' ? stepTl(-1) : stepSrc(-1));
-  $('monNext').onclick = () => (Q.mon === 'tl' ? stepTl(1) : stepSrc(1));
-  $('monHome').onclick = () => (Q.mon === 'tl' ? stepTl(-1e9) : stepSrc(-1e9));
-  $('monEnd').onclick = () => (Q.mon === 'tl' ? stepTl(1e9) : stepSrc(1e9));
+  const stepSrc = (d) => { stopPlay(); seekSource(srcFrame() + d); };
+  const onTl = (fn) => () => { if (Q.mon !== 'tl') setMon('tl', { show: false }); fn(); };
+  $('monPrev').onclick = onTl(() => stepTl(-1));
+  $('monNext').onclick = onTl(() => stepTl(1));
+  $('monHome').onclick = onTl(() => stepTl(-1e9));
+  $('monEnd').onclick = onTl(() => stepTl(1e9));
+  $('srcPrev').onclick = () => { if (Q.mon !== 'src') setMon('src', { show: false }); stepSrc(-1); };
+  $('srcNext').onclick = () => { if (Q.mon !== 'src') setMon('src', { show: false }); stepSrc(1); };
 
   // ---------------------------------------------------------------- 타임라인 그리기
   const RULER = 22, VH = 56;
@@ -373,6 +408,7 @@
     }).join('');
     if (heads !== headsHtml) $('seqHeads').innerHTML = headsHtml = heads;
     $('seqOrig').disabled = !Q.clips.find((x) => x.id === Q.sel)?.restored;
+    showProgramPos();
     // 눈금자
     g.fillStyle = '#1d1d1d'; g.fillRect(0, 0, W, RULER);
     const spanSec = W / ppf(W) / FPS;
@@ -421,6 +457,24 @@
     g.fillStyle = '#5895ec';
     g.beginPath(); g.moveTo(px - 6, 0); g.lineTo(px + 6, 0); g.lineTo(px + 6, 7); g.lineTo(px, 13); g.lineTo(px - 6, 7); g.closePath(); g.fill();
   }
+
+  // 프로그램 모니터 시간코드·스크럽, 타임라인 머리 시간코드, 속성 패널의 고른 클립(같은 값이 바뀔 때만 DOM을 건드린다)
+  let selHtml = '';
+  function showProgramPos() {
+    const t = tc(Q.t), n = total();
+    if ($('seqTc').textContent !== t) $('seqTc').textContent = t;
+    const sc = $('monScrub');
+    if (Number(sc.max) !== Math.max(0, n - 1)) sc.max = Math.max(0, n - 1);
+    if (!sc.dataset.drag && Number(sc.value) !== Q.t) sc.value = Q.t;
+    const d = tc(n);
+    if ($('monDur').textContent !== d) $('monDur').textContent = d;
+    const i = Q.clips.findIndex((x) => x.id === Q.sel), c = Q.clips[i];
+    const html = c ? [['클립', `${i + 1}. ${esc(c.label)} (${esc(c.name)})`], ['분류', c.kind === 'sync' ? '싱크' : '스케치'], ['소스 구간', `${tc(c.in)} ~ ${tc(c.out)}`], ['길이', `${tc(len(c))} (${len(c)}프레임)`], ['타임라인 위치', tc(startOf(i))], ['재생 미디어', c.restored ? '복구 결과(원본은 그대로)' : '원본 프록시']].map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join('') : '<div>—</div><div class="faint">타임라인에서 클립을 누르세요.</div>';
+    if (html !== selHtml) $('seqSelInfo').innerHTML = selHtml = html;
+  }
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  // 출력 화면의 요약(bin.js)이 읽는다
+  window.seqSummary = () => ({ clips: Q.clips.length, frames: total(), tc: tc(total()), first: Q.clips[0]?.name || null, restored: Q.clips.filter((c) => c.restored).length });
 
   // ---------------------------------------------------------------- 타임라인 조작
   const box = $('seqBox');
@@ -563,13 +617,15 @@
     try {
       actx = new AudioContext();
       const split = actx.createChannelSplitter(4);
-      for (const v of vids) actx.createMediaElementSource(v).connect(split); // 숨은 쪽은 멈춰 있어 소리가 없다
+      for (const v of [...vids, srcVid]) actx.createMediaElementSource(v).connect(split); // 멈춘 쪽은 소리가 없다
       chGains = [0, 1, 2, 3].map((c) => {
         const g = actx.createGain();
         split.connect(g, c);
         g.connect(actx.destination);
         return g;
       });
+      // 미터: 음소거·비활성 이득 뒤(스피커로 나가는 그대로)를 채널마다 잰다
+      window.AudioMeter?.attach('edit', actx, chGains, ['1', '2', '3', '4'], () => Q.playing);
     } catch { actx = null; }
     applyMonitorGains();
   }
@@ -577,7 +633,7 @@
     if (!chGains) return;
     chGains.forEach((g, c) => (g.gain.value = T.mute[c] || T.off[c] ? 0 : 1));
   }
-  for (const v of vids) v.addEventListener('play', () => { ensureGraph(); actx?.resume(); });
+  for (const v of [...vids, srcVid]) v.addEventListener('play', () => { ensureGraph(); actx?.resume(); window.AudioMeter?.start(); });
   $('seqUndo').onclick = undo;
   $('seqRedo').onclick = redo;
   $('seqCut').onclick = cutAtPlayhead;

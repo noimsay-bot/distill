@@ -1,5 +1,5 @@
 // 타임라인 표시용 개요: 클립 전체 음성 파형(채널 1, 화면용으로 낮은 샘플레이트) + 영상 썸네일 몇 장.
-// 표시 전용이다 — 처리·렌더에는 쓰지 않는다.
+// 표시 전용이다 — 처리·렌더에는 쓰지 않는다. 외부 프로세스는 낮은 우선순위(D-086): 첫 화면·보정 미리보기에 CPU를 양보
 import fs from 'node:fs';
 import path from 'node:path';
 import { waveformPeaks } from './audio.mjs';
@@ -16,7 +16,7 @@ export async function buildOverview(src, info, outDir, { thumbs = 12, buckets = 
     if (info.audio.length) {
       // 4kHz로 줄여 채널별 파형만 얻는다(채널 수는 그대로 — P2 4채널이면 4개)
       const ch = info.audio[0].channels || 1;
-      const r = await run(ffmpeg, ['-v', 'error', '-nostdin', '-i', sourceAudioPath(src), '-map', '0:a:0', '-ar', '4000', '-f', 'f32le', '-c:a', 'pcm_f32le', '-'], { binary: true, signal });
+      const r = await run(ffmpeg, ['-v', 'error', '-nostdin', '-i', sourceAudioPath(src), '-map', '0:a:0', '-ar', '4000', '-f', 'f32le', '-c:a', 'pcm_f32le', '-'], { binary: true, signal, background: true });
       if (r.code === 0) {
         const all = new Float32Array(r.stdout.buffer.slice(r.stdout.byteOffset, r.stdout.byteOffset + r.stdout.length));
         const n = Math.floor(all.length / ch);
@@ -36,7 +36,7 @@ export async function buildOverview(src, info, outDir, { thumbs = 12, buckets = 
       for (let i = next++; i < thumbs; i = next++) {
         const t = ((i + 0.5) / thumbs) * duration;
         const file = path.join(outDir, `thumb_${i}.jpg`);
-        const r = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-ss', t.toFixed(3), '-i', src.path, '-frames:v', '1', '-vf', 'scale=-2:72', '-q:v', '5', file], { signal });
+        const r = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-ss', t.toFixed(3), '-i', src.path, '-frames:v', '1', '-vf', 'scale=-2:72', '-q:v', '5', file], { signal, background: true });
         if (r.code === 0 && fs.existsSync(file)) result.thumbs.push({ index: i, time: t, file });
       }
     };

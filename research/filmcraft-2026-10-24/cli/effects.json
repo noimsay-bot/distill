@@ -1,0 +1,6831 @@
+[
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": true
+    },
+    "category": [],
+    "folder": null,
+    "id": "motion",
+    "kind": "Video",
+    "name": "Motion",
+    "params": [
+      "position",
+      "scale",
+      "scale_width",
+      "uniform_scale",
+      "rotation",
+      "anchor",
+      "anti_flicker"
+    ],
+    "path": ""
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": true
+    },
+    "category": [],
+    "folder": null,
+    "id": "opacity",
+    "kind": "Video",
+    "name": "Opacity",
+    "params": [
+      "opacity",
+      "blend"
+    ],
+    "path": ""
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": true
+    },
+    "category": [],
+    "folder": null,
+    "id": "time_remap",
+    "kind": "Video",
+    "name": "Time Remapping",
+    "params": [
+      "speed"
+    ],
+    "path": ""
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [],
+    "folder": null,
+    "id": "volume",
+    "kind": "Audio",
+    "name": "Volume",
+    "params": [
+      "bypass",
+      "level"
+    ],
+    "path": ""
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [],
+    "folder": null,
+    "id": "channel_volume",
+    "kind": "Audio",
+    "name": "Channel Volume",
+    "params": [
+      "bypass",
+      "left",
+      "right"
+    ],
+    "path": ""
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [],
+    "folder": null,
+    "id": "panner",
+    "kind": "Audio",
+    "name": "Panner",
+    "params": [
+      "balance"
+    ],
+    "path": ""
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Color Correction"
+    ],
+    "folder": "Color Correction",
+    "id": "brightness_contrast",
+    "kind": "Video",
+    "name": "Brightness & Contrast",
+    "params": [
+      "brightness",
+      "contrast"
+    ],
+    "path": "Video Effects/Color Correction"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Color Correction"
+    ],
+    "folder": "Color Correction",
+    "id": "tint",
+    "kind": "Video",
+    "name": "Tint",
+    "params": [
+      "black",
+      "white",
+      "amount"
+    ],
+    "path": "Video Effects/Color Correction"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "color_balance",
+    "kind": "Video",
+    "name": "Color Balance",
+    "params": [
+      "shadow_r",
+      "shadow_g",
+      "shadow_b",
+      "mid_r",
+      "mid_g",
+      "mid_b",
+      "hi_r",
+      "hi_g",
+      "hi_b",
+      "preserve"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "leave_color",
+    "kind": "Video",
+    "name": "Leave Color",
+    "params": [
+      "amount",
+      "color",
+      "tolerance",
+      "softness"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "change_to_color",
+    "kind": "Video",
+    "name": "Change to Color",
+    "params": [
+      "from",
+      "to",
+      "hue_tol",
+      "softness"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": true
+    },
+    "category": [
+      "Video Effects",
+      "Color Correction"
+    ],
+    "folder": "Color Correction",
+    "id": "lumetri",
+    "kind": "Video",
+    "name": "Lumetri Color",
+    "params": [
+      "basic_on",
+      "input_lut",
+      "temperature",
+      "tint",
+      "exposure",
+      "contrast",
+      "highlights",
+      "shadows",
+      "whites",
+      "blacks",
+      "saturation",
+      "hdr_white",
+      "hdr_specular",
+      "creative_on",
+      "look",
+      "look_lut",
+      "look_intensity",
+      "faded_film",
+      "sharpen",
+      "vibrance",
+      "creative_sat",
+      "shadow_tint",
+      "highlight_tint",
+      "curves_on",
+      "curve_luma",
+      "curve_red",
+      "curve_green",
+      "curve_blue",
+      "hue_vs_sat",
+      "hue_vs_hue",
+      "hue_vs_luma",
+      "luma_vs_sat",
+      "sat_vs_sat",
+      "curves_hdr_range",
+      "wheels_on",
+      "wheel_shadows",
+      "wheel_shadows_l",
+      "wheel_midtones",
+      "wheel_midtones_l",
+      "wheel_highlights",
+      "wheel_highlights_l",
+      "hsl_on",
+      "hsl_hue",
+      "hsl_hue_range",
+      "hsl_sat_min",
+      "hsl_luma_min",
+      "hsl_luma_max",
+      "hsl_soft",
+      "hsl_show_mask",
+      "hsl_denoise",
+      "hsl_blur",
+      "hsl_temp",
+      "hsl_tint",
+      "hsl_sat",
+      "hsl_hue_shift",
+      "vignette_on",
+      "vignette_amount",
+      "vignette_midpoint",
+      "vignette_roundness",
+      "vignette_feather"
+    ],
+    "path": "Video Effects/Color Correction"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Blur & Sharpen"
+    ],
+    "folder": "Blur & Sharpen",
+    "id": "gaussian_blur",
+    "kind": "Video",
+    "name": "Gaussian Blur",
+    "params": [
+      "blurriness",
+      "dimensions",
+      "repeat_edge"
+    ],
+    "path": "Video Effects/Blur & Sharpen"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Blur & Sharpen"
+    ],
+    "folder": "Blur & Sharpen",
+    "id": "directional_blur",
+    "kind": "Video",
+    "name": "Directional Blur",
+    "params": [
+      "direction",
+      "length"
+    ],
+    "path": "Video Effects/Blur & Sharpen"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Blur & Sharpen"
+    ],
+    "folder": "Blur & Sharpen",
+    "id": "sharpen",
+    "kind": "Video",
+    "name": "Sharpen",
+    "params": [
+      "amount"
+    ],
+    "path": "Video Effects/Blur & Sharpen"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Blur & Sharpen"
+    ],
+    "folder": "Blur & Sharpen",
+    "id": "unsharp_mask",
+    "kind": "Video",
+    "name": "Unsharp Mask",
+    "params": [
+      "amount",
+      "radius",
+      "threshold"
+    ],
+    "path": "Video Effects/Blur & Sharpen"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Effects"
+    ],
+    "folder": "Video Effects",
+    "id": "camera_blur",
+    "kind": "Video",
+    "name": "Camera Blur",
+    "params": [
+      "percent"
+    ],
+    "path": "Legacy/Video Effects"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": true
+    },
+    "category": [
+      "Video Effects",
+      "Image Control"
+    ],
+    "folder": "Image Control",
+    "id": "black_white",
+    "kind": "Video",
+    "name": "Black & White",
+    "params": [],
+    "path": "Video Effects/Image Control"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Image Control"
+    ],
+    "folder": "Image Control",
+    "id": "color_pass",
+    "kind": "Video",
+    "name": "Color Pass",
+    "params": [
+      "color",
+      "similarity",
+      "reverse"
+    ],
+    "path": "Video Effects/Image Control"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Image Control"
+    ],
+    "folder": "Image Control",
+    "id": "gamma_correction",
+    "kind": "Video",
+    "name": "Gamma Correction",
+    "params": [
+      "gamma"
+    ],
+    "path": "Video Effects/Image Control"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Image Control"
+    ],
+    "folder": "Image Control",
+    "id": "invert",
+    "kind": "Video",
+    "name": "Invert",
+    "params": [
+      "channel",
+      "blend"
+    ],
+    "path": "Video Effects/Image Control"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Adjust"
+    ],
+    "folder": "Adjust",
+    "id": "levels",
+    "kind": "Video",
+    "name": "Levels",
+    "params": [
+      "in_black",
+      "in_white",
+      "out_black",
+      "out_white",
+      "gamma"
+    ],
+    "path": "Video Effects/Adjust"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": true
+    },
+    "category": [
+      "Video Effects",
+      "Adjust"
+    ],
+    "folder": "Adjust",
+    "id": "proc_amp",
+    "kind": "Video",
+    "name": "ProcAmp",
+    "params": [
+      "brightness",
+      "contrast",
+      "hue",
+      "saturation"
+    ],
+    "path": "Video Effects/Adjust"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Adjust"
+    ],
+    "folder": "Adjust",
+    "id": "extract",
+    "kind": "Video",
+    "name": "Extract",
+    "params": [
+      "black",
+      "white",
+      "softness",
+      "invert"
+    ],
+    "path": "Video Effects/Adjust"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Stylize"
+    ],
+    "folder": "Stylize",
+    "id": "posterize",
+    "kind": "Video",
+    "name": "Posterize",
+    "params": [
+      "levels"
+    ],
+    "path": "Video Effects/Stylize"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Stylize"
+    ],
+    "folder": "Stylize",
+    "id": "mosaic",
+    "kind": "Video",
+    "name": "Mosaic",
+    "params": [
+      "horizontal",
+      "vertical",
+      "sharp",
+      "softness"
+    ],
+    "path": "Video Effects/Stylize"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Stylize"
+    ],
+    "folder": "Stylize",
+    "id": "find_edges",
+    "kind": "Video",
+    "name": "Find Edges",
+    "params": [
+      "invert",
+      "blend"
+    ],
+    "path": "Video Effects/Stylize"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "emboss",
+    "kind": "Video",
+    "name": "Emboss",
+    "params": [
+      "direction",
+      "relief",
+      "contrast",
+      "blend"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Effects"
+    ],
+    "folder": "Video Effects",
+    "id": "replicate",
+    "kind": "Video",
+    "name": "Replicate",
+    "params": [
+      "count"
+    ],
+    "path": "Legacy/Video Effects"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Stylize"
+    ],
+    "folder": "Stylize",
+    "id": "strobe",
+    "kind": "Video",
+    "name": "Strobe Light",
+    "params": [
+      "color",
+      "blend",
+      "duration",
+      "period"
+    ],
+    "path": "Video Effects/Stylize"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Noise & Grain"
+    ],
+    "folder": "Noise & Grain",
+    "id": "noise",
+    "kind": "Video",
+    "name": "Noise",
+    "params": [
+      "amount",
+      "color",
+      "clip",
+      "grain_size"
+    ],
+    "path": "Video Effects/Noise & Grain"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "median",
+    "kind": "Video",
+    "name": "Median",
+    "params": [
+      "radius"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Effects"
+    ],
+    "folder": "Video Effects",
+    "id": "crop",
+    "kind": "Video",
+    "name": "Crop",
+    "params": [
+      "left",
+      "top",
+      "right",
+      "bottom",
+      "zoom",
+      "feather"
+    ],
+    "path": "Legacy/Video Effects"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Transform"
+    ],
+    "folder": "Transform",
+    "id": "horizontal_flip",
+    "kind": "Video",
+    "name": "Horizontal Flip",
+    "params": [],
+    "path": "Video Effects/Transform"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Transform"
+    ],
+    "folder": "Transform",
+    "id": "vertical_flip",
+    "kind": "Video",
+    "name": "Vertical Flip",
+    "params": [],
+    "path": "Video Effects/Transform"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Effects"
+    ],
+    "folder": "Video Effects",
+    "id": "edge_feather",
+    "kind": "Video",
+    "name": "Edge Feather",
+    "params": [
+      "amount"
+    ],
+    "path": "Legacy/Video Effects"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Transform"
+    ],
+    "folder": "Transform",
+    "id": "transform",
+    "kind": "Video",
+    "name": "Transform",
+    "params": [
+      "anchor",
+      "position",
+      "uniform_scale",
+      "scale_height",
+      "scale_width",
+      "skew",
+      "skew_axis",
+      "rotation",
+      "opacity",
+      "shutter_override",
+      "shutter_angle"
+    ],
+    "path": "Video Effects/Transform"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Distort"
+    ],
+    "folder": "Distort",
+    "id": "mirror",
+    "kind": "Video",
+    "name": "Mirror",
+    "params": [
+      "center",
+      "angle"
+    ],
+    "path": "Video Effects/Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Transform"
+    ],
+    "folder": "Transform",
+    "id": "offset",
+    "kind": "Video",
+    "name": "Offset",
+    "params": [
+      "shift",
+      "blend"
+    ],
+    "path": "Video Effects/Transform"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Distort"
+    ],
+    "folder": "Distort",
+    "id": "lens_distortion",
+    "kind": "Video",
+    "name": "Lens Distortion",
+    "params": [
+      "curvature",
+      "v_decentering",
+      "h_decentering"
+    ],
+    "path": "Video Effects/Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Distort"
+    ],
+    "folder": "Distort",
+    "id": "twirl",
+    "kind": "Video",
+    "name": "Twirl",
+    "params": [
+      "angle",
+      "radius",
+      "center"
+    ],
+    "path": "Video Effects/Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Distort"
+    ],
+    "folder": "Distort",
+    "id": "wave_warp",
+    "kind": "Video",
+    "name": "Wave Warp",
+    "params": [
+      "height",
+      "width",
+      "direction",
+      "speed"
+    ],
+    "path": "Video Effects/Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Perspective"
+    ],
+    "folder": "Perspective",
+    "id": "basic_3d",
+    "kind": "Video",
+    "name": "Basic 3D",
+    "params": [
+      "swivel",
+      "tilt",
+      "distance"
+    ],
+    "path": "Video Effects/Perspective"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Perspective"
+    ],
+    "folder": "Perspective",
+    "id": "drop_shadow",
+    "kind": "Video",
+    "name": "Drop Shadow",
+    "params": [
+      "color",
+      "opacity",
+      "direction",
+      "distance",
+      "softness",
+      "only"
+    ],
+    "path": "Video Effects/Perspective"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "bevel_alpha",
+    "kind": "Video",
+    "name": "Bevel Alpha",
+    "params": [
+      "thickness",
+      "angle",
+      "color",
+      "intensity"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Keying"
+    ],
+    "folder": "Keying",
+    "id": "ultra_key",
+    "kind": "Video",
+    "name": "Ultra Key",
+    "params": [
+      "key_color",
+      "output",
+      "setting",
+      "transparency",
+      "highlight",
+      "shadow",
+      "tolerance",
+      "pedestal",
+      "choke",
+      "soften",
+      "spill",
+      "contrast",
+      "mid_point",
+      "desaturate",
+      "range",
+      "spill_luma",
+      "cc_saturation",
+      "cc_hue",
+      "cc_luminance"
+    ],
+    "path": "Video Effects/Keying"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": true
+    },
+    "category": [
+      "Video Effects",
+      "Keying"
+    ],
+    "folder": "Keying",
+    "id": "track_matte",
+    "kind": "Video",
+    "name": "Track Matte Key",
+    "params": [
+      "matte",
+      "composite",
+      "reverse"
+    ],
+    "path": "Video Effects/Keying"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Keying"
+    ],
+    "folder": "Keying",
+    "id": "color_key",
+    "kind": "Video",
+    "name": "Color Key",
+    "params": [
+      "color",
+      "tolerance",
+      "thin",
+      "feather"
+    ],
+    "path": "Video Effects/Keying"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": true
+    },
+    "category": [
+      "Video Effects",
+      "Keying"
+    ],
+    "folder": "Keying",
+    "id": "luma_key",
+    "kind": "Video",
+    "name": "Luma Key",
+    "params": [
+      "threshold",
+      "cutoff"
+    ],
+    "path": "Video Effects/Keying"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Generate"
+    ],
+    "folder": "Generate",
+    "id": "four_color_gradient",
+    "kind": "Video",
+    "name": "4-Color Gradient",
+    "params": [
+      "c1",
+      "c2",
+      "c3",
+      "c4",
+      "blend",
+      "opacity"
+    ],
+    "path": "Video Effects/Generate"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Effects"
+    ],
+    "folder": "Video Effects",
+    "id": "ramp",
+    "kind": "Video",
+    "name": "Ramp",
+    "params": [
+      "start",
+      "start_color",
+      "end",
+      "end_color",
+      "shape",
+      "blend"
+    ],
+    "path": "Legacy/Video Effects"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "circle",
+    "kind": "Video",
+    "name": "Circle",
+    "params": [
+      "center",
+      "radius",
+      "color",
+      "opacity"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "grid",
+    "kind": "Video",
+    "name": "Grid",
+    "params": [
+      "size",
+      "border",
+      "color",
+      "opacity"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Lights & Glows"
+    ],
+    "folder": "Lights & Glows",
+    "id": "lens_flare",
+    "kind": "Video",
+    "name": "Lens Flare",
+    "params": [
+      "center",
+      "brightness",
+      "blend",
+      "lens_type",
+      "color",
+      "size",
+      "ghosts"
+    ],
+    "path": "Video Effects/Lights & Glows"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "timecode",
+    "kind": "Video",
+    "name": "Timecode",
+    "params": [
+      "position",
+      "size",
+      "opacity"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "clip_name",
+    "kind": "Video",
+    "name": "Clip Name",
+    "params": [
+      "position",
+      "size"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Utility"
+    ],
+    "folder": "Utility",
+    "id": "simple_text",
+    "kind": "Video",
+    "name": "Simple Text",
+    "params": [
+      "text",
+      "position",
+      "size",
+      "font",
+      "alignment",
+      "color",
+      "bg_opacity"
+    ],
+    "path": "Video Effects/Utility"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Transitions",
+      "Crossfade"
+    ],
+    "folder": "Crossfade",
+    "id": "constant_power",
+    "kind": "AudioTransition",
+    "name": "Constant Power",
+    "params": [],
+    "path": "Audio Transitions/Crossfade"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Transitions",
+      "Crossfade"
+    ],
+    "folder": "Crossfade",
+    "id": "constant_gain",
+    "kind": "AudioTransition",
+    "name": "Constant Gain",
+    "params": [],
+    "path": "Audio Transitions/Crossfade"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Transitions",
+      "Crossfade"
+    ],
+    "folder": "Crossfade",
+    "id": "exponential_fade",
+    "kind": "AudioTransition",
+    "name": "Exponential Fade",
+    "params": [],
+    "path": "Audio Transitions/Crossfade"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Amplitude and Compression"
+    ],
+    "folder": "Amplitude and Compression",
+    "id": "amplify",
+    "kind": "Audio",
+    "name": "Amplify",
+    "params": [
+      "gain"
+    ],
+    "path": "Audio Effects/Amplitude and Compression"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Amplitude and Compression"
+    ],
+    "folder": "Amplitude and Compression",
+    "id": "channel_mixer_a",
+    "kind": "Audio",
+    "name": "Channel Mixer",
+    "params": [
+      "l_from_l",
+      "l_from_r",
+      "invert_l",
+      "r_from_l",
+      "r_from_r",
+      "invert_r"
+    ],
+    "path": "Audio Effects/Amplitude and Compression"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Amplitude and Compression"
+    ],
+    "folder": "Amplitude and Compression",
+    "id": "channel_volume_a",
+    "kind": "Audio",
+    "name": "Channel Volume",
+    "params": [
+      "left",
+      "right"
+    ],
+    "path": "Audio Effects/Amplitude and Compression"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Amplitude and Compression"
+    ],
+    "folder": "Amplitude and Compression",
+    "id": "deesser",
+    "kind": "Audio",
+    "name": "DeEsser",
+    "params": [
+      "frequency",
+      "threshold",
+      "reduction"
+    ],
+    "path": "Audio Effects/Amplitude and Compression"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Amplitude and Compression"
+    ],
+    "folder": "Amplitude and Compression",
+    "id": "dynamics_rack",
+    "kind": "Audio",
+    "name": "Dynamics",
+    "params": [
+      "gate_on",
+      "gate_threshold",
+      "gate_attack",
+      "gate_release",
+      "gate_hold",
+      "comp_on",
+      "comp_threshold",
+      "comp_ratio",
+      "comp_attack",
+      "comp_release",
+      "comp_auto",
+      "comp_makeup",
+      "exp_on",
+      "exp_threshold",
+      "exp_ratio",
+      "lim_on",
+      "lim_threshold",
+      "lim_release",
+      "soft_clip",
+      "output"
+    ],
+    "path": "Audio Effects/Amplitude and Compression"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Amplitude and Compression"
+    ],
+    "folder": "Amplitude and Compression",
+    "id": "dynamics",
+    "kind": "Audio",
+    "name": "Dynamics Processing",
+    "params": [
+      "threshold",
+      "ratio",
+      "attack",
+      "release"
+    ],
+    "path": "Audio Effects/Amplitude and Compression"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Amplitude and Compression"
+    ],
+    "folder": "Amplitude and Compression",
+    "id": "hard_limiter",
+    "kind": "Audio",
+    "name": "Hard Limiter",
+    "params": [
+      "max",
+      "boost",
+      "lookahead",
+      "release"
+    ],
+    "path": "Audio Effects/Amplitude and Compression"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Amplitude and Compression"
+    ],
+    "folder": "Amplitude and Compression",
+    "id": "multiband_compressor",
+    "kind": "Audio",
+    "name": "Multiband Compressor",
+    "params": [
+      "xo1",
+      "xo2",
+      "xo3",
+      "b1_threshold",
+      "b1_ratio",
+      "b1_attack",
+      "b1_release",
+      "b1_gain",
+      "b1_solo",
+      "b1_bypass",
+      "b2_threshold",
+      "b2_ratio",
+      "b2_attack",
+      "b2_release",
+      "b2_gain",
+      "b2_solo",
+      "b2_bypass",
+      "b3_threshold",
+      "b3_ratio",
+      "b3_attack",
+      "b3_release",
+      "b3_gain",
+      "b3_solo",
+      "b3_bypass",
+      "b4_threshold",
+      "b4_ratio",
+      "b4_attack",
+      "b4_release",
+      "b4_gain",
+      "b4_solo",
+      "b4_bypass",
+      "output",
+      "lim_on",
+      "lim_threshold",
+      "lim_release",
+      "link"
+    ],
+    "path": "Audio Effects/Amplitude and Compression"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Amplitude and Compression"
+    ],
+    "folder": "Amplitude and Compression",
+    "id": "single_band_compressor",
+    "kind": "Audio",
+    "name": "Single-band Compressor",
+    "params": [
+      "threshold",
+      "ratio",
+      "attack",
+      "release",
+      "output"
+    ],
+    "path": "Audio Effects/Amplitude and Compression"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Amplitude and Compression"
+    ],
+    "folder": "Amplitude and Compression",
+    "id": "tube_compressor",
+    "kind": "Audio",
+    "name": "Tube-modeled Compressor",
+    "params": [
+      "threshold",
+      "ratio",
+      "attack",
+      "release",
+      "output"
+    ],
+    "path": "Audio Effects/Amplitude and Compression"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Delay and Echo"
+    ],
+    "folder": "Delay and Echo",
+    "id": "analog_delay",
+    "kind": "Audio",
+    "name": "Analog Delay",
+    "params": [
+      "mode",
+      "dry",
+      "wet",
+      "delay",
+      "feedback",
+      "trash",
+      "spread"
+    ],
+    "path": "Audio Effects/Delay and Echo"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Delay and Echo"
+    ],
+    "folder": "Delay and Echo",
+    "id": "delay",
+    "kind": "Audio",
+    "name": "Delay",
+    "params": [
+      "delay",
+      "feedback",
+      "mix"
+    ],
+    "path": "Audio Effects/Delay and Echo"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Delay and Echo"
+    ],
+    "folder": "Delay and Echo",
+    "id": "multitap_delay",
+    "kind": "Audio",
+    "name": "Multitap Delay",
+    "params": [
+      "delay1",
+      "feedback1",
+      "level1",
+      "delay2",
+      "feedback2",
+      "level2",
+      "delay3",
+      "feedback3",
+      "level3",
+      "delay4",
+      "feedback4",
+      "level4",
+      "mix"
+    ],
+    "path": "Audio Effects/Delay and Echo"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Filter and EQ"
+    ],
+    "folder": "Filter and EQ",
+    "id": "bandpass",
+    "kind": "Audio",
+    "name": "Bandpass",
+    "params": [
+      "center",
+      "q"
+    ],
+    "path": "Audio Effects/Filter and EQ"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Filter and EQ"
+    ],
+    "folder": "Filter and EQ",
+    "id": "bass",
+    "kind": "Audio",
+    "name": "Bass",
+    "params": [
+      "boost"
+    ],
+    "path": "Audio Effects/Filter and EQ"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Filter and EQ"
+    ],
+    "folder": "Filter and EQ",
+    "id": "fft_filter",
+    "kind": "Audio",
+    "name": "FFT Filter",
+    "params": [
+      "p1_freq",
+      "p1_gain",
+      "p2_freq",
+      "p2_gain",
+      "p3_freq",
+      "p3_gain",
+      "p4_freq",
+      "p4_gain",
+      "p5_freq",
+      "p5_gain",
+      "p6_freq",
+      "p6_gain",
+      "p7_freq",
+      "p7_gain",
+      "p8_freq",
+      "p8_gain",
+      "interp"
+    ],
+    "path": "Audio Effects/Filter and EQ"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Filter and EQ"
+    ],
+    "folder": "Filter and EQ",
+    "id": "graphic_eq",
+    "kind": "Audio",
+    "name": "Graphic Equalizer (10 Bands)",
+    "params": [
+      "b1",
+      "b2",
+      "b3",
+      "b4",
+      "b5",
+      "b6",
+      "b7",
+      "b8",
+      "b9",
+      "b10",
+      "gain"
+    ],
+    "path": "Audio Effects/Filter and EQ"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Filter and EQ"
+    ],
+    "folder": "Filter and EQ",
+    "id": "graphic_eq_20",
+    "kind": "Audio",
+    "name": "Graphic Equalizer (20 Bands)",
+    "params": [
+      "b1",
+      "b2",
+      "b3",
+      "b4",
+      "b5",
+      "b6",
+      "b7",
+      "b8",
+      "b9",
+      "b10",
+      "b11",
+      "b12",
+      "b13",
+      "b14",
+      "b15",
+      "b16",
+      "b17",
+      "b18",
+      "b19",
+      "b20",
+      "gain"
+    ],
+    "path": "Audio Effects/Filter and EQ"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Filter and EQ"
+    ],
+    "folder": "Filter and EQ",
+    "id": "graphic_eq_30",
+    "kind": "Audio",
+    "name": "Graphic Equalizer (30 Bands)",
+    "params": [
+      "b1",
+      "b2",
+      "b3",
+      "b4",
+      "b5",
+      "b6",
+      "b7",
+      "b8",
+      "b9",
+      "b10",
+      "b11",
+      "b12",
+      "b13",
+      "b14",
+      "b15",
+      "b16",
+      "b17",
+      "b18",
+      "b19",
+      "b20",
+      "b21",
+      "b22",
+      "b23",
+      "b24",
+      "b25",
+      "b26",
+      "b27",
+      "b28",
+      "b29",
+      "b30",
+      "gain"
+    ],
+    "path": "Audio Effects/Filter and EQ"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Filter and EQ"
+    ],
+    "folder": "Filter and EQ",
+    "id": "highpass",
+    "kind": "Audio",
+    "name": "Highpass",
+    "params": [
+      "cutoff"
+    ],
+    "path": "Audio Effects/Filter and EQ"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Filter and EQ"
+    ],
+    "folder": "Filter and EQ",
+    "id": "lowpass",
+    "kind": "Audio",
+    "name": "Lowpass",
+    "params": [
+      "cutoff"
+    ],
+    "path": "Audio Effects/Filter and EQ"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Filter and EQ"
+    ],
+    "folder": "Filter and EQ",
+    "id": "notch",
+    "kind": "Audio",
+    "name": "Notch Filter",
+    "params": [
+      "n1_on",
+      "n1_freq",
+      "n1_gain",
+      "n2_on",
+      "n2_freq",
+      "n2_gain",
+      "n3_on",
+      "n3_freq",
+      "n3_gain",
+      "n4_on",
+      "n4_freq",
+      "n4_gain",
+      "n5_on",
+      "n5_freq",
+      "n5_gain",
+      "n6_on",
+      "n6_freq",
+      "n6_gain",
+      "width"
+    ],
+    "path": "Audio Effects/Filter and EQ"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Filter and EQ"
+    ],
+    "folder": "Filter and EQ",
+    "id": "parametric_eq",
+    "kind": "Audio",
+    "name": "Parametric Equalizer",
+    "params": [
+      "master_gain",
+      "hp_on",
+      "hp_freq",
+      "hp_slope",
+      "low_on",
+      "low_freq",
+      "low_gain",
+      "low_q",
+      "b1_on",
+      "b1_freq",
+      "b1_gain",
+      "b1_q",
+      "b2_on",
+      "b2_freq",
+      "b2_gain",
+      "b2_q",
+      "mid_on",
+      "mid_freq",
+      "mid_gain",
+      "mid_q",
+      "b4_on",
+      "b4_freq",
+      "b4_gain",
+      "b4_q",
+      "b5_on",
+      "b5_freq",
+      "b5_gain",
+      "b5_q",
+      "high_on",
+      "high_freq",
+      "high_gain",
+      "high_q",
+      "lp_on",
+      "lp_freq",
+      "lp_slope"
+    ],
+    "path": "Audio Effects/Filter and EQ"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Filter and EQ"
+    ],
+    "folder": "Filter and EQ",
+    "id": "scientific_filter",
+    "kind": "Audio",
+    "name": "Scientific Filter",
+    "params": [
+      "type",
+      "mode",
+      "order",
+      "cutoff",
+      "high_cutoff",
+      "ripple",
+      "stop_atten",
+      "gain"
+    ],
+    "path": "Audio Effects/Filter and EQ"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Filter and EQ"
+    ],
+    "folder": "Filter and EQ",
+    "id": "simple_notch",
+    "kind": "Audio",
+    "name": "Simple Notch Filter",
+    "params": [
+      "center",
+      "q"
+    ],
+    "path": "Audio Effects/Filter and EQ"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Filter and EQ"
+    ],
+    "folder": "Filter and EQ",
+    "id": "simple_eq",
+    "kind": "Audio",
+    "name": "Simple Parametric EQ",
+    "params": [
+      "center",
+      "q",
+      "boost"
+    ],
+    "path": "Audio Effects/Filter and EQ"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Filter and EQ"
+    ],
+    "folder": "Filter and EQ",
+    "id": "treble",
+    "kind": "Audio",
+    "name": "Treble",
+    "params": [
+      "boost"
+    ],
+    "path": "Audio Effects/Filter and EQ"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Modulation"
+    ],
+    "folder": "Modulation",
+    "id": "chorus_flanger",
+    "kind": "Audio",
+    "name": "Chorus/Flanger",
+    "params": [
+      "mode",
+      "speed",
+      "width",
+      "intensity",
+      "transience",
+      "mix"
+    ],
+    "path": "Audio Effects/Modulation"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Modulation"
+    ],
+    "folder": "Modulation",
+    "id": "flanger",
+    "kind": "Audio",
+    "name": "Flanger",
+    "params": [
+      "initial_delay",
+      "final_delay",
+      "stereo_phasing",
+      "feedback",
+      "rate",
+      "inverted",
+      "special",
+      "sinusoidal",
+      "mix"
+    ],
+    "path": "Audio Effects/Modulation"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Modulation"
+    ],
+    "folder": "Modulation",
+    "id": "phaser",
+    "kind": "Audio",
+    "name": "Phaser",
+    "params": [
+      "stages",
+      "intensity",
+      "depth",
+      "rate",
+      "phase_diff",
+      "upper_freq",
+      "feedback",
+      "mix",
+      "output"
+    ],
+    "path": "Audio Effects/Modulation"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Noise Reduction/Restoration"
+    ],
+    "folder": "Noise Reduction/Restoration",
+    "id": "declicker",
+    "kind": "Audio",
+    "name": "Automatic Click Remover",
+    "params": [
+      "threshold",
+      "complexity"
+    ],
+    "path": "Audio Effects/Noise Reduction/Restoration"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Noise Reduction/Restoration"
+    ],
+    "folder": "Noise Reduction/Restoration",
+    "id": "dehummer",
+    "kind": "Audio",
+    "name": "DeHummer",
+    "params": [
+      "freq",
+      "gain",
+      "harmonics",
+      "q"
+    ],
+    "path": "Audio Effects/Noise Reduction/Restoration"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Noise Reduction/Restoration"
+    ],
+    "folder": "Noise Reduction/Restoration",
+    "id": "denoise",
+    "kind": "Audio",
+    "name": "DeNoise",
+    "params": [
+      "amount"
+    ],
+    "path": "Audio Effects/Noise Reduction/Restoration"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Noise Reduction/Restoration"
+    ],
+    "folder": "Noise Reduction/Restoration",
+    "id": "dereverb",
+    "kind": "Audio",
+    "name": "DeReverb",
+    "params": [
+      "amount",
+      "rt60"
+    ],
+    "path": "Audio Effects/Noise Reduction/Restoration"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Noise Reduction/Restoration"
+    ],
+    "folder": "Noise Reduction/Restoration",
+    "id": "speech_enhance",
+    "kind": "Audio",
+    "name": "Enhance Speech",
+    "params": [
+      "mix",
+      "tone"
+    ],
+    "path": "Audio Effects/Noise Reduction/Restoration"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Reverb"
+    ],
+    "folder": "Reverb",
+    "id": "convolution_reverb",
+    "kind": "Audio",
+    "name": "Convolution Reverb",
+    "params": [
+      "impulse",
+      "mix",
+      "room_size",
+      "damping_lf",
+      "damping_hf",
+      "predelay",
+      "width",
+      "gain"
+    ],
+    "path": "Audio Effects/Reverb"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Reverb"
+    ],
+    "folder": "Reverb",
+    "id": "studio_reverb",
+    "kind": "Audio",
+    "name": "Studio Reverb",
+    "params": [
+      "room",
+      "decay",
+      "damping",
+      "dry",
+      "wet"
+    ],
+    "path": "Audio Effects/Reverb"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Reverb"
+    ],
+    "folder": "Reverb",
+    "id": "surround_reverb",
+    "kind": "Audio",
+    "name": "Surround Reverb",
+    "params": [
+      "center_input",
+      "room_size",
+      "decay",
+      "predelay",
+      "damping",
+      "early",
+      "low_cut",
+      "high_cut",
+      "width",
+      "dry",
+      "wet"
+    ],
+    "path": "Audio Effects/Reverb"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Special"
+    ],
+    "folder": "Special",
+    "id": "binauralizer",
+    "kind": "Audio",
+    "name": "Binauralizer - Ambisonics",
+    "params": [
+      "angle",
+      "head_size",
+      "mix"
+    ],
+    "path": "Audio Effects/Special"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Special"
+    ],
+    "folder": "Special",
+    "id": "distortion",
+    "kind": "Audio",
+    "name": "Distortion",
+    "params": [
+      "drive",
+      "curve",
+      "symmetry",
+      "tone",
+      "output",
+      "mix"
+    ],
+    "path": "Audio Effects/Special"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Special"
+    ],
+    "folder": "Special",
+    "id": "fill_left",
+    "kind": "Audio",
+    "name": "Fill Left with Right",
+    "params": [],
+    "path": "Audio Effects/Special"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Special"
+    ],
+    "folder": "Special",
+    "id": "fill_right",
+    "kind": "Audio",
+    "name": "Fill Right with Left",
+    "params": [],
+    "path": "Audio Effects/Special"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Special"
+    ],
+    "folder": "Special",
+    "id": "guitar_suite",
+    "kind": "Audio",
+    "name": "GuitarSuite",
+    "params": [
+      "compressor",
+      "distortion",
+      "dist_type",
+      "amp",
+      "filter",
+      "filter_freq",
+      "filter_res",
+      "mix",
+      "output"
+    ],
+    "path": "Audio Effects/Special"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Special"
+    ],
+    "folder": "Special",
+    "id": "invert_a",
+    "kind": "Audio",
+    "name": "Invert",
+    "params": [],
+    "path": "Audio Effects/Special"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Special"
+    ],
+    "folder": "Special",
+    "id": "loudness_radar",
+    "kind": "Audio",
+    "name": "Loudness Meter",
+    "params": [
+      "target"
+    ],
+    "path": "Audio Effects/Special"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Special"
+    ],
+    "folder": "Special",
+    "id": "mastering",
+    "kind": "Audio",
+    "name": "Mastering",
+    "params": [
+      "eq_low",
+      "eq_mid_freq",
+      "eq_mid",
+      "eq_high",
+      "reverb",
+      "exciter",
+      "exciter_mode",
+      "widener",
+      "loudness",
+      "output"
+    ],
+    "path": "Audio Effects/Special"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Special"
+    ],
+    "folder": "Special",
+    "id": "panner_ambisonics",
+    "kind": "Audio",
+    "name": "Panner - Ambisonics",
+    "params": [
+      "pan",
+      "tilt",
+      "roll"
+    ],
+    "path": "Audio Effects/Special"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Special"
+    ],
+    "folder": "Special",
+    "id": "swap_channels",
+    "kind": "Audio",
+    "name": "Swap Channels",
+    "params": [],
+    "path": "Audio Effects/Special"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Special"
+    ],
+    "folder": "Special",
+    "id": "vocal_enhancer",
+    "kind": "Audio",
+    "name": "Vocal Enhancer",
+    "params": [
+      "mode"
+    ],
+    "path": "Audio Effects/Special"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Stereo Imagery"
+    ],
+    "folder": "Stereo Imagery",
+    "id": "stereo_expander",
+    "kind": "Audio",
+    "name": "Stereo Expander",
+    "params": [
+      "center_pan",
+      "expand"
+    ],
+    "path": "Audio Effects/Stereo Imagery"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Stereo Imagery"
+    ],
+    "folder": "Stereo Imagery",
+    "id": "stereo_width",
+    "kind": "Audio",
+    "name": "Stereo Width",
+    "params": [
+      "width"
+    ],
+    "path": "Audio Effects/Stereo Imagery"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects",
+      "Time and Pitch"
+    ],
+    "folder": "Time and Pitch",
+    "id": "pitch_shifter",
+    "kind": "Audio",
+    "name": "Pitch Shifter",
+    "params": [
+      "semitones",
+      "cents"
+    ],
+    "path": "Audio Effects/Time and Pitch"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects"
+    ],
+    "folder": null,
+    "id": "balance_a",
+    "kind": "Audio",
+    "name": "Balance",
+    "params": [
+      "balance"
+    ],
+    "path": "Audio Effects"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects"
+    ],
+    "folder": null,
+    "id": "mute",
+    "kind": "Audio",
+    "name": "Mute",
+    "params": [
+      "mute"
+    ],
+    "path": "Audio Effects"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Audio Effects"
+    ],
+    "folder": null,
+    "id": "volume_a",
+    "kind": "Audio",
+    "name": "Volume",
+    "params": [
+      "bypass",
+      "level"
+    ],
+    "path": "Audio Effects"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Adjust"
+    ],
+    "folder": "Adjust",
+    "id": "lighting_effects",
+    "kind": "Video",
+    "name": "Lighting Effects",
+    "params": [
+      "l1_type",
+      "l1_color",
+      "l1_center",
+      "l1_major",
+      "l1_minor",
+      "l1_angle",
+      "l1_intensity",
+      "l1_focus",
+      "l2_type",
+      "l2_color",
+      "l2_center",
+      "l2_major",
+      "l2_minor",
+      "l2_angle",
+      "l2_intensity",
+      "l2_focus",
+      "l3_type",
+      "l3_color",
+      "l3_center",
+      "l3_major",
+      "l3_minor",
+      "l3_angle",
+      "l3_intensity",
+      "l3_focus",
+      "l4_type",
+      "l4_color",
+      "l4_center",
+      "l4_major",
+      "l4_minor",
+      "l4_angle",
+      "l4_intensity",
+      "l4_focus",
+      "l5_type",
+      "l5_color",
+      "l5_center",
+      "l5_major",
+      "l5_minor",
+      "l5_angle",
+      "l5_intensity",
+      "l5_focus",
+      "ambient_color",
+      "ambient",
+      "gloss",
+      "material",
+      "exposure",
+      "bump_height",
+      "white_high"
+    ],
+    "path": "Video Effects/Adjust"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Blur & Sharpen"
+    ],
+    "folder": "Blur & Sharpen",
+    "id": "bokeh_blur",
+    "kind": "Video",
+    "name": "Bokeh Blur",
+    "params": [
+      "amount",
+      "shape",
+      "rotation",
+      "highlight",
+      "threshold"
+    ],
+    "path": "Video Effects/Blur & Sharpen"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Blur & Sharpen"
+    ],
+    "folder": "Blur & Sharpen",
+    "id": "channel_blur",
+    "kind": "Video",
+    "name": "Channel Blur",
+    "params": [
+      "red",
+      "green",
+      "blue",
+      "alpha",
+      "repeat_edge",
+      "dimensions"
+    ],
+    "path": "Video Effects/Blur & Sharpen"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Blur & Sharpen"
+    ],
+    "folder": "Blur & Sharpen",
+    "id": "compound_blur",
+    "kind": "Video",
+    "name": "Compound Blur",
+    "params": [
+      "layer",
+      "max",
+      "stretch",
+      "invert"
+    ],
+    "path": "Video Effects/Blur & Sharpen"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Blur & Sharpen"
+    ],
+    "folder": "Blur & Sharpen",
+    "id": "focus_blur",
+    "kind": "Video",
+    "name": "Focus Blur",
+    "params": [
+      "shape",
+      "center",
+      "angle",
+      "size",
+      "feather",
+      "amount",
+      "show"
+    ],
+    "path": "Video Effects/Blur & Sharpen"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Blur & Sharpen"
+    ],
+    "folder": "Blur & Sharpen",
+    "id": "reduce_interlace_flicker",
+    "kind": "Video",
+    "name": "Reduce Interlace Flicker",
+    "params": [
+      "softness"
+    ],
+    "path": "Video Effects/Blur & Sharpen"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Color Correction"
+    ],
+    "folder": "Color Correction",
+    "id": "asc_cdl",
+    "kind": "Video",
+    "name": "ASC CDL",
+    "params": [
+      "r_slope",
+      "r_offset",
+      "r_power",
+      "g_slope",
+      "g_offset",
+      "g_power",
+      "b_slope",
+      "b_offset",
+      "b_power",
+      "saturation"
+    ],
+    "path": "Video Effects/Color Correction"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": true
+    },
+    "category": [
+      "Video Effects",
+      "Color Correction"
+    ],
+    "folder": "Color Correction",
+    "id": "video_limiter",
+    "kind": "Video",
+    "name": "Video Limiter",
+    "params": [
+      "clip_level",
+      "compression",
+      "axis",
+      "gamut_warning",
+      "warning_color"
+    ],
+    "path": "Video Effects/Color Correction"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Color Correction"
+    ],
+    "folder": "Color Correction",
+    "id": "vignette",
+    "kind": "Video",
+    "name": "Vignette",
+    "params": [
+      "amount",
+      "midpoint",
+      "roundness",
+      "feather",
+      "color"
+    ],
+    "path": "Video Effects/Color Correction"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Distort"
+    ],
+    "folder": "Distort",
+    "id": "corner_pin",
+    "kind": "Video",
+    "name": "Corner Pin",
+    "params": [
+      "upper_left",
+      "upper_right",
+      "lower_left",
+      "lower_right"
+    ],
+    "path": "Video Effects/Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Distort"
+    ],
+    "folder": "Distort",
+    "id": "magnify",
+    "kind": "Video",
+    "name": "Magnify",
+    "params": [
+      "shape",
+      "center",
+      "magnification",
+      "size",
+      "feather",
+      "opacity",
+      "mode"
+    ],
+    "path": "Video Effects/Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Distort"
+    ],
+    "folder": "Distort",
+    "id": "spherize",
+    "kind": "Video",
+    "name": "Spherize",
+    "params": [
+      "radius",
+      "center"
+    ],
+    "path": "Video Effects/Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Distort"
+    ],
+    "folder": "Distort",
+    "id": "turbulent_displace",
+    "kind": "Video",
+    "name": "Turbulent Displace",
+    "params": [
+      "displacement",
+      "amount",
+      "size",
+      "offset",
+      "complexity",
+      "evolution",
+      "cycle",
+      "cycle_revs",
+      "seed",
+      "pinning",
+      "antialias"
+    ],
+    "path": "Video Effects/Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Distort"
+    ],
+    "folder": "Distort",
+    "id": "warp_stabilizer",
+    "kind": "Video",
+    "name": "Warp Stabilizer",
+    "params": [
+      "result",
+      "smoothness",
+      "method",
+      "preserve_scale",
+      "framing",
+      "max_scale",
+      "action_safe",
+      "additional_scale",
+      "detailed",
+      "crop_less"
+    ],
+    "path": "Video Effects/Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Generate"
+    ],
+    "folder": "Generate",
+    "id": "gradient",
+    "kind": "Video",
+    "name": "Gradient",
+    "params": [
+      "start",
+      "start_color",
+      "end",
+      "end_color",
+      "shape",
+      "scatter",
+      "midpoint",
+      "blend"
+    ],
+    "path": "Video Effects/Generate"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Image Control"
+    ],
+    "folder": "Image Control",
+    "id": "channel_mix",
+    "kind": "Video",
+    "name": "Channel Mix",
+    "params": [
+      "rr",
+      "rg",
+      "rb",
+      "rc",
+      "gr",
+      "gg",
+      "gb",
+      "gc",
+      "br",
+      "bg",
+      "bb",
+      "bc",
+      "monochrome"
+    ],
+    "path": "Video Effects/Image Control"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Image Control"
+    ],
+    "folder": "Image Control",
+    "id": "color_replace",
+    "kind": "Video",
+    "name": "Color Replace",
+    "params": [
+      "similarity",
+      "solid",
+      "target",
+      "replace"
+    ],
+    "path": "Video Effects/Image Control"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Image Control"
+    ],
+    "folder": "Image Control",
+    "id": "rounded_crop",
+    "kind": "Video",
+    "name": "Rounded Crop",
+    "params": [
+      "left",
+      "top",
+      "right",
+      "bottom",
+      "radius",
+      "feather",
+      "border",
+      "border_color"
+    ],
+    "path": "Video Effects/Image Control"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": true
+    },
+    "category": [
+      "Video Effects",
+      "Keying"
+    ],
+    "folder": "Keying",
+    "id": "alpha_adjust",
+    "kind": "Video",
+    "name": "Alpha Adjust",
+    "params": [
+      "opacity",
+      "ignore",
+      "invert",
+      "mask_only"
+    ],
+    "path": "Video Effects/Keying"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Keying"
+    ],
+    "folder": "Keying",
+    "id": "logo_cutout",
+    "kind": "Video",
+    "name": "Logo Cutout",
+    "params": [
+      "background",
+      "color",
+      "threshold",
+      "softness",
+      "unmultiply",
+      "invert"
+    ],
+    "path": "Video Effects/Keying"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Lights & Glows"
+    ],
+    "folder": "Lights & Glows",
+    "id": "echo_glow",
+    "kind": "Video",
+    "name": "Echo Glow",
+    "params": [
+      "threshold",
+      "echoes",
+      "radius",
+      "spread",
+      "intensity",
+      "decay",
+      "color"
+    ],
+    "path": "Video Effects/Lights & Glows"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Lights & Glows"
+    ],
+    "folder": "Lights & Glows",
+    "id": "edge_glow",
+    "kind": "Video",
+    "name": "Edge Glow",
+    "params": [
+      "threshold",
+      "width",
+      "radius",
+      "intensity",
+      "color",
+      "only"
+    ],
+    "path": "Video Effects/Lights & Glows"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Lights & Glows"
+    ],
+    "folder": "Lights & Glows",
+    "id": "glint",
+    "kind": "Video",
+    "name": "Glint",
+    "params": [
+      "threshold",
+      "rays",
+      "length",
+      "rotation",
+      "intensity",
+      "color",
+      "colorize"
+    ],
+    "path": "Video Effects/Lights & Glows"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Lights & Glows"
+    ],
+    "folder": "Lights & Glows",
+    "id": "light_leaks",
+    "kind": "Video",
+    "name": "Light Leaks",
+    "params": [
+      "c1",
+      "c2",
+      "intensity",
+      "scale",
+      "direction",
+      "speed",
+      "seed",
+      "mode"
+    ],
+    "path": "Video Effects/Lights & Glows"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Lights & Glows"
+    ],
+    "folder": "Lights & Glows",
+    "id": "rgb_split",
+    "kind": "Video",
+    "name": "RGB Split",
+    "params": [
+      "mode",
+      "amount",
+      "angle",
+      "center",
+      "blend"
+    ],
+    "path": "Video Effects/Lights & Glows"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Lights & Glows"
+    ],
+    "folder": "Lights & Glows",
+    "id": "volumetric_rays",
+    "kind": "Video",
+    "name": "Volumetric Rays",
+    "params": [
+      "center",
+      "threshold",
+      "length",
+      "intensity",
+      "color",
+      "only"
+    ],
+    "path": "Video Effects/Lights & Glows"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Lights & Glows"
+    ],
+    "folder": "Lights & Glows",
+    "id": "wonder_glow",
+    "kind": "Video",
+    "name": "Wonder Glow",
+    "params": [
+      "threshold",
+      "radius",
+      "intensity",
+      "saturation",
+      "use_color",
+      "color",
+      "mode"
+    ],
+    "path": "Video Effects/Lights & Glows"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Perspective"
+    ],
+    "folder": "Perspective",
+    "id": "long_shadow",
+    "kind": "Video",
+    "name": "Long Shadow",
+    "params": [
+      "angle",
+      "length",
+      "color",
+      "opacity",
+      "fade",
+      "only"
+    ],
+    "path": "Video Effects/Perspective"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Stylize"
+    ],
+    "folder": "Stylize",
+    "id": "brush_strokes",
+    "kind": "Video",
+    "name": "Brush Strokes",
+    "params": [
+      "angle",
+      "size",
+      "length",
+      "density",
+      "randomness",
+      "surface",
+      "blend"
+    ],
+    "path": "Video Effects/Stylize"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Stylize"
+    ],
+    "folder": "Stylize",
+    "id": "color_emboss",
+    "kind": "Video",
+    "name": "Color Emboss",
+    "params": [
+      "direction",
+      "relief",
+      "contrast",
+      "blend"
+    ],
+    "path": "Video Effects/Stylize"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Stylize"
+    ],
+    "folder": "Stylize",
+    "id": "roughen_edges",
+    "kind": "Video",
+    "name": "Roughen Edges",
+    "params": [
+      "edge_type",
+      "edge_color",
+      "border",
+      "sharpness",
+      "influence",
+      "scale",
+      "stretch",
+      "offset",
+      "complexity",
+      "evolution",
+      "seed"
+    ],
+    "path": "Video Effects/Stylize"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Time"
+    ],
+    "folder": "Time",
+    "id": "posterize_time",
+    "kind": "Video",
+    "name": "Posterize Time",
+    "params": [
+      "rate"
+    ],
+    "path": "Video Effects/Time"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Transform"
+    ],
+    "folder": "Transform",
+    "id": "rotate_3d",
+    "kind": "Video",
+    "name": "3D Rotate",
+    "params": [
+      "rot_x",
+      "rot_y",
+      "rot_z",
+      "perspective",
+      "z",
+      "hide_back"
+    ],
+    "path": "Video Effects/Transform"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Transform"
+    ],
+    "folder": "Transform",
+    "id": "auto_reframe",
+    "kind": "Video",
+    "name": "Auto Reframe",
+    "params": [
+      "preset",
+      "offset",
+      "zoom",
+      "aspect"
+    ],
+    "path": "Video Effects/Transform"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Transform"
+    ],
+    "folder": "Transform",
+    "id": "camera_shake",
+    "kind": "Video",
+    "name": "Camera Shake",
+    "params": [
+      "amount",
+      "rotation",
+      "zoom",
+      "frequency",
+      "complexity",
+      "motion_blur",
+      "seed"
+    ],
+    "path": "Video Effects/Transform"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Transform"
+    ],
+    "folder": "Transform",
+    "id": "grow",
+    "kind": "Video",
+    "name": "Grow",
+    "params": [
+      "from",
+      "to",
+      "center",
+      "easing"
+    ],
+    "path": "Video Effects/Transform"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Transform"
+    ],
+    "folder": "Transform",
+    "id": "shrink",
+    "kind": "Video",
+    "name": "Shrink",
+    "params": [
+      "from",
+      "to",
+      "center",
+      "easing"
+    ],
+    "path": "Video Effects/Transform"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Transform"
+    ],
+    "folder": "Transform",
+    "id": "move",
+    "kind": "Video",
+    "name": "Move",
+    "params": [
+      "from",
+      "to",
+      "easing",
+      "motion_blur"
+    ],
+    "path": "Video Effects/Transform"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Transform"
+    ],
+    "folder": "Transform",
+    "id": "spin",
+    "kind": "Video",
+    "name": "Spin",
+    "params": [
+      "amount",
+      "center",
+      "easing",
+      "scale"
+    ],
+    "path": "Video Effects/Transform"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Transform"
+    ],
+    "folder": "Transform",
+    "id": "spacer",
+    "kind": "Video",
+    "name": "Spacer",
+    "params": [
+      "left",
+      "top",
+      "right",
+      "bottom",
+      "uniform",
+      "radius",
+      "fill",
+      "color"
+    ],
+    "path": "Video Effects/Transform"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Transform"
+    ],
+    "folder": "Transform",
+    "id": "wiggle",
+    "kind": "Video",
+    "name": "Wiggle",
+    "params": [
+      "frequency",
+      "amount",
+      "rotation",
+      "scale",
+      "dimensions",
+      "seed"
+    ],
+    "path": "Video Effects/Transform"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Utility"
+    ],
+    "folder": "Utility",
+    "id": "auto_align",
+    "kind": "Video",
+    "name": "Auto Align",
+    "params": [
+      "horizontal",
+      "vertical",
+      "margin_x",
+      "margin_y"
+    ],
+    "path": "Video Effects/Utility"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Utility"
+    ],
+    "folder": "Utility",
+    "id": "cineon_converter",
+    "kind": "Video",
+    "name": "Cineon Converter",
+    "params": [
+      "conversion",
+      "black10",
+      "black_internal",
+      "white10",
+      "white_internal",
+      "gamma",
+      "rolloff"
+    ],
+    "path": "Video Effects/Utility"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Utility"
+    ],
+    "folder": "Utility",
+    "id": "clone",
+    "kind": "Video",
+    "name": "Clone",
+    "params": [
+      "columns",
+      "rows",
+      "gap",
+      "mirror"
+    ],
+    "path": "Video Effects/Utility"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Utility"
+    ],
+    "folder": "Utility",
+    "id": "stroke",
+    "kind": "Video",
+    "name": "Stroke",
+    "params": [
+      "color",
+      "width",
+      "position",
+      "opacity",
+      "only"
+    ],
+    "path": "Video Effects/Utility"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Video"
+    ],
+    "folder": "Video",
+    "id": "metadata_burnin",
+    "kind": "Video",
+    "name": "Metadata & Timecode Burn-in",
+    "params": [
+      "source",
+      "position",
+      "alignment",
+      "size",
+      "color",
+      "opacity",
+      "prefix"
+    ],
+    "path": "Video Effects/Video"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "echo",
+    "kind": "Video",
+    "name": "Echo",
+    "params": [
+      "time",
+      "count",
+      "start",
+      "decay",
+      "operator"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "lightning",
+    "kind": "Video",
+    "name": "Lightning",
+    "params": [
+      "start",
+      "end",
+      "segments",
+      "amplitude",
+      "detail",
+      "detail_amplitude",
+      "branching",
+      "speed",
+      "width",
+      "core",
+      "outside",
+      "inside",
+      "seed",
+      "mode"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "cell_pattern",
+    "kind": "Video",
+    "name": "Cell Pattern",
+    "params": [
+      "pattern",
+      "invert",
+      "contrast",
+      "overflow",
+      "disperse",
+      "size",
+      "offset",
+      "evolution",
+      "seed"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "checkerboard",
+    "kind": "Video",
+    "name": "Checkerboard",
+    "params": [
+      "anchor",
+      "width",
+      "height",
+      "square",
+      "feather",
+      "color",
+      "opacity",
+      "mode"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "ellipse",
+    "kind": "Video",
+    "name": "Ellipse",
+    "params": [
+      "center",
+      "width",
+      "height",
+      "thickness",
+      "softness",
+      "inside",
+      "outside",
+      "composite"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "paint_bucket",
+    "kind": "Video",
+    "name": "Paint Bucket",
+    "params": [
+      "point",
+      "selector",
+      "tolerance",
+      "invert",
+      "color",
+      "opacity",
+      "mode"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": false,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Obsolete"
+    ],
+    "folder": "Obsolete",
+    "id": "write_on",
+    "kind": "Video",
+    "name": "Write-on",
+    "params": [
+      "brush",
+      "color",
+      "size",
+      "hardness",
+      "opacity",
+      "stroke_length",
+      "spacing",
+      "style"
+    ],
+    "path": "Video Effects/Obsolete"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Effects"
+    ],
+    "folder": "Video Effects",
+    "id": "alpha_glow",
+    "kind": "Video",
+    "name": "Alpha Glow",
+    "params": [
+      "glow",
+      "brightness",
+      "start_color",
+      "end_color",
+      "use_end",
+      "fade_out"
+    ],
+    "path": "Legacy/Video Effects"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Effects"
+    ],
+    "folder": "Video Effects",
+    "id": "block_dissolve",
+    "kind": "Video",
+    "name": "Block Dissolve",
+    "params": [
+      "completion",
+      "block_w",
+      "block_h",
+      "feather",
+      "soft"
+    ],
+    "path": "Legacy/Video Effects"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Effects"
+    ],
+    "folder": "Video Effects",
+    "id": "directional_blur_legacy",
+    "kind": "Video",
+    "name": "Directional Blur (Legacy)",
+    "params": [
+      "direction",
+      "length"
+    ],
+    "path": "Legacy/Video Effects"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Effects"
+    ],
+    "folder": "Video Effects",
+    "id": "gaussian_blur_legacy",
+    "kind": "Video",
+    "name": "Gaussian Blur (Legacy)",
+    "params": [
+      "blurriness",
+      "dimensions"
+    ],
+    "path": "Legacy/Video Effects"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Effects"
+    ],
+    "folder": "Video Effects",
+    "id": "gradient_wipe_legacy",
+    "kind": "Video",
+    "name": "Gradient Wipe (Legacy)",
+    "params": [
+      "completion",
+      "softness",
+      "layer",
+      "placement",
+      "invert"
+    ],
+    "path": "Legacy/Video Effects"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Effects"
+    ],
+    "folder": "Video Effects",
+    "id": "linear_wipe_legacy",
+    "kind": "Video",
+    "name": "Linear Wipe (Legacy)",
+    "params": [
+      "completion",
+      "angle",
+      "feather"
+    ],
+    "path": "Legacy/Video Effects"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Effects"
+    ],
+    "folder": "Video Effects",
+    "id": "magnify_legacy",
+    "kind": "Video",
+    "name": "Magnify (Legacy)",
+    "params": [
+      "shape",
+      "center",
+      "magnification",
+      "size",
+      "feather",
+      "opacity",
+      "mode"
+    ],
+    "path": "Legacy/Video Effects"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Effects"
+    ],
+    "folder": "Video Effects",
+    "id": "mosaic_legacy",
+    "kind": "Video",
+    "name": "Mosaic (Legacy)",
+    "params": [
+      "horizontal",
+      "vertical",
+      "sharp"
+    ],
+    "path": "Legacy/Video Effects"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Effects"
+    ],
+    "folder": "Video Effects",
+    "id": "noise_legacy",
+    "kind": "Video",
+    "name": "Noise (Legacy)",
+    "params": [
+      "amount",
+      "color",
+      "clip"
+    ],
+    "path": "Legacy/Video Effects"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Effects"
+    ],
+    "folder": "Video Effects",
+    "id": "twirl_legacy",
+    "kind": "Video",
+    "name": "Twirl (Legacy)",
+    "params": [
+      "angle",
+      "radius",
+      "center"
+    ],
+    "path": "Legacy/Video Effects"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_blur",
+    "kind": "Video",
+    "name": "VR Blur",
+    "params": [
+      "frame_layout",
+      "blurriness"
+    ],
+    "path": "Video Effects/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_chromatic_aberrations",
+    "kind": "Video",
+    "name": "VR Chromatic Aberrations",
+    "params": [
+      "frame_layout",
+      "red",
+      "green",
+      "blue",
+      "center_x",
+      "center_y",
+      "falloff",
+      "inverse"
+    ],
+    "path": "Video Effects/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_color_gradients",
+    "kind": "Video",
+    "name": "VR Color Gradients",
+    "params": [
+      "frame_layout",
+      "c1",
+      "p1_lon",
+      "p1_lat",
+      "c2",
+      "p2_lon",
+      "p2_lat",
+      "c3",
+      "p3_lon",
+      "p3_lat",
+      "blend",
+      "opacity",
+      "mode"
+    ],
+    "path": "Video Effects/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_denoise",
+    "kind": "Video",
+    "name": "VR De-Noise",
+    "params": [
+      "frame_layout",
+      "amount",
+      "noise_type",
+      "show_noise"
+    ],
+    "path": "Video Effects/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_digital_glitch",
+    "kind": "Video",
+    "name": "VR Digital Glitch",
+    "params": [
+      "frame_layout",
+      "amplitude",
+      "distortion",
+      "rate",
+      "color",
+      "scanlines",
+      "seed"
+    ],
+    "path": "Video Effects/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_fractal_noise",
+    "kind": "Video",
+    "name": "VR Fractal Noise",
+    "params": [
+      "frame_layout",
+      "fractal_type",
+      "invert",
+      "contrast",
+      "brightness",
+      "scale",
+      "complexity",
+      "evolution",
+      "opacity",
+      "mode"
+    ],
+    "path": "Video Effects/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_glow",
+    "kind": "Video",
+    "name": "VR Glow",
+    "params": [
+      "frame_layout",
+      "threshold",
+      "radius",
+      "brightness",
+      "saturation",
+      "use_tint",
+      "tint"
+    ],
+    "path": "Video Effects/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_plane_to_sphere",
+    "kind": "Video",
+    "name": "VR Plane to Sphere",
+    "params": [
+      "frame_layout",
+      "scale",
+      "pan",
+      "tilt",
+      "roll",
+      "feather"
+    ],
+    "path": "Video Effects/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_projection",
+    "kind": "Video",
+    "name": "VR Projection",
+    "params": [
+      "frame_layout",
+      "fov",
+      "tilt",
+      "pan",
+      "roll",
+      "stretch"
+    ],
+    "path": "Video Effects/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_rotate_sphere",
+    "kind": "Video",
+    "name": "VR Rotate Sphere",
+    "params": [
+      "frame_layout",
+      "tilt",
+      "pan",
+      "roll"
+    ],
+    "path": "Video Effects/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Video Effects",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_sharpen",
+    "kind": "Video",
+    "name": "VR Sharpen",
+    "params": [
+      "frame_layout",
+      "amount"
+    ],
+    "path": "Video Effects/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Animation"
+    ],
+    "folder": "Animation",
+    "id": "block_motion",
+    "kind": "VideoTransition",
+    "name": "Block Motion",
+    "params": [
+      "direction",
+      "blocks",
+      "motion_blur"
+    ],
+    "path": "Video Transitions/Animation"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Animation"
+    ],
+    "folder": "Animation",
+    "id": "flip_motion",
+    "kind": "VideoTransition",
+    "name": "Flip Motion",
+    "params": [
+      "direction",
+      "perspective",
+      "motion_blur"
+    ],
+    "path": "Video Transitions/Animation"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Animation"
+    ],
+    "folder": "Animation",
+    "id": "fold_motion",
+    "kind": "VideoTransition",
+    "name": "Fold Motion",
+    "params": [
+      "direction",
+      "perspective"
+    ],
+    "path": "Video Transitions/Animation"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Animation"
+    ],
+    "folder": "Animation",
+    "id": "pop_motion",
+    "kind": "VideoTransition",
+    "name": "Pop Motion",
+    "params": [
+      "overshoot",
+      "motion_blur"
+    ],
+    "path": "Video Transitions/Animation"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Animation"
+    ],
+    "folder": "Animation",
+    "id": "pull_motion",
+    "kind": "VideoTransition",
+    "name": "Pull Motion",
+    "params": [
+      "direction",
+      "motion_blur"
+    ],
+    "path": "Video Transitions/Animation"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Animation"
+    ],
+    "folder": "Animation",
+    "id": "spin_motion",
+    "kind": "VideoTransition",
+    "name": "Spin Motion",
+    "params": [
+      "rotation",
+      "spin",
+      "motion_blur"
+    ],
+    "path": "Video Transitions/Animation"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Animation"
+    ],
+    "folder": "Animation",
+    "id": "spring_motion",
+    "kind": "VideoTransition",
+    "name": "Spring Motion",
+    "params": [
+      "direction",
+      "bounce",
+      "motion_blur"
+    ],
+    "path": "Video Transitions/Animation"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Animation"
+    ],
+    "folder": "Animation",
+    "id": "travel_motion",
+    "kind": "VideoTransition",
+    "name": "Travel Motion",
+    "params": [
+      "direction",
+      "zoom",
+      "motion_blur"
+    ],
+    "path": "Video Transitions/Animation"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Dissolve"
+    ],
+    "folder": "Dissolve",
+    "id": "additive_dissolve",
+    "kind": "VideoTransition",
+    "name": "Additive Dissolve",
+    "params": [],
+    "path": "Video Transitions/Dissolve"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Dissolve"
+    ],
+    "folder": "Dissolve",
+    "id": "blur_dissolve",
+    "kind": "VideoTransition",
+    "name": "Blur Dissolve",
+    "params": [
+      "blur"
+    ],
+    "path": "Video Transitions/Dissolve"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Dissolve"
+    ],
+    "folder": "Dissolve",
+    "id": "burn_alpha",
+    "kind": "VideoTransition",
+    "name": "Burn Alpha",
+    "params": [
+      "burn_color",
+      "softness",
+      "seed"
+    ],
+    "path": "Video Transitions/Dissolve"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Dissolve"
+    ],
+    "folder": "Dissolve",
+    "id": "cross_dissolve",
+    "kind": "VideoTransition",
+    "name": "Cross Dissolve",
+    "params": [],
+    "path": "Video Transitions/Dissolve"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Dissolve"
+    ],
+    "folder": "Dissolve",
+    "id": "dip_to_black",
+    "kind": "VideoTransition",
+    "name": "Dip to Black",
+    "params": [],
+    "path": "Video Transitions/Dissolve"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Dissolve"
+    ],
+    "folder": "Dissolve",
+    "id": "dip_to_color",
+    "kind": "VideoTransition",
+    "name": "Dip to Color",
+    "params": [
+      "color",
+      "hold"
+    ],
+    "path": "Video Transitions/Dissolve"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Dissolve"
+    ],
+    "folder": "Dissolve",
+    "id": "dip_to_white",
+    "kind": "VideoTransition",
+    "name": "Dip to White",
+    "params": [],
+    "path": "Video Transitions/Dissolve"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Dissolve"
+    ],
+    "folder": "Dissolve",
+    "id": "film_dissolve",
+    "kind": "VideoTransition",
+    "name": "Film Dissolve",
+    "params": [],
+    "path": "Video Transitions/Dissolve"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Dissolve"
+    ],
+    "folder": "Dissolve",
+    "id": "luma_fade",
+    "kind": "VideoTransition",
+    "name": "Luma Fade",
+    "params": [
+      "source",
+      "softness",
+      "invert"
+    ],
+    "path": "Video Transitions/Dissolve"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Dissolve"
+    ],
+    "folder": "Dissolve",
+    "id": "morph_cut",
+    "kind": "VideoTransition",
+    "name": "Morph Cut",
+    "params": [],
+    "path": "Video Transitions/Dissolve"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Dissolve"
+    ],
+    "folder": "Dissolve",
+    "id": "mosaic_transition",
+    "kind": "VideoTransition",
+    "name": "Mosaic",
+    "params": [
+      "block_size",
+      "dissolve"
+    ],
+    "path": "Video Transitions/Dissolve"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Grunge & Distort"
+    ],
+    "folder": "Grunge & Distort",
+    "id": "chaos",
+    "kind": "VideoTransition",
+    "name": "Chaos",
+    "params": [
+      "amount",
+      "seed"
+    ],
+    "path": "Video Transitions/Grunge & Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Grunge & Distort"
+    ],
+    "folder": "Grunge & Distort",
+    "id": "earthquake",
+    "kind": "VideoTransition",
+    "name": "Earthquake",
+    "params": [
+      "shake",
+      "seed",
+      "motion_blur"
+    ],
+    "path": "Video Transitions/Grunge & Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Grunge & Distort"
+    ],
+    "folder": "Grunge & Distort",
+    "id": "flicker",
+    "kind": "VideoTransition",
+    "name": "Flicker",
+    "params": [
+      "flickers",
+      "seed"
+    ],
+    "path": "Video Transitions/Grunge & Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Grunge & Distort"
+    ],
+    "folder": "Grunge & Distort",
+    "id": "glass",
+    "kind": "VideoTransition",
+    "name": "Glass",
+    "params": [
+      "cell_size",
+      "refraction",
+      "seed"
+    ],
+    "path": "Video Transitions/Grunge & Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Grunge & Distort"
+    ],
+    "folder": "Grunge & Distort",
+    "id": "glitch",
+    "kind": "VideoTransition",
+    "name": "Glitch",
+    "params": [
+      "amount",
+      "seed"
+    ],
+    "path": "Video Transitions/Grunge & Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Grunge & Distort"
+    ],
+    "folder": "Grunge & Distort",
+    "id": "grunge",
+    "kind": "VideoTransition",
+    "name": "Grunge",
+    "params": [
+      "scale",
+      "edge_color",
+      "edge_width",
+      "seed"
+    ],
+    "path": "Video Transitions/Grunge & Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Grunge & Distort"
+    ],
+    "folder": "Grunge & Distort",
+    "id": "kaleidoscope",
+    "kind": "VideoTransition",
+    "name": "Kaleidoscope",
+    "params": [
+      "segments",
+      "zoom"
+    ],
+    "path": "Video Transitions/Grunge & Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Grunge & Distort"
+    ],
+    "folder": "Grunge & Distort",
+    "id": "liquid_distortion",
+    "kind": "VideoTransition",
+    "name": "Liquid Distortion",
+    "params": [
+      "amount",
+      "scale",
+      "seed"
+    ],
+    "path": "Video Transitions/Grunge & Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Grunge & Distort"
+    ],
+    "folder": "Grunge & Distort",
+    "id": "tv_power",
+    "kind": "VideoTransition",
+    "name": "TV Power",
+    "params": [
+      "glow_color",
+      "line"
+    ],
+    "path": "Video Transitions/Grunge & Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Grunge & Distort"
+    ],
+    "folder": "Grunge & Distort",
+    "id": "vhs_damage",
+    "kind": "VideoTransition",
+    "name": "VHS Damage",
+    "params": [
+      "amount",
+      "seed"
+    ],
+    "path": "Video Transitions/Grunge & Distort"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_chroma_leaks",
+    "kind": "VideoTransition",
+    "name": "VR Chroma Leaks",
+    "params": [
+      "amount",
+      "seed"
+    ],
+    "path": "Video Transitions/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_gradient_wipe",
+    "kind": "VideoTransition",
+    "name": "VR Gradient Wipe",
+    "params": [
+      "softness",
+      "invert"
+    ],
+    "path": "Video Transitions/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_iris_wipe",
+    "kind": "VideoTransition",
+    "name": "VR Iris Wipe",
+    "params": [
+      "center",
+      "feather",
+      "border_width",
+      "border_color",
+      "antialias"
+    ],
+    "path": "Video Transitions/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_light_leaks",
+    "kind": "VideoTransition",
+    "name": "VR Light Leaks",
+    "params": [
+      "amount",
+      "seed"
+    ],
+    "path": "Video Transitions/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_light_rays",
+    "kind": "VideoTransition",
+    "name": "VR Light Rays",
+    "params": [
+      "center",
+      "amount"
+    ],
+    "path": "Video Transitions/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_mobius_zoom",
+    "kind": "VideoTransition",
+    "name": "VR Mobius Zoom",
+    "params": [
+      "zoom",
+      "twist"
+    ],
+    "path": "Video Transitions/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_random_blocks",
+    "kind": "VideoTransition",
+    "name": "VR Random Blocks",
+    "params": [
+      "block_size",
+      "softness",
+      "seed"
+    ],
+    "path": "Video Transitions/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Immersive Video"
+    ],
+    "folder": "Immersive Video",
+    "id": "vr_spherical_blur",
+    "kind": "VideoTransition",
+    "name": "VR Spherical Blur",
+    "params": [
+      "blur"
+    ],
+    "path": "Video Transitions/Immersive Video"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "burn_chroma",
+    "kind": "VideoTransition",
+    "name": "Burn Chroma",
+    "params": [
+      "amount"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "chroma_leak",
+    "kind": "VideoTransition",
+    "name": "Chroma Leak",
+    "params": [
+      "amount",
+      "seed"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "cross_zoom",
+    "kind": "VideoTransition",
+    "name": "Cross Zoom",
+    "params": [
+      "center",
+      "strength"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "directional_blur_transition",
+    "kind": "VideoTransition",
+    "name": "Directional Blur",
+    "params": [
+      "angle",
+      "blur"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "flare",
+    "kind": "VideoTransition",
+    "name": "Flare",
+    "params": [
+      "color",
+      "amount",
+      "angle"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "flash",
+    "kind": "VideoTransition",
+    "name": "Flash",
+    "params": [
+      "color",
+      "intensity"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "glow",
+    "kind": "VideoTransition",
+    "name": "Glow",
+    "params": [
+      "radius",
+      "intensity"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "lens_blur",
+    "kind": "VideoTransition",
+    "name": "Lens Blur",
+    "params": [
+      "radius"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "light_leak",
+    "kind": "VideoTransition",
+    "name": "Light Leak",
+    "params": [
+      "color",
+      "amount",
+      "seed"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "light_sweep",
+    "kind": "VideoTransition",
+    "name": "Light Sweep",
+    "params": [
+      "angle",
+      "width",
+      "color",
+      "amount"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "phosphor",
+    "kind": "VideoTransition",
+    "name": "Phosphor",
+    "params": [
+      "color",
+      "decay"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "radial_blur",
+    "kind": "VideoTransition",
+    "name": "Radial Blur",
+    "params": [
+      "center",
+      "angle"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "ray",
+    "kind": "VideoTransition",
+    "name": "Ray",
+    "params": [
+      "center",
+      "amount",
+      "length"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "solarize",
+    "kind": "VideoTransition",
+    "name": "Solarize",
+    "params": [
+      "amount"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "stripe",
+    "kind": "VideoTransition",
+    "name": "Stripe",
+    "params": [
+      "stripes",
+      "angle",
+      "color"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Lights & Blurs"
+    ],
+    "folder": "Lights & Blurs",
+    "id": "zoom_blur",
+    "kind": "VideoTransition",
+    "name": "Zoom Blur",
+    "params": [
+      "center",
+      "strength"
+    ],
+    "path": "Video Transitions/Lights & Blurs"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Slide"
+    ],
+    "folder": "Slide",
+    "id": "roll_3d",
+    "kind": "VideoTransition",
+    "name": "3D Roll",
+    "params": [
+      "direction",
+      "perspective"
+    ],
+    "path": "Video Transitions/Slide"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Slide"
+    ],
+    "folder": "Slide",
+    "id": "film_roll",
+    "kind": "VideoTransition",
+    "name": "Film Roll",
+    "params": [
+      "direction",
+      "gap",
+      "gap_color",
+      "motion_blur"
+    ],
+    "path": "Video Transitions/Slide"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Slide"
+    ],
+    "folder": "Slide",
+    "id": "push",
+    "kind": "VideoTransition",
+    "name": "Push",
+    "params": [
+      "direction",
+      "motion_blur"
+    ],
+    "path": "Video Transitions/Slide"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Slide"
+    ],
+    "folder": "Slide",
+    "id": "roll",
+    "kind": "VideoTransition",
+    "name": "Roll",
+    "params": [
+      "direction",
+      "motion_blur"
+    ],
+    "path": "Video Transitions/Slide"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Slide"
+    ],
+    "folder": "Slide",
+    "id": "slide",
+    "kind": "VideoTransition",
+    "name": "Slide",
+    "params": [
+      "direction",
+      "motion_blur"
+    ],
+    "path": "Video Transitions/Slide"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Slide"
+    ],
+    "folder": "Slide",
+    "id": "split",
+    "kind": "VideoTransition",
+    "name": "Split",
+    "params": [
+      "orientation",
+      "motion_blur"
+    ],
+    "path": "Video Transitions/Slide"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Slide"
+    ],
+    "folder": "Slide",
+    "id": "stretch",
+    "kind": "VideoTransition",
+    "name": "Stretch",
+    "params": [
+      "direction"
+    ],
+    "path": "Video Transitions/Slide"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Slide"
+    ],
+    "folder": "Slide",
+    "id": "whip",
+    "kind": "VideoTransition",
+    "name": "Whip",
+    "params": [
+      "direction",
+      "blur"
+    ],
+    "path": "Video Transitions/Slide"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Smart Tools"
+    ],
+    "folder": "Smart Tools",
+    "id": "motion_camera",
+    "kind": "VideoTransition",
+    "name": "Motion Camera",
+    "params": [
+      "zoom",
+      "rotation",
+      "motion_blur"
+    ],
+    "path": "Video Transitions/Smart Tools"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Smart Tools"
+    ],
+    "folder": "Smart Tools",
+    "id": "motion_tween",
+    "kind": "VideoTransition",
+    "name": "Motion Tween",
+    "params": [
+      "scale"
+    ],
+    "path": "Video Transitions/Smart Tools"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Smart Tools"
+    ],
+    "folder": "Smart Tools",
+    "id": "shape_dissolve",
+    "kind": "VideoTransition",
+    "name": "Shape Dissolve",
+    "params": [
+      "shape",
+      "size",
+      "softness",
+      "rotation",
+      "order",
+      "seed"
+    ],
+    "path": "Video Transitions/Smart Tools"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Smart Tools"
+    ],
+    "folder": "Smart Tools",
+    "id": "shape_flow",
+    "kind": "VideoTransition",
+    "name": "Shape Flow",
+    "params": [
+      "shape",
+      "direction",
+      "softness"
+    ],
+    "path": "Video Transitions/Smart Tools"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Text"
+    ],
+    "folder": "Text",
+    "id": "text_animator",
+    "kind": "VideoTransition",
+    "name": "Text Animator",
+    "params": [
+      "columns",
+      "rows"
+    ],
+    "path": "Video Transitions/Text"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Text"
+    ],
+    "folder": "Text",
+    "id": "typewriter",
+    "kind": "VideoTransition",
+    "name": "Typewriter",
+    "params": [
+      "columns",
+      "rows",
+      "cursor"
+    ],
+    "path": "Video Transitions/Text"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Transformers"
+    ],
+    "folder": "Transformers",
+    "id": "spin_3d",
+    "kind": "VideoTransition",
+    "name": "3D Spin",
+    "params": [
+      "direction",
+      "perspective"
+    ],
+    "path": "Video Transitions/Transformers"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Transformers"
+    ],
+    "folder": "Transformers",
+    "id": "spinback_3d",
+    "kind": "VideoTransition",
+    "name": "3D Spinback",
+    "params": [
+      "direction",
+      "depth"
+    ],
+    "path": "Video Transitions/Transformers"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Transformers"
+    ],
+    "folder": "Transformers",
+    "id": "frame",
+    "kind": "VideoTransition",
+    "name": "Frame",
+    "params": [
+      "frame_width",
+      "frame_color",
+      "scale"
+    ],
+    "path": "Video Transitions/Transformers"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Transformers"
+    ],
+    "folder": "Transformers",
+    "id": "louver",
+    "kind": "VideoTransition",
+    "name": "Louver",
+    "params": [
+      "slats",
+      "orientation"
+    ],
+    "path": "Video Transitions/Transformers"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Transformers"
+    ],
+    "folder": "Transformers",
+    "id": "mirror_transition",
+    "kind": "VideoTransition",
+    "name": "Mirror",
+    "params": [
+      "direction"
+    ],
+    "path": "Video Transitions/Transformers"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Transformers"
+    ],
+    "folder": "Transformers",
+    "id": "page_peel",
+    "kind": "VideoTransition",
+    "name": "Page Peel",
+    "params": [
+      "corner",
+      "radius",
+      "shadow"
+    ],
+    "path": "Video Transitions/Transformers"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Transformers"
+    ],
+    "folder": "Transformers",
+    "id": "slice",
+    "kind": "VideoTransition",
+    "name": "Slice",
+    "params": [
+      "slices",
+      "angle",
+      "motion_blur"
+    ],
+    "path": "Video Transitions/Transformers"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Transformers"
+    ],
+    "folder": "Transformers",
+    "id": "wave",
+    "kind": "VideoTransition",
+    "name": "Wave",
+    "params": [
+      "direction",
+      "amplitude",
+      "wavelength"
+    ],
+    "path": "Video Transitions/Transformers"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Wipe"
+    ],
+    "folder": "Wipe",
+    "id": "clock_wipe",
+    "kind": "VideoTransition",
+    "name": "Clock Wipe",
+    "params": [
+      "center",
+      "start",
+      "feather",
+      "border_width",
+      "border_color",
+      "antialias"
+    ],
+    "path": "Video Transitions/Wipe"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Wipe"
+    ],
+    "folder": "Wipe",
+    "id": "linear_wipe",
+    "kind": "VideoTransition",
+    "name": "Linear Wipe",
+    "params": [
+      "angle",
+      "feather",
+      "border_width",
+      "border_color",
+      "antialias"
+    ],
+    "path": "Video Transitions/Wipe"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Wipe"
+    ],
+    "folder": "Wipe",
+    "id": "neon_wipe",
+    "kind": "VideoTransition",
+    "name": "Neon Wipe",
+    "params": [
+      "angle",
+      "color",
+      "glow",
+      "amount"
+    ],
+    "path": "Video Transitions/Wipe"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Wipe"
+    ],
+    "folder": "Wipe",
+    "id": "panel_wipe",
+    "kind": "VideoTransition",
+    "name": "Panel Wipe",
+    "params": [
+      "direction",
+      "panels",
+      "feather",
+      "border_width",
+      "border_color",
+      "antialias"
+    ],
+    "path": "Video Transitions/Wipe"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Wipe"
+    ],
+    "folder": "Wipe",
+    "id": "plateau_wipe",
+    "kind": "VideoTransition",
+    "name": "Plateau Wipe",
+    "params": [
+      "angle",
+      "plateaus",
+      "feather",
+      "border_width",
+      "border_color",
+      "antialias"
+    ],
+    "path": "Video Transitions/Wipe"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Wipe"
+    ],
+    "folder": "Wipe",
+    "id": "radial_wipe",
+    "kind": "VideoTransition",
+    "name": "Radial Wipe",
+    "params": [
+      "corner",
+      "feather",
+      "border_width",
+      "border_color",
+      "antialias"
+    ],
+    "path": "Video Transitions/Wipe"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Wipe"
+    ],
+    "folder": "Wipe",
+    "id": "soft_wipe",
+    "kind": "VideoTransition",
+    "name": "Soft Wipe",
+    "params": [
+      "angle",
+      "feather"
+    ],
+    "path": "Video Transitions/Wipe"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Wipe"
+    ],
+    "folder": "Wipe",
+    "id": "star_wipe",
+    "kind": "VideoTransition",
+    "name": "Star Wipe",
+    "params": [
+      "center",
+      "points",
+      "inner",
+      "rotation",
+      "feather",
+      "border_width",
+      "border_color",
+      "antialias"
+    ],
+    "path": "Video Transitions/Wipe"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": false
+    },
+    "category": [
+      "Video Transitions",
+      "Wipe"
+    ],
+    "folder": "Wipe",
+    "id": "stretch_wipe",
+    "kind": "VideoTransition",
+    "name": "Stretch Wipe",
+    "params": [
+      "direction",
+      "stretch"
+    ],
+    "path": "Video Transitions/Wipe"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "additive_dissolve_legacy",
+    "kind": "VideoTransition",
+    "name": "Additive Dissolve (Legacy)",
+    "params": [],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "barn_doors",
+    "kind": "VideoTransition",
+    "name": "Barn Doors",
+    "params": [
+      "orientation",
+      "border_width",
+      "border_color",
+      "antialias"
+    ],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "center_split",
+    "kind": "VideoTransition",
+    "name": "Center Split",
+    "params": [],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "clock_wipe_legacy",
+    "kind": "VideoTransition",
+    "name": "Clock Wipe (Legacy)",
+    "params": [],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": true
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "cross_dissolve_legacy",
+    "kind": "VideoTransition",
+    "name": "Cross Dissolve (Legacy)",
+    "params": [],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "cross_zoom_legacy",
+    "kind": "VideoTransition",
+    "name": "Cross Zoom (Legacy)",
+    "params": [],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": true
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "dip_to_black_legacy",
+    "kind": "VideoTransition",
+    "name": "Dip to Black (Legacy)",
+    "params": [],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": true
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "dip_to_white_legacy",
+    "kind": "VideoTransition",
+    "name": "Dip to White (Legacy)",
+    "params": [],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": true
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "film_dissolve_legacy",
+    "kind": "VideoTransition",
+    "name": "Film Dissolve (Legacy)",
+    "params": [],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "inset",
+    "kind": "VideoTransition",
+    "name": "Inset",
+    "params": [
+      "corner",
+      "border_width",
+      "border_color",
+      "antialias"
+    ],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": true
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "iris_box",
+    "kind": "VideoTransition",
+    "name": "Iris Box",
+    "params": [
+      "center",
+      "border_width",
+      "border_color",
+      "antialias"
+    ],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": true
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "iris_cross",
+    "kind": "VideoTransition",
+    "name": "Iris Cross",
+    "params": [
+      "center",
+      "border_width",
+      "border_color",
+      "antialias"
+    ],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": true
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "iris_diamond",
+    "kind": "VideoTransition",
+    "name": "Iris Diamond",
+    "params": [
+      "center",
+      "border_width",
+      "border_color",
+      "antialias"
+    ],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": true
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "iris_round",
+    "kind": "VideoTransition",
+    "name": "Iris Round",
+    "params": [
+      "center",
+      "border_width",
+      "border_color",
+      "antialias"
+    ],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "non_additive_dissolve",
+    "kind": "VideoTransition",
+    "name": "Non-Additive Dissolve",
+    "params": [],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "push_legacy",
+    "kind": "VideoTransition",
+    "name": "Push (Legacy)",
+    "params": [
+      "direction"
+    ],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "radial_wipe_legacy",
+    "kind": "VideoTransition",
+    "name": "Radial Wipe (Legacy)",
+    "params": [],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "slide_legacy",
+    "kind": "VideoTransition",
+    "name": "Slide (Legacy)",
+    "params": [
+      "direction"
+    ],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "split_legacy",
+    "kind": "VideoTransition",
+    "name": "Split (Legacy)",
+    "params": [],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": true,
+      "yuv": true
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "whip_legacy",
+    "kind": "VideoTransition",
+    "name": "Whip (Legacy)",
+    "params": [
+      "direction"
+    ],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": true
+    },
+    "category": [
+      "Legacy",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "wipe",
+    "kind": "VideoTransition",
+    "name": "Wipe",
+    "params": [
+      "direction"
+    ],
+    "path": "Legacy/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Obsolete",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "band_slide",
+    "kind": "VideoTransition",
+    "name": "Band Slide",
+    "params": [],
+    "path": "Obsolete/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Obsolete",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "checker_wipe",
+    "kind": "VideoTransition",
+    "name": "Checker Wipe",
+    "params": [],
+    "path": "Obsolete/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Obsolete",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "cube_spin",
+    "kind": "VideoTransition",
+    "name": "Cube Spin",
+    "params": [],
+    "path": "Obsolete/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Obsolete",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "flip_over",
+    "kind": "VideoTransition",
+    "name": "Flip Over",
+    "params": [],
+    "path": "Obsolete/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Obsolete",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "gradient_wipe",
+    "kind": "VideoTransition",
+    "name": "Gradient Wipe",
+    "params": [
+      "softness"
+    ],
+    "path": "Obsolete/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Obsolete",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "page_turn",
+    "kind": "VideoTransition",
+    "name": "Page Turn",
+    "params": [],
+    "path": "Obsolete/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [
+      "Obsolete",
+      "Video Transitions"
+    ],
+    "folder": "Video Transitions",
+    "id": "venetian_blinds",
+    "kind": "VideoTransition",
+    "name": "Venetian Blinds",
+    "params": [],
+    "path": "Obsolete/Video Transitions"
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [],
+    "folder": null,
+    "id": "graphic_text",
+    "kind": "Video",
+    "name": "Text",
+    "params": [
+      "name",
+      "text",
+      "font",
+      "font_style",
+      "size",
+      "align",
+      "tracking",
+      "kerning",
+      "ligatures",
+      "leading",
+      "baseline_shift",
+      "faux_bold",
+      "faux_italic",
+      "caps",
+      "underline",
+      "box_width",
+      "box_height",
+      "vertical",
+      "fill",
+      "fill_color",
+      "fill_kind",
+      "gradient_start",
+      "gradient_end",
+      "gradient_angle",
+      "stroke",
+      "stroke_color",
+      "stroke_width",
+      "stroke_type",
+      "stroke2",
+      "stroke2_color",
+      "stroke2_width",
+      "stroke2_type",
+      "background",
+      "background_color",
+      "background_opacity",
+      "background_size",
+      "background_radius",
+      "shadow",
+      "shadow_color",
+      "shadow_opacity",
+      "shadow_angle",
+      "shadow_distance",
+      "shadow_size",
+      "shadow_blur",
+      "position",
+      "anchor",
+      "scale",
+      "scale_width",
+      "uniform_scale",
+      "rotation",
+      "opacity"
+    ],
+    "path": ""
+  },
+  {
+    "badges": {
+      "accelerated": true,
+      "float32": false,
+      "yuv": false
+    },
+    "category": [],
+    "folder": null,
+    "id": "graphic_shape",
+    "kind": "Video",
+    "name": "Shape",
+    "params": [
+      "name",
+      "shape",
+      "size",
+      "sides",
+      "corner_radius",
+      "points",
+      "fill",
+      "fill_color",
+      "fill_kind",
+      "gradient_start",
+      "gradient_end",
+      "gradient_angle",
+      "stroke",
+      "stroke_color",
+      "stroke_width",
+      "stroke_type",
+      "stroke2",
+      "stroke2_color",
+      "stroke2_width",
+      "stroke2_type",
+      "background",
+      "background_color",
+      "background_opacity",
+      "background_size",
+      "background_radius",
+      "shadow",
+      "shadow_color",
+      "shadow_opacity",
+      "shadow_angle",
+      "shadow_distance",
+      "shadow_size",
+      "shadow_blur",
+      "position",
+      "anchor",
+      "scale",
+      "scale_width",
+      "uniform_scale",
+      "rotation",
+      "opacity"
+    ],
+    "path": ""
+  }
+]

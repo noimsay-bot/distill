@@ -8,7 +8,7 @@ import { processAudio, removedComponent } from '../engine/audio.mjs';
 import { cleanupContext, makeContext } from '../engine/checks.mjs';
 import { sha256File } from '../engine/hash.mjs';
 import { loudnessMeter, measureLoudness } from '../engine/loudness.mjs';
-import { decodePcm, decodePcmToFile, interleaveF32Files, readChannelF32, writeMonoF32, writeRawF32 } from '../engine/pcm.mjs';
+import { decodePcm, decodePcmToChannelFiles, decodePcmToFile, interleaveF32Files, readChannelF32, readMonoF32, writeMonoF32, writeRawF32 } from '../engine/pcm.mjs';
 import { addSource, createProject } from '../engine/project_store.mjs';
 import { renderProject } from '../engine/render.mjs';
 import { requireTool, run } from '../engine/tools.mjs';
@@ -41,6 +41,13 @@ test('CHUNK 파일 디코드·채널 읽기·인터리브 = 메모리 방식(바
   interleaveF32Files(files, a, info.frames);
   writeRawF32(b, chans);
   assert.equal(await sha256File(a), await sha256File(b));
+  // 채널별 파일로 한 번에 디코드(D-088, 렌더가 쓰는 길) = 메모리 디코드와 표본이 같다 — 전체·부분 구간, 시작 시각까지
+  const cf = await decodePcmToChannelFiles(quad, path.join(ctx.dir, 'cf'));
+  assert.deepEqual([cf.sampleRate, cf.channels, cf.frames], [mem.sampleRate, 4, mem.channels[0].length]);
+  cf.files.forEach((f, c) => assert.ok(same(readMonoF32(f, cf.frames), mem.channels[c]), `채널 파일 CH${c + 1} 다름`));
+  const cp = await decodePcmToChannelFiles(quad, path.join(ctx.dir, 'cp'), { start: 1.25, end: 3.5 });
+  assert.equal(cp.startSec, part.startSec);
+  cp.files.forEach((f, c) => assert.ok(same(readMonoF32(f, cp.frames), part.channels[c]), `부분 구간 채널 파일 CH${c + 1} 다름`));
 });
 
 test('CHUNK 채널별 라우드니스 측정기 = 한꺼번에 측정(1·2·4·6채널)', async () => {

@@ -126,13 +126,13 @@ test('D083 헤드룸: 두 번째 인물이 일어서 첫 번째보다 위로(높
   assert.ok(cross.length > 20 && cut.length > 10, '장면 조건');
   // 잡음 없는 출력: 모든 인물·프레임 측정·통과
   assert.equal(headroomOutput(sx, f, idx, null, { srcFrames: idx }).status, 'pass');
-  // 잡음 σ1 출력: 손실 오판 없음. 두 사람 모두 안쪽 경계가 하나씩만 잡히는 프레임(입 경계가 약하고 두 번째 사람 머리카락 경계가 화면 밖)은 배율을 잴 수 없어
-  // 미측정으로 남고 전체도 합격이 아니다 — 검증기의 한계로 그대로 보고(변환식 배율로 채우지 않음)
+  // 잡음 σ1 출력: 손실 오판 없음. D-083에서는 두 사람 모두 안쪽 경계가 하나씩만 잡히는 프레임(입 경계가 약하고 두 번째 사람 머리카락 경계가 화면 밖)이 미측정 2+2였다.
+  // D-084: 첫 번째 사람 눈 아래 경계를 더해 배율을 잴 수 있어 모든 인물·프레임 측정·통과(변환식 배율로 채우지 않음)
   const h = headroomOutput(sx, f, ox, null, { srcFrames: idx });
   log('교차 정상(σ1)', { ...brief(h), reasons: h.reasons });
   assert.deepEqual(h.loss, []);
-  assert.notEqual(h.status, 'pass');
-  assert.ok(Object.values(h.targets).every((t) => t.unmeasured.length <= 5) && Object.keys(h.reasons).every((r) => r.endsWith('scale_unavailable')), JSON.stringify(h.reasons));
+  assert.equal(h.status, 'pass');
+  assert.ok(Object.values(h.targets).every((t) => t.unmeasured.length === 0));
   const bad = copy(ox), hit = cut.slice(2, 5);
   for (const n of hit) shiftUp(bad[n], 3, 0, Math.round(0.35 * W));
   const hb = headroomOutput(sx, f, bad, null, { srcFrames: idx });
@@ -245,4 +245,56 @@ test('D083 디테일: videoMetrics는 출력·이상적 결과 시각이 다른 
   const g = frameGate(s, baseSeries);
   assert.equal(g.face_detail.unmeasured_reasons.misaligned, 3);
   assert.throws(() => videoMetrics(spec, f, out.slice(1), ideal, base, null), /프레임 수/);
+});
+
+// ---------------------------------------------------------------- D-084: 모든 인물 판정
+test('D084 헤드룸: 판정 대상 = 장면 인물 전부(기본) — 일부만 재면 손실이 없어도 partial(합격 아님), 예전 protectedIds는 무시', () => {
+  const bad = copy(out);
+  for (const n of [10, 11, 12]) shiftUp(bad[n], 8, 0, Math.round(0.35 * W));
+  const all = headroomOutput(spec, f, bad, null, { srcFrames: ideal }), legacy = headroomOutput(spec, f, bad, null, { srcFrames: ideal, protectedIds: ['p1'] });
+  log('모든 인물', { status: all.status, all_people: all.all_people, people: all.people, loss: all.loss });
+  assert.deepEqual([all.status, all.all_people, all.people, all.loss], ['fail', true, ['p1', 'p2'], [10, 11, 12]]);
+  assert.deepEqual([legacy.status, legacy.loss], ['fail', [10, 11, 12]], '수동 경로처럼 첫 번째 사람만 지정해도 두 번째 사람 손실로 실패');
+  const sub = headroomOutput(spec, f, out, null, { srcFrames: ideal, targets: ['p2'] });
+  assert.deepEqual([sub.status, sub.all_people], ['partial', false]);
+});
+
+test('D084 헤드룸: 원본 화면 밖으로 완전히 나간 인물은 not_in_source(판정 제외 사유 기록), 화면 안에서 못 잰 인물은 미측정', () => {
+  const s3 = { ...spec, people: [...spec.people, { id: 'p3', at: () => ({ cx: -0.5 * W, cy: 0.5 * H, rx: 15, ry: 20 }), features: (F) => [[F.cy - 0.55 * F.ry, 1, 0.6], [F.cy + F.ry, 1, 0.12]] }] };
+  const h = headroomOutput(s3, f, out, null, { srcFrames: ideal });
+  log('화면 밖 인물', { status: h.status, p3: { status: h.targets.p3.status, not_in_source: h.targets.p3.not_in_source, reason: h.targets.p3.rows[0].reason }, not_in_source: h.not_in_source });
+  assert.equal(h.targets.p3.status, 'not_in_source');
+  assert.equal(h.targets.p3.not_in_source, N);
+  assert.equal(h.targets.p3.rows[0].reason, 'person_outside_frame_in_source');
+  assert.equal(h.status, 'pass', '보이는 두 사람은 모두 잼');
+  // 같은 인물이 화면 안에 있는데 경계를 지우면 not_in_source가 아니라 미측정
+  const bad = copy(out);
+  for (const n of [5, 6]) { const p = planesOf(bad[n], f); for (let y = 0; y < H; y++) for (let x = 0; x < Math.round(0.35 * W); x++) p.y[y * W + x] = 120; }
+  const hb = headroomOutput(spec, f, bad, null, { srcFrames: ideal });
+  assert.deepEqual([hb.status, hb.targets.p2.unmeasured, hb.targets.p2.not_in_source], ['unmeasured', [5, 6], 0]);
+});
+
+test('D084 헤드룸: 확대·이동으로 두 번째 사람 머리 가운데가 화면 왼쪽 밖(머리카락 윗부분만 보임) — 화면 안 열로 옮겨 원본 대응 열과 비교, 정상 통과·여유 + 3px 잘림 실패', async () => {
+  const { warpFrame } = await import('../engine/stabilize.mjs');
+  const { headroomDeficit } = await import('../engine/stabilize_v2.mjs');
+  const heads = (n) => spec.people.map((P) => { const F = P.at(n), [x, y] = spec.toFrame(F.cx, F.cy - 1.3 * F.ry, n); return { top: y, xs: [x - 1.1 * F.rx - W / 2, x + 1.1 * F.rx - W / 2] }; });
+  const zoom = 1.1, corr = Array.from({ length: N }, (_, n) => {
+    const c = [55 + 0.5 * Math.sin(n / 5), 0, 0.003 * Math.sin(n / 9), 0];
+    search: for (let m = 0; m <= 30; m += 0.05) for (const dy of [m, -m]) { c[1] = dy; if (heads(n).every((h) => headroomDeficit(c, zoom, h, W, H, 0) <= -0.3)) break search; }
+    return c;
+  });
+  const plan = { corr, zoom }, warped = out.map((b, n) => warpFrame(b, f, plan, n));
+  const h = headroomOutput(spec, f, warped, plan, { srcFrames: ideal });
+  const sh = h.targets.p2.rows.filter((r) => r.method_detail === 'boundary_shifted');
+  log('왼쪽 밖 두 번째 사람', { status: h.status, p2: { status: h.targets.p2.status, shifted: sh.length, unmeasured: h.targets.p2.unmeasured_ranges, worst: h.targets.p2.worst_margin_px }, p1: h.targets.p1.status, shift_px: sh.slice(0, 3).map((r) => r.column_shift_px) });
+  assert.ok(sh.length >= 30, '옮긴 창이 실제로 쓰임');
+  assert.deepEqual(h.loss, []);
+  assert.equal(h.status, 'pass');
+  const bad = warped.map((b) => Buffer.from(b)), hit = sh.slice(5, 8).map((r) => r.n);
+  // 이 변환은 머리 위 여유가 약 6px 남음 — 여유 + 3px만큼 올려야 실제 손실
+  const lift = (n) => Math.ceil(h.targets.p2.rows[n].measured - h.targets.p2.rows[n].ref_top) + 3;
+  for (const n of hit) shiftUp(bad[n], lift(n), 0, 40);
+  const hb = headroomOutput(spec, f, bad, plan, { srcFrames: ideal });
+  log('왼쪽 밖 여유+3px', hit.map((n) => ({ n, lift: lift(n), status: hb.targets.p2.rows[n].status, loss: hb.targets.p2.rows[n].loss_px })));
+  assert.deepEqual(hb.targets.p2.loss, hit);
 });

@@ -1,0 +1,47 @@
+{
+  "targetVersion": "0.8.0",
+  "findings": [
+    {
+      "claim": "REA/Ghidra inventory succeeded for both executables: GUI 100006 procedures and 22485 strings; CLI 77759 procedures and 18215 strings. Both sessions exported evidence and closed.",
+      "status": "observed",
+      "sources": ["2-binary_overview.json", "9-binary_overview.json", "filmcraft.exe.native-evidence.json", "filmcraft-cli.exe.native-evidence.json", "7-close_binary.json", "14-close_binary.json"],
+      "boundary": "Four expensive analyzers disabled; inventory does not establish full source or per-function algorithm recovery."
+    },
+    {
+      "claim": "The CLI exposes 701 commands, 303 effect registrations and 39 export presets.",
+      "status": "observed",
+      "sources": ["cli/commands.json", "cli/effects.json", "cli/export-presets.json"],
+      "boundary": "Local headless command enumeration; not per-feature media validation."
+    },
+    {
+      "claim": "Both executables contain paths for 42 common Rust crate names; GUI-only ui/ui-egui and CLI-only automation occur in the scan.",
+      "status": "observed_strings",
+      "sources": ["filmcraft.exe.strings.json", "filmcraft-cli.exe.strings.json", "catalog-summary.json"],
+      "boundary": "ASCII path scan; not a complete dependency inventory or recovered call graph."
+    },
+    {
+      "claim": "A shared Rust editor/media engine with separate GUI and CLI frontends is the likely architecture.",
+      "status": "inferred",
+      "sources": ["catalog-summary.json", "cli/help.txt", "cli/demo-project.json"],
+      "boundary": "Module responsibilities inferred from embedded names and exposed runtime interfaces."
+    },
+    {
+      "claim": "The observed Editing workspace uses independent top and bottom panel splits, approximately 57:43 in height.",
+      "status": "observed",
+      "sources": ["gui/edit-overview.jpg", "gui/effect-controls-uia.txt"],
+      "boundary": "One existing desktop workspace at 1602x1012; not a reset factory default or all display sizes."
+    },
+    {
+      "claim": "The exact docking persistence format and DSP algorithms are not recovered.",
+      "status": "unresolved",
+      "sources": ["NATIVE_STATUS.md"],
+      "boundary": "No successful function-level recovery is claimed."
+    },
+    {
+      "claim": "The installed binaries and eight compared app sources are unchanged; seven relevant existing tests pass.",
+      "status": "verified",
+      "sources": ["verification.json", "baseline-tests.log"],
+      "boundary": "Not a full application or all-codec regression run."
+    }
+  ]
+}

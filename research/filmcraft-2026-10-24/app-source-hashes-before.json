@@ -1,0 +1,34 @@
+[
+  {
+    "Path": "D:\\news-editor\\app\\public\\index.html",
+    "Hash": "87B76A77465DD5D83DEAAE6CD4CCD0D0CB4BFC1EC8E769466C8E93A01FEB9D5A"
+  },
+  {
+    "Path": "D:\\news-editor\\app\\public\\fc-theme.css",
+    "Hash": "ECE9327CFE7FAFADF1AE59420FFA76762B941FA1DF75BAF209A915EB0E76BD2C"
+  },
+  {
+    "Path": "D:\\news-editor\\app\\public\\restore.js",
+    "Hash": "53ACDB155DA0417DC9EB5BCA25090AF8DB67E503211CF0E7B8018B96AC3DDCFC"
+  },
+  {
+    "Path": "D:\\news-editor\\app\\public\\seq.js",
+    "Hash": "55EEBD8D449F7933A667792A8B01FC726DA2C9A58C9475DDF350CF1CB860CC2D"
+  },
+  {
+    "Path": "D:\\news-editor\\app\\public\\bin.js",
+    "Hash": "CDC870C18D13C4FE68D45AEF2F702B66B0D7BCF6C2B12E1BD056626B4454FB7C"
+  },
+  {
+    "Path": "D:\\news-editor\\app\\lib\\restore_api.mjs",
+    "Hash": "49D044AE36AD5F7E6A245A1A662E4010DA02E184057004D41AA121D8082F8396"
+  },
+  {
+    "Path": "D:\\news-editor\\engine\\project_store.mjs",
+    "Hash": "03DE38F3BA9A33FAF030C83B83C808F6706E8E25C1385DA3F93D754E32C71472"
+  },
+  {
+    "Path": "D:\\news-editor\\cli\\restoration-cli.mjs",
+    "Hash": "B17A55D7E87E554F9916E0769A488BB25464E770540A132D7AC9AA1821C20061"
+  }
+]

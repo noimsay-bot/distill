@@ -109,3 +109,20 @@ test('D081 통합(VFR · 영상 1.5초·음성 1.8초 시작 · 44.1kHz): 프레
   assert.ok(r.video.all.headroom.formula_worst_px >= -1e-6 && r.video.all.headroom.pixel_worst_margin_px >= -0.15, JSON.stringify(r.video.all.headroom));
   assert.ok(r.source.unchanged);
 });
+
+// D-084: 실제 최종 출력 헤드룸은 장면의 인물 전부를 판정한다(수동 경로도). 같은 판정 호출(evaluateSynth의 outputHeadroom)로 실제 렌더 디코드 프레임의
+// 메모리 사본에서 두 번째 사람만 머리 위 여유 + 3px 잘면 전체 실패여야 한다(예전에는 수동 경로가 첫 번째 사람만 판정해 합격으로 남았다)
+test('D084 통합: 수동 경로 실제 출력 — 모든 인물 판정, 두 번째 사람만 잘린 메모리 사본은 전체 실패', { skip }, async () => {
+  const v = R.report.video, ids = R.spec.people.map((p) => p.id);
+  for (const k of Object.keys(v).filter((x) => v[x]?.headroom_output)) assert.ok(v[k].headroom_output.all_people && JSON.stringify(v[k].headroom_output.people) === JSON.stringify(ids), k);
+  const o = R.outs.all, frames = await R.decode(o.out), W = R.f.width, H = R.f.height;
+  const same = R.outputHeadroom(frames, o.plan), hit = [10, 11, 12].filter((n) => same.targets.p2.rows[n].status === 'ok');
+  assert.ok(hit.length >= 2);
+  // 흔들림 보정이 머리 위 여유를 남긴다(이 렌더 ≈6.5px) — 실제 손실이 되려면 그 여유 + 3px 넘게 올려야 한다
+  const lift = (n) => Math.ceil(same.targets.p2.rows[n].measured - same.targets.p2.rows[n].src_top) + 3;
+  for (const n of hit) { const p = frames[n].subarray(0, W * H), y0 = Uint8Array.from(p), d = lift(n); for (let y = 0; y < H; y++) for (let x = 0; x < Math.round(0.35 * W); x++) p[y * W + x] = y0[Math.min(H - 1, y + d) * W + x]; }
+  const h = R.outputHeadroom(frames, o.plan);
+  log('두 번째 사람만 여유+3px(수동 경로)', { lift: hit.map(lift), status: h.status, p2: h.targets.p2.loss });
+  assert.equal(h.status, 'fail');
+  assert.deepEqual(h.targets.p2.loss, hit);
+});

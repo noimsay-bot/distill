@@ -1,0 +1,66 @@
+[
+  {
+    "extension": "mov",
+    "id": "prores_proxy_quarter",
+    "label": "ProRes 422 Proxy, ¼ size",
+    "prores": "proxy",
+    "proxy": true,
+    "scale": 0.25
+  },
+  {
+    "extension": "mov",
+    "id": "prores_proxy_half",
+    "label": "ProRes 422 Proxy, ½ size",
+    "prores": "proxy",
+    "proxy": true,
+    "scale": 0.5
+  },
+  {
+    "extension": "mov",
+    "id": "prores_lt_half",
+    "label": "ProRes 422 LT, ½ size",
+    "prores": "lt",
+    "proxy": true,
+    "scale": 0.5
+  },
+  {
+    "extension": "mp4",
+    "id": "h264_quarter",
+    "label": "H.264, ¼ size",
+    "prores": "",
+    "proxy": true,
+    "scale": 0.25
+  },
+  {
+    "extension": "mp4",
+    "id": "h264_half",
+    "label": "H.264, ½ size",
+    "prores": "",
+    "proxy": true,
+    "scale": 0.5
+  },
+  {
+    "extension": "mov",
+    "id": "prores_lt",
+    "label": "ProRes 422 LT (full size)",
+    "prores": "lt",
+    "proxy": false,
+    "scale": 1
+  },
+  {
+    "extension": "mov",
+    "id": "prores_hq",
+    "label": "ProRes 422 HQ (full size)",
+    "prores": "hq",
+    "proxy": false,
+    "scale": 1
+  },
+  {
+    "extension": "mp4",
+    "id": "h264",
+    "label": "H.264 (full size)",
+    "prores": "",
+    "proxy": false,
+    "scale": 1
+  }
+]

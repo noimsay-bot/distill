@@ -1,0 +1,37 @@
+{
+  "categories": [
+    {
+      "command": "app.settings.memory",
+      "fields": [
+        {
+          "enabledBy": null,
+          "key": "memory.ramReservedGb",
+          "kind": {
+            "max": 1024,
+            "min": 1,
+            "type": "int",
+            "unit": "GB"
+          },
+          "label": "RAM reserved for other applications",
+          "value": 4,
+          "wired": false
+        },
+        {
+          "enabledBy": null,
+          "key": "memory.frameCacheMb",
+          "kind": {
+            "max": 65536,
+            "min": 64,
+            "type": "int",
+            "unit": "MB"
+          },
+          "label": "Frame cache for monitors and thumbnails",
+          "value": 768,
+          "wired": true
+        }
+      ],
+      "id": "memory",
+      "title": "Memory"
+    }
+  ]
+}
