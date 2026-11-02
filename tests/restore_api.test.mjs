@@ -265,6 +265,14 @@ test('M3-gui WB 영역 마스크·회색 지점·노이즈 → 렌더', async (t
   assert.equal(job.ok, true, JSON.stringify(job.error));
   assert.equal(job.report.frame_check.output, job.report.frame_check.decoded);
   assert.equal(await sha256File(src), before);
+  // 작업 구간만(D-107): 프레임 [10, 25) — 화면 설정(프로젝트)은 그대로, 보고서에 구간
+  assert.equal((await call('/api/restore/render', { output: path.join(ctx.dir, 'm3bad.mkv'), range: { in: 5, out: 5 } })).body.code, 'BAD_RANGE');
+  await call('/api/restore/render', { output: path.join(ctx.dir, 'm3part.mkv'), range: { in: 10, out: 25 } });
+  const pj = await waitJob();
+  assert.equal(pj.ok, true, JSON.stringify(pj.error));
+  assert.equal(pj.report.frame_check.output, 15);
+  assert.deepEqual(pj.report.range_frames, { in: 10, out_exclusive: 25, full: false });
+  assert.equal((await call('/api/restore/state')).body.project?.clips[0].in_frame ?? 0, 0);
   t.diagnostic(JSON.stringify({ suggestion: n.body.suggestion.temperature, steps: fr.body.frame.steps.map((s) => s.split(' ')[0]) }));
 });
 

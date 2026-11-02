@@ -2,6 +2,13 @@
 
 기준: `DEVELOPMENT_SPEC.md` §8. 마지막 갱신 2026-11-02.
 
+## 3단계 — 부분 구간 복구 렌더 (2026-11-02, D-107)
+- [x] 영상 체인 렌더가 클립 in/out 프레임만 처리(`engine/video_render.mjs` renderVideoChain·videoTimeline): 앞뒤 시간축 이웃까지 [in−R, out+R)만 디코드(앞 키프레임으로 찾아가기 + 표시 시각으로 고르기), 원본 프레임 번호로 처리, [in, out)만 출력.
+- [x] `engine/render.mjs`: 부분 구간 NOT_IMPLEMENTED 해제(영상 효과 있을 때), 음성은 같은 구간 표본 그대로 PCM(효과 켜면 처리), 출력 프레임 수 = 구간, 보고서 range_frames.
+- [x] 복구 화면 '작업 구간만' 렌더(`restore.js`, `index.html`), API range, 구간 결과는 타임라인 연결 안 함.
+- [x] 시험 `tests/partial_render.test.mjs`(5) + `restore_api.test.mjs` M3-gui 구간 렌더.
+- [ ] 구간 결과의 타임라인 연결, 타임라인 출력 직접 연결(검토만 — D-107).
+
 ## 2단계 — 표시 프록시 구간 변환 (2026-11-02, D-106)
 - [x] 서버 `app/lib/proxy_segments.mjs`: 약 5초 구간, 정확한 프레임 경계(start_pts/end_pts), 음성 여유·AAC 지연, 요청 우선·미리 바꾸기 3구간·선점·먼 미리 바꾸기 버림. `?seg=info|v|a`.
 - [x] 화면 `app/public/seg_player.js`: MediaSource로 이어 붙임, 찾기 위치 먼저, 재생 중 2구간 앞, 먼 버퍼 버림, 실패하면 예전 경로. 편집 소스·프로그램 모니터(seq.js)·복구 원본 화면(restore.js) 연결.

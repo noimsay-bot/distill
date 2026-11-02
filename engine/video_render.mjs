@@ -866,6 +866,15 @@ export async function videoTimeline(src, v, clip, { audio = false, audioStart = 
   // 처리된 음성은 원본 음성 첫 샘플 시각에 둔다 — 음성이 0이 아닌 시각에 시작해도 원래 시각 경로
   const offset = Math.abs(sourcePts[0]) > 0.0011 || (audio && Math.abs(audioStart) > 0.0011);
   // 원본 음성 복사 경로는 avg/r_frame_rate가 같아도 VFR일 수 있어 항상 실제 PTS를 보존한다. 처리된 음성은 CFR·0 시작이면 예전 경로(바이트 같음)
+  // 부분 구간(D-107): 클립 in/out 프레임만 처리하고 출력은 0초에서 시작(고정 간격 시간축). 음성은 같은 구간을 표본 단위로 잘라 넣는다(render.mjs)
+  const inF = clip.in_frame ?? 0, outF = clip.out_frame_exclusive ?? sourcePts.length;
+  if (inF !== 0 || outF !== sourcePts.length) {
+    if (!(Number.isInteger(inF) && Number.isInteger(outF) && inF >= 0 && outF > inF && outF <= sourcePts.length))
+      throw new EngineError('BAD_RANGE', `클립 구간(${inF}~${outF})이 원본 프레임 범위(0~${sourcePts.length})를 벗어났습니다.`, 2);
+    if (irregular || offset)
+      throw new EngineError('TIMESTAMP_UNSUPPORTED', 'VFR 또는 시작 시각이 0이 아닌 영상은 원본 전체 프레임 구간만 보정할 수 있습니다(부분 구간은 고정 프레임 간격·0초 시작 원본만).', 3);
+    return { pts: null, irregular, offset, first: sourcePts[0], partial: { in: inF, out: outF, sourcePts } };
+  }
   const pts = !audio || irregular || offset ? sourcePts : null;
   if (pts && (clip.in_frame !== 0 || (v.nb_frames && clip.out_frame_exclusive !== pts.length)))
     throw new EngineError('TIMESTAMP_UNSUPPORTED', 'VFR 또는 시작 시각이 0이 아닌 영상은 원본 전체 프레임 구간만 보정할 수 있습니다.', 3);
@@ -874,13 +883,20 @@ export async function videoTimeline(src, v, clip, { audio = false, audioStart = 
   return { pts, irregular, offset, first: sourcePts[0] };
 }
 
-// 전체 렌더. audio: { raw, sampleRate, channels, start } (처리된 음성, start = 원본 음성 첫 샘플의 표시 시각 초) 또는 null(원본 음성 복사)
+const PARTIAL_SEEK_LEAD_SEC = 3; // 부분 구간 디코드: 찾아갈 위치를 구간보다 이만큼 앞에(긴 GOP 키프레임 간격 여유)
+
+// 렌더(전체 또는 클립 in/out 부분 구간, D-107). audio: { raw, sampleRate, channels, start, codec?, label? } (처리된 음성, start = 원본 음성 첫 샘플의 표시 시각 초) 또는 null(원본 음성 복사)
 export async function renderVideoChain({ src, info, project, clip, tmp, audio, signal, onProgress }) {
   const chain = await videoChainSetup(project, clip, info, { strict: true, signal });
   const { v, f, radius: R } = chain;
   const ffmpeg = requireTool('ffmpeg');
-  const totalFrames = clip.out_frame_exclusive || v.nb_frames || 0;
-  const { pts } = await videoTimeline(src, v, clip, { audio: !!audio, audioStart: audio?.start || 0, signal });
+  const { pts, partial } = await videoTimeline(src, v, clip, { audio: !!audio, audioStart: audio?.start || 0, signal });
+  // 부분 구간(D-107): 원본 프레임 [lo, hi) = 구간 앞뒤로 노이즈 시간축 이웃 R개까지 디코드하고 [in, out)만 처리·출력한다 —
+  // 각 프레임이 보는 이웃이 전체 렌더와 같아 같은 프레임은 전체 렌더와 같은 결과. 디코드 번호 d = 원본 프레임 lo + d
+  const lo = partial ? Math.max(0, partial.in - R) : 0;
+  const hi = partial ? Math.min(partial.sourcePts.length, partial.out + R) : Infinity;
+  const first = partial ? partial.in - lo : 0, end = partial ? partial.out - lo : Infinity;
+  const totalFrames = partial ? partial.out - partial.in : clip.out_frame_exclusive || v.nb_frames || 0;
   // 균형 트리는 긴 클립에서도 식 깊이 O(log N). 파일로 전달하여 Windows 명령 길이 제한을 피한다.
   const timestampExpr = (lo, hi) => {
     if (hi - lo === 1) return String(Math.round(pts[lo] * 1e6));
@@ -894,7 +910,7 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
   let audioMap;
   if (audio) {
     encArgs.push('-f', 'f32le', '-ar', String(audio.sampleRate), '-ac', String(audio.channels), '-i', audio.raw);
-    audioMap = ['-map', `${next++}:a`, '-c:a', 'pcm_s24le'];
+    audioMap = ['-map', `${next++}:a`, '-c:a', audio.codec || 'pcm_s24le'];
     // 원래 시각 그대로 쓰는 경로(-copyts)에서는 처리된 음성을 원본 음성 첫 샘플 시각에 둔다(D-079). 샘플은 자르거나 늘이지 않고 시각만 옮긴다
     // (-copyts에서는 원시 입력의 -itsoffset이 반영되지 않아 실측 — asetpts로)
     if (pts) audioMap.push('-filter:a', `asetpts=PTS+${(audio.start || 0).toFixed(6)}/TB`);
@@ -925,7 +941,13 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
   }
   let dec, enc;
   try {
-    dec = spawn(ffmpeg, ['-v', 'error', '-nostdin', '-i', src.path, '-map', `0:${v.index}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', v.pix_fmt, 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    // 부분 구간: 앞 키프레임으로 빠르게 찾아가고(-noaccurate_seek) 원래 표시 시각으로 [lo, hi) 프레임만 고른다(프레임 반 개 여유)
+    let decIn = ['-i', src.path, '-map', `0:${v.index}`];
+    if (partial) {
+      const sp = partial.sourcePts, half = (0.5 * v.fps_den) / v.fps_num, ss = Math.max(0, sp[lo] - PARTIAL_SEEK_LEAD_SEC);
+      decIn = ['-copyts', '-noaccurate_seek', ...(ss > 0 ? ['-ss', ss.toFixed(6)] : []), ...decIn, '-vf', `select='between(t,${(sp[lo] - half).toFixed(6)},${(sp[hi - 1] + half).toFixed(6)})'`, '-frames:v', String(hi - lo)];
+    }
+    dec = spawn(ffmpeg, ['-v', 'error', '-nostdin', ...decIn, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', v.pix_fmt, 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     enc = spawn(ffmpeg, encArgs, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
   } catch (e) {
     dec?.kill();
@@ -948,14 +970,14 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
   const stats = newChainStats(chain);
   const win = new Map(); // 프레임 번호 → 원본(공유 메모리), 시간축 이웃 반경 R만큼만 유지
   const results = new Map(); // 프레임 번호 → 처리 결과 Promise
-  let decoded = 0, dispatched = 0, written = 0, eof = false;
+  let decoded = 0, dispatched = first, written = first, eof = false;
   const maxInflight = Math.max(2, pool.size * 2);
   const dispatch = (t) => {
     const last = eof ? decoded - 1 : Infinity;
-    const lo = Math.max(0, t - R), hi = Math.min(last, t + R);
+    const a = Math.max(0, t - R), b = Math.min(last, t + R);
     const frames = [];
-    for (let k = lo; k <= hi; k++) frames.push(win.get(k));
-    const r = pool.run(t, frames, t - lo);
+    for (let k = a; k <= b; k++) frames.push(win.get(k));
+    const r = pool.run(lo + t, frames, t - a);
     // 작업자가 죽으면 기다리던 프레임이 한꺼번에 실패한다 — 첫 실패만 writeNext가 받아 보고하고, 나머지는 처리되지 않은 거부로 남기지 않는다
     r.catch(() => {});
     results.set(t, r);
@@ -975,11 +997,11 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
     if (!enc.stdin.write(r.out)) await new Promise((res) => enc.stdin.once('drain', res));
     tm.encoder_wait_ms += performance.now() - t;
     written++;
-    if (totalFrames) onProgress?.(Math.min(0.99, written / totalFrames));
+    if (totalFrames) onProgress?.(Math.min(0.99, (written - first) / totalFrames));
   };
   const pump = async () => {
     // 프레임 t를 처리하려면 t+R까지 디코드되어 있어야 한다(끝에서는 있는 만큼)
-    while (dispatched < decoded && (eof || dispatched + R < decoded)) {
+    while (dispatched < Math.min(decoded, end) && (eof || dispatched + R < decoded)) {
       while (dispatched - written >= maxInflight) await writeNext();
       dispatch(dispatched++);
     }
@@ -1022,7 +1044,7 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
     }
   }
   await pool.close();
-  const emitted = written;
+  const emitted = written - first;
   enc.stdin.end();
   const [dc, ec] = await Promise.all([decClosed, encClosed]);
   fs.rmSync(filterFile, { force: true });
@@ -1030,8 +1052,11 @@ export async function renderVideoChain({ src, info, project, clip, tmp, audio, s
   const aborted = !!signal?.aborted;
   const warnings = [...chain.warnings, ...chainWarnings(chain, stats)];
   if (cur && curOff) warnings.push({ code: 'PARTIAL_FRAME', message: '디코더 출력 끝에 불완전한 프레임 데이터가 있어 버렸습니다.' });
-  const pipeline = [`decode:${v.codec}→rawvideo ${f.pixFmt} (원본 형식 유지)`, ...chainPipeline(chain), `encode:ffv1 lossless ${f.pixFmt} field_mode=${field}`, audio ? 'audio:processed' : 'audio:stream-copy'];
-  const code = dc === 0 && ec === 0 ? 0 : 1;
+  // 부분 구간: 앞뒤 이웃까지 정확히 디코드했어야 전체 렌더와 같은 결과 — 모자라면 실패
+  const decodeShort = partial && !aborted && decoded !== hi - lo;
+  if (decodeShort) decErr += `\n부분 구간 디코드 프레임 수(${decoded})가 기대값(${hi - lo})과 다릅니다.`;
+  const pipeline = [`decode:${v.codec}→rawvideo ${f.pixFmt} (원본 형식 유지)`, ...(partial ? [`range:source frames ${partial.in}~${partial.out - 1} (디코드 ${lo}~${hi - 1}, 시간축 이웃 ${R}) → 출력 0초부터`] : []), ...chainPipeline(chain), `encode:ffv1 lossless ${f.pixFmt} field_mode=${field}`, audio ? audio.label || 'audio:processed' : 'audio:stream-copy'];
+  const code = dc === 0 && ec === 0 && !decodeShort ? 0 : 1;
   if (pts) pipeline.push(`timestamps:source-frame-PTS → MKV 1ms (검증 허용오차 0.501ms), ${audio ? `audio:processed at source audio start ${(audio.start || 0).toFixed(6)}s` : 'audio:original-PTS'}`);
   return { code, aborted, stderr: `${decErr}\n${encErr}`, frames: emitted, stats, warnings, pipeline, threads: pool.size, sourcePts: pts, timings: { decode_wait_ms: Math.round(tm.decode_wait_ms), worker_wait_ms: Math.round(tm.worker_wait_ms), encoder_wait_ms: Math.round(tm.encoder_wait_ms), assemble_ms: Math.round(tm.assemble_ms), assembled_mb: Math.round(tm.assembled_bytes / 104857.6) / 10, frame_mb: Math.round(f.frameSize / 104857.6) / 10 } };
 }

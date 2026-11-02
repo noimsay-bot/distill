@@ -25,7 +25,7 @@
 //   POST /api/restore/colorkey {frame, x, y}     고른 지점 색 → 색상 범위 키 제안
 //   POST /api/restore/overview                    타임라인용 전체 음성 파형 + 썸네일(표시 전용)
 //   GET  /api/restore/thumb/<n>
-//   POST /api/restore/render   {output, removed?, overwrite?}
+//   POST /api/restore/render   {output, removed?, overwrite?, range?: {in, out}}  range = 원본 프레임 [in, out)만 렌더(D-107)
 //   POST /api/restore/cancel
 //
 // 작업 목록(여러 파일을 불러와 누적, 파일마다 자기 복구 설정을 가진다 — 화면에서는 프로젝트 파일 대신 이것을 쓴다):
@@ -721,6 +721,13 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         const ac = new AbortController();
         // 렌더 중 화면에서 설정을 바꿔도 이 렌더에는 영향이 없도록 복사본으로 렌더한다
         const snapshot = structuredClone(proj);
+        // 작업 구간만(D-107): 원본 프레임 [in, out). 엔진이 시간축(고정 간격·0초 시작)과 범위를 다시 확인한다
+        if (body.range != null) {
+          const total = snapshot.clips[0].out_frame_exclusive;
+          const { in: a, out: b } = body.range;
+          if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b <= a || (total != null && b > total)) throw new EngineError('BAD_RANGE', `렌더 구간(${a}~${b})이 올바르지 않습니다.`, 2);
+          Object.assign(snapshot.clips[0], { in_frame: a, out_frame_exclusive: b });
+        }
         st.abort = ac;
         const pending = hashJobs.get(proj);
         st.job = { output, reportPath, removedOutput, progress: 0, started_at: Date.now(), finished: false, phase: pending && !pending.done ? 'hashing' : null };

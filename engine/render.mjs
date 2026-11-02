@@ -166,11 +166,16 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
   if (audioActive && !videoActive && ext !== '.wav' && audioTl && Math.abs(audioTl.start) > 0.000501)
     throw new EngineError('TIMESTAMP_UNSUPPORTED', `원본 음성이 ${audioTl.start.toFixed(3)}초에 시작합니다. 영상 복사 + 처리 음성 출력은 이 시각을 보존하지 못합니다. 영상 효과를 하나 켜서(.mkv) 원래 시각 경로로 렌더하세요.`, 3);
   if (videoActive) {
-    if (!range.full) throw new EngineError('NOT_IMPLEMENTED', '부분 구간 영상 렌더는 M4에서 지원합니다.', 2);
     if (ext !== '.mkv') throw new EngineError('UNSUPPORTED_OUTPUT', '영상 보정 결과는 무손실 중간 파일(.mkv, FFV1)로만 렌더합니다. 출력 확장자를 .mkv로 지정하세요.', 3);
     await videoChainSetup(project, clip, info, { strict: true, anchors: false }); // 마스크·픽셀 형식·색 정보를 먼저 확인(오래 걸리는 음성 처리 전에 실패)
     audioStart = audioTl?.start ?? 0;
-    await videoTimeline(src, info.video[0], clip, { audio: audioActive, audioStart, signal }); // 시간축 제한도 음성 처리 전에(D-079)
+    const tl = await videoTimeline(src, info.video[0], clip, { audio: audioActive, audioStart, signal }); // 시간축 제한도 음성 처리 전에(D-079)
+    // 부분 구간(D-107): 출력은 구간 첫 프레임 = 0초. 음성도 같은 구간을 잘라 0초에 둔다 — 음성 시간축에 공백 등이 있거나 0초에 시작하지 않으면 거부
+    if (tl.partial && info.audio.length) {
+      audioTl ??= await audioTimeline(sourceAudioPath(src), { signal });
+      if (audioTl.issue_count || Math.abs(audioTl.start - audioTl.origin) > 0.000501)
+        throw new EngineError('AUDIO_TIMELINE_UNSUPPORTED', '부분 구간 렌더는 원본 음성이 0초에 시작하고 공백·겹침이 없을 때만 음성을 같은 구간으로 자를 수 있습니다. 클립 전체 구간을 렌더하세요.', 3);
+    }
   }
   mark('setup');
   const ffmpeg = requireTool('ffmpeg');
@@ -188,7 +193,7 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
   const sepRuns = []; // 학습형 분리 실행 기록(엔진·버전·해시·지연·입력 이득·시간)
   if (audioActive) {
     if (!info.audio.length) throw new EngineError('NO_AUDIO', '원본에 음성 스트림이 없습니다.', 3);
-    if (ext !== '.wav' && !range.full) throw new EngineError('NOT_IMPLEMENTED', '부분 구간 영상 렌더는 M4(재인코딩 출력)에서 지원합니다. 음성만 .wav로 렌더하세요.', 2);
+    if (ext !== '.wav' && !range.full && !videoActive) throw new EngineError('NOT_IMPLEMENTED', '영상 효과 없이 부분 구간을 렌더하려면 음성만 .wav로 렌더하세요(영상 복사는 프레임 정확도를 보장할 수 없음). 영상 효과를 하나 켜면 .mkv로 구간 렌더합니다.', 2);
     if (ext !== '.wav' && !['.mov', '.mkv', '.mxf'].includes(ext)) throw new EngineError('UNSUPPORTED_OUTPUT', '음성 처리 결과를 영상과 결합하려면 출력 확장자를 .mov, .mkv, .mxf 중 하나로 지정하세요.', 3);
     onProgress?.(0.02);
     onStage?.('audio');
@@ -247,7 +252,8 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
     const rawIn = ['-f', 'f32le', '-ar', String(pcm.sampleRate), '-ac', String(pcm.channels), '-i', raw];
     if (videoActive) {
       // 영상 프레임 처리 인코더가 이 음성을 함께 넣는다
-      processedAudio = { raw, sampleRate: pcm.sampleRate, channels: pcm.channels, frames: pcm.frames, start: audioStart, timeline: audioTl };
+      // 부분 구간: 출력 0초 = 구간 시작이므로 음성도 0초에(검증 시간축도 0초~샘플 수)
+      processedAudio = { raw, sampleRate: pcm.sampleRate, channels: pcm.channels, frames: pcm.frames, start: range.full ? audioStart : 0, timeline: range.full ? audioTl : null };
     } else if (ext === '.wav') {
       // 처리 결과는 32비트 부동소수점 WAV(클리핑을 숨기지 않음)
       args.push(...rawIn, '-c:a', 'pcm_f32le');
@@ -268,6 +274,20 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
       const rr = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-f', 'f32le', '-ar', String(pcm.sampleRate), '-ac', String(pcm.channels), '-i', remRaw, '-c:a', 'pcm_f32le', path.resolve(removedOutput)]);
       if (rr.code !== 0) warnings.push({ code: 'REMOVED_RENDER_FAILED', message: '제거된 성분 파일을 만들지 못했습니다.' });
     }
+  } else if (videoActive && !range.full && info.audio.length) {
+    // 부분 구간 + 음성 효과 없음(D-107): 패킷 복사로는 표본 단위로 자를 수 없다 — 같은 구간을 디코드해 원본 표본 형식 그대로 PCM으로(값을 바꾸지 않음)
+    const raw = path.join(path.dirname(out), `.${path.basename(out, ext)}.audio${process.pid}.f32`);
+    const dec = `${raw}.in`;
+    tempFiles.push(raw);
+    const pcm = await decodePcmToChannelFiles(sourceAudioPath(src), dec, { start: range.start, end: range.end, signal }).catch((e) => { cleanup(); throw e; });
+    tempFiles.push(...pcm.files);
+    try { interleaveF32Files(pcm.files, raw, pcm.frames); } catch (e) { cleanup(); throw e; }
+    pcm.files.forEach((f) => fs.rmSync(f, { force: true }));
+    if (Math.abs(pcm.startSec - range.start) > 0.5 / pcm.sampleRate + 1e-9) { cleanup(); throw new EngineError('AUDIO_SYNC_MISMATCH', `잘라 낸 음성 첫 표본(${pcm.startSec.toFixed(6)}초)이 구간 시작(${range.start.toFixed(6)}초)과 맞지 않습니다.`, 5); }
+    const codec = pcmCodecFor(info.audio[0]);
+    processedAudio = { raw, sampleRate: pcm.sampleRate, channels: pcm.channels, frames: pcm.frames, start: 0, timeline: null, codec, label: `audio:source-pcm range-trim (처리 없음, ${codec})` };
+    audioTime = { media_start_seconds: pcm.startSec, media_origin_seconds: audioTl.origin, samples: pcm.frames, sample_rate: pcm.sampleRate };
+    mark('audio_decode');
   } else if (videoActive) {
     // 음성은 원본 스트림 복사(renderVideoChain)
   } else if (ext === '.wav') {
@@ -323,8 +343,16 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
   if (videoResult) {
     const outFrames = await countVideoPackets(tmp);
     frameCheck = { decoded: videoResult.frames, output: outFrames, source_packets: await countVideoPackets(src.path) };
+    // 부분 구간(D-107): 출력 = 클립 구간 프레임 수 그대로여야 한다
+    if (!range.full) {
+      frameCheck.range_frames = { in: clip.in_frame, out_exclusive: clip.out_frame_exclusive };
+      if (outFrames !== clip.out_frame_exclusive - clip.in_frame) {
+        cleanup();
+        throw new EngineError('FRAME_COUNT_MISMATCH', `출력 프레임 수(${outFrames})가 클립 구간(${clip.out_frame_exclusive - clip.in_frame})과 다릅니다.`, 5, frameCheck);
+      }
+    }
     // 필드 단위로 부호화된 원본은 패킷 수가 프레임 수와 다를 수 있어 경고만 한다
-    if (frameCheck.source_packets !== outFrames) warnings.push({ code: 'SOURCE_PACKET_COUNT', message: `원본 영상 패킷 수(${frameCheck.source_packets})와 출력 프레임 수(${outFrames})가 다릅니다. 필드 부호화 원본이 아니면 확인이 필요합니다.` });
+    else if (frameCheck.source_packets !== outFrames) warnings.push({ code: 'SOURCE_PACKET_COUNT', message: `원본 영상 패킷 수(${frameCheck.source_packets})와 출력 프레임 수(${outFrames})가 다릅니다. 필드 부호화 원본이 아니면 확인이 필요합니다.` });
     frameCheck.interlace_source = await frameInterlace(src.path);
     frameCheck.interlace_output = await frameInterlace(tmp);
     if (JSON.stringify(frameCheck.interlace_source) !== JSON.stringify(frameCheck.interlace_output)) {
@@ -418,6 +446,7 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
     no_generation: true,
     sources: project.sources.map((s) => ({ id: s.id, path: s.path, sha256_before: before[s.id], sha256_after: after[s.id], unchanged: before[s.id] === after[s.id] })),
     range_seconds: { start: range.start, end: range.end },
+    range_frames: clip.in_frame != null ? { in: clip.in_frame, out_exclusive: clip.out_frame_exclusive, full: range.full } : undefined, // 부분 구간이면 출력 0초 = 원본 프레임 in(D-107)
     filters: clip.filters.map((f) => ({ id: f.id, enabled: f.enabled, params: f.params })),
     pipeline,
     audio_time: audioTime, // 처리 음성 첫 표본의 미디어 시각(D-081)

@@ -2279,7 +2279,14 @@ document.addEventListener('keydown', (e) => {
 $('renderBtn').onclick = () => guarded($('rStatus'), async () => {
   await flushParams();
   await flushExpo();
-  const v = await api('/api/restore/render', { output: $('outPath').value, removed: $('outRemoved').checked, overwrite: $('outOverwrite').checked });
+  // 작업 구간만(D-107): 미리보기와 같은 프레임 범위 [a, b)
+  let range;
+  if ($('outRange').checked) {
+    const total = S.project.clips[0].out_frame_exclusive || totalFrames();
+    const a = Math.min(Math.max(0, frameAtTime(T.in)), Math.max(0, total - 1));
+    range = { in: a, out: Math.max(a + 1, Math.min(total, frameAtTime(T.out) + 1)) };
+  }
+  const v = await api('/api/restore/render', { output: $('outPath').value, removed: $('outRemoved').checked, overwrite: $('outOverwrite').checked, range });
   apply(v, { meta: false });
   remember();
   pollJob();
@@ -2290,6 +2297,7 @@ const fileShots = { path: null, names: [] };
 function toSeqTarget() {
   const j = S.job, src = S.project?.sources[0];
   if (!j?.finished || !j.ok || !src || j.report?.sources[0]?.path !== src.path) return null;
+  if (j.report.range_frames && !j.report.range_frames.full) return null; // 구간 렌더는 샷 전체가 아니라 연결하지 않는다(D-107)
   const names = src.shot ? [src.shot] : fileShots.path === src.path ? fileShots.names : [];
   for (const shot of names) {
     const n = window.seqClipCount?.(shot) || 0;
