@@ -1,0 +1,163 @@
+{
+ "input": {
+  "from": "manual",
+  "clips": [
+   {
+    "manifest": "work/manifests/synth_avci.orig.ffsrc",
+    "source_in": 30,
+    "source_out_inclusive": 89
+   }
+  ]
+ },
+ "started": "2026-10-28T02:13:53.754Z",
+ "clips": [],
+ "encode": {
+  "ok": true,
+  "code": 0,
+  "ms": 25614
+ },
+ "verify": {
+  "ok": true,
+  "fails": 0,
+  "unknown": 0,
+  "checks": [
+   {
+    "key": "container",
+    "label": "컨테이너",
+    "expected": "mxf",
+    "actual": "mxf",
+    "status": "ok"
+   },
+   {
+    "key": "op",
+    "label": "MXF 운용 패턴",
+    "expected": "OP1a",
+    "actual": "OP1a",
+    "status": "ok"
+   },
+   {
+    "key": "vcodec",
+    "label": "영상 코덱",
+    "expected": "mpeg2video",
+    "actual": "mpeg2video",
+    "status": "ok"
+   },
+   {
+    "key": "size",
+    "label": "해상도",
+    "expected": "1920x1080",
+    "actual": "1920x1080",
+    "status": "ok"
+   },
+   {
+    "key": "fps",
+    "label": "프레임레이트",
+    "expected": "30000/1001",
+    "actual": "30000/1001",
+    "status": "ok"
+   },
+   {
+    "key": "scan",
+    "label": "주사 방식",
+    "expected": "tff",
+    "actual": "tff",
+    "status": "ok"
+   },
+   {
+    "key": "pix_fmt",
+    "label": "크로마",
+    "expected": "yuv422p",
+    "actual": "yuv422p",
+    "status": "ok"
+   },
+   {
+    "key": "bitrate",
+    "label": "영상 비트레이트(Mbps, 헤더)",
+    "expected": 50,
+    "actual": 50,
+    "status": "ok"
+   },
+   {
+    "key": "vbv",
+    "label": "VBV 버퍼(bit)",
+    "expected": 17825792,
+    "actual": 17825792,
+    "status": "ok"
+   },
+   {
+    "key": "gop",
+    "label": "GOP 길이(키프레임 간격)",
+    "expected": 15,
+    "actual": 15,
+    "status": "ok"
+   },
+   {
+    "key": "frames",
+    "label": "영상 프레임 수",
+    "expected": 60,
+    "actual": 60,
+    "status": "ok"
+   },
+   {
+    "key": "vduration",
+    "label": "영상 길이(초)",
+    "expected": 2.002,
+    "actual": 2.002,
+    "status": "ok"
+   },
+   {
+    "key": "atracks",
+    "label": "오디오 트랙 구성",
+    "expected": "2×1ch",
+    "actual": "2×1ch",
+    "status": "ok"
+   },
+   {
+    "key": "acodec",
+    "label": "오디오 형식",
+    "expected": "pcm_s16le",
+    "actual": "pcm_s16le",
+    "status": "ok"
+   },
+   {
+    "key": "sample_rate",
+    "label": "샘플레이트",
+    "expected": 48000,
+    "actual": 48000,
+    "status": "ok"
+   },
+   {
+    "key": "timecode",
+    "label": "시작 타임코드",
+    "expected": "00:00:00;00",
+    "actual": "00:00:00;00",
+    "status": "ok"
+   },
+   {
+    "key": "av_sync",
+    "label": "음성·영상 길이 차(초)",
+    "expected": "≤ 0.033",
+    "actual": 0,
+    "status": "ok"
+   }
+  ],
+  "profile": "4:2:2"
+ },
+ "expected_frames": 60,
+ "output": {
+  "file": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\export\\aprime.final.mxf",
+  "bytes": 13185081,
+  "codec": "mpeg2video",
+  "pix_fmt": "yuv422p",
+  "field_order": "tt",
+  "fps": "30000/1001",
+  "timecode": "00:00:00;00",
+  "audio": [
+   "pcm_s16le 1ch 48000",
+   "pcm_s16le 1ch 48000"
+  ],
+  "duration": 2.002
+ },
+ "ms": 31132,
+ "source_unchanged": true
+}

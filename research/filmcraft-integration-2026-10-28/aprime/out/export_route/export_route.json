@@ -1,0 +1,113 @@
+{
+ "at": "2026-10-30T04:00:08.161Z",
+ "rule": "shotXml voiceChannels=[0] → CH1, ambientChannels=[1] → CH2",
+ "A": {
+  "export": {
+   "file": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\export_route\\synth_route.final.mxf",
+   "verify_ok": true,
+   "verify_fails": 0
+  },
+  "src": [
+   {
+    "440": 0.124972,
+    "880": 0
+   },
+   {
+    "440": 0,
+    "880": 0.1249719
+   }
+  ],
+  "out": [
+   {
+    "440": 0.124972,
+    "880": 0
+   },
+   {
+    "440": 0,
+    "880": 0.1249719
+   }
+  ],
+  "smoke_existing": [
+   {
+    "440": 0.124972,
+    "880": 0
+   },
+   {
+    "440": 0.124972,
+    "880": 0
+   }
+  ],
+  "tracks": [
+   {
+    "track": 1,
+    "expect_hz": 440,
+    "gain_db": 0,
+    "leak_db": -161.936
+   },
+   {
+    "track": 2,
+    "expect_hz": 880,
+    "gain_db": 0,
+    "leak_db": -161.936
+   }
+  ],
+  "ok": true
+ },
+ "B": {
+  "export": {
+   "file": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\export_route\\avsync_route.final.mxf",
+   "verify_ok": true,
+   "verify_fails": 0
+  },
+  "video": {
+   "frames": 280,
+   "start_s": 0,
+   "flashes": 9
+  },
+  "tracks": [
+   {
+    "track": 1,
+    "expect_offset_ms": 0,
+    "flashes": 9,
+    "beeps": 9,
+    "error_ms": [
+     0.021,
+     0.021,
+     0.021,
+     0.021,
+     0.021,
+     0.021,
+     0.021,
+     0.021,
+     0.021
+    ],
+    "max_abs_error_ms": 0.021,
+    "audio_gaps": [],
+    "start_s": 0
+   },
+   {
+    "track": 2,
+    "expect_offset_ms": 500,
+    "flashes": 9,
+    "beeps": 9,
+    "error_ms": [
+     0.021,
+     0.021,
+     0.021,
+     0.021,
+     0.021,
+     0.021,
+     0.021,
+     0.021,
+     0.021
+    ],
+    "max_abs_error_ms": 0.021,
+    "audio_gaps": [],
+    "start_s": 0
+   }
+  ],
+  "ok": true
+ },
+ "sources_unchanged": true,
+ "ok": true
+}

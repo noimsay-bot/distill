@@ -1,0 +1,54 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index e57cd80..e4e600c 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -42,6 +42,7 @@ filmcraft-h264enc = { path = "crates/h264enc" }
+ filmcraft-audio-dsp = { path = "crates/audio-dsp" }
+ filmcraft-frame = { path = "crates/frame" }
+ filmcraft-media = { path = "crates/media" }
++filmcraft-aprime-ffsrc = { path = "crates/aprime-ffsrc" }
+ filmcraft-codecs = { path = "crates/codecs" }
+ filmcraft-project = { path = "crates/project" }
+ filmcraft-edit = { path = "crates/edit" }
+diff --git a/crates/engine/Cargo.toml b/crates/engine/Cargo.toml
+index d394507..0c20d8d 100644
+--- a/crates/engine/Cargo.toml
++++ b/crates/engine/Cargo.toml
+@@ -25,6 +25,7 @@ filmcraft-color = { workspace = true }
+ filmcraft-frame = { workspace = true }
+ filmcraft-media = { workspace = true }
+ filmcraft-codecs = { workspace = true }
++filmcraft-aprime-ffsrc = { workspace = true }
+ filmcraft-project = { workspace = true }
+ filmcraft-edit = { workspace = true }
+ filmcraft-render = { workspace = true }
+diff --git a/crates/engine/src/media_pool.rs b/crates/engine/src/media_pool.rs
+index d3bc86e..76fd8af 100644
+--- a/crates/engine/src/media_pool.rs
++++ b/crates/engine/src/media_pool.rs
+@@ -70,7 +70,11 @@ impl Default for MediaPool {
+             offline: Arc::new(RwLock::new(HashMap::new())),
+             use_proxies: AtomicBool::new(false),
+             failures: Arc::default(),
+-            openers: RwLock::new(filmcraft_codecs::openers()),
++            openers: RwLock::new({
++                let mut o = filmcraft_codecs::openers();
++                o.push(filmcraft_aprime_ffsrc::opener); // A′ experiment (news-editor research)
++                o
++            }),
+             stored: RwLock::default(),
+         }
+     }
+diff --git a/crates/media/src/lib.rs b/crates/media/src/lib.rs
+index ea8c4a7..17602ae 100644
+--- a/crates/media/src/lib.rs
++++ b/crates/media/src/lib.rs
+@@ -228,7 +228,7 @@ pub type SharedSource = Arc<dyn MediaSource>;
+ pub const STILL_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "tif", "tiff", "bmp", "tga", "dpx", "exr", "hdr", "dng"];
+ pub const AUDIO_EXTENSIONS: &[&str] = &["wav", "wave", "bwf", "aif", "aiff", "mp3", "mp2", "m4a", "aac", "flac", "ogg", "opus"];
+ pub const VIDEO_EXTENSIONS: &[&str] = &[
+-    "mp4", "m4v", "mov", "mkv", "webm", "avi", "mxf", "mts", "m2ts", "m2t", "ts", "mpg", "mpeg", "vob", "mod", "tod", "m2v", "m1v", "mpv", "3gp", "y4m", "apv",
++    "mp4", "m4v", "mov", "mkv", "webm", "avi", "mxf", "mts", "m2ts", "m2t", "ts", "mpg", "mpeg", "vob", "mod", "tod", "m2v", "m1v", "mpv", "3gp", "y4m", "apv", "ffsrc",
+ ];
+ 
+ pub fn is_importable(path: &Path) -> bool {

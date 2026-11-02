@@ -15,8 +15,9 @@ window.LayoutStore = (() => {
   };
   // 오른쪽(남는) 칸이 너무 좁아지지 않게: 위쪽 tl + tc, 출력 l + c의 합 상한
   const SUM_MAX = { edit: ['tl', 'tc', 0.85], import: ['tl', 'tc', 0.85], export: ['l', 'c', 0.85] };
-  const TABS = { src: ['src', 'fx'], fx: ['audio', 'expo', 'dn', 'stab', 'wb'], prop: ['info', 'scope', 'loud'], xtarget: ['timeline', 'restore'] };
-  const DEFAULT_TABS = { src: 'src', fx: 'audio', prop: 'info', xtarget: 'timeline' };
+  // side = 오른쪽 위 묶음(복구: 효과 컨트롤 | 속성·스코프·라우드니스). 예전 저장값 src='fx'는 범위 밖 → 기본값(원본은 늘 보임)
+  const TABS = { src: ['src'], side: ['fx', 'info'], fx: ['audio', 'expo', 'dn', 'stab', 'wb'], prop: ['info', 'scope', 'loud'], xtarget: ['timeline', 'restore'] };
+  const DEFAULT_TABS = { src: 'src', side: 'fx', fx: 'audio', prop: 'info', xtarget: 'timeline' };
   const MAX_FOLDS = 200;
 
   const splitDefaults = (ws) => Object.fromEntries(Object.entries(SPLITS[ws]).map(([k, r]) => [k, r[2]]));

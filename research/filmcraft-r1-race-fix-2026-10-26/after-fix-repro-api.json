@@ -1,0 +1,19 @@
+{
+  "hook_fired": true,
+  "same_size": true,
+  "source_hash_changed": true,
+  "job": {
+    "ok": false,
+    "stage": "reuse_check",
+    "error": {
+      "code": "MEDIA_MISMATCH",
+      "message": "원본 SHA-256이 다릅니다: C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-r1-race-fix-2026-10-26\\api-race-work-BV2aZP\\source.mp4"
+    }
+  },
+  "fixture_unchanged": true,
+  "output_unchanged": true,
+  "report_unchanged": true,
+  "api_render_ms": 1323,
+  "api_normal_reuse_ms": 344,
+  "output_bytes": 2473112
+}

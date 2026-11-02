@@ -15,9 +15,9 @@
   --focus: #5794ec;
   --accent: #2f6bdf;
   --accent-hover: #3f7ce8;
-  --text: #d1d1d1;
-  --text-dim: #b0b0b0;
-  --text-faint: #6e6e6e;
+  --text: #e4e8ee;
+  --text-dim: #bdc5d0;
+  --text-faint: #9aa5b3;
   --hover: #2c2c2c;
   --field-bg: #0e0e0e;
   --field-border: #303030;
@@ -62,13 +62,18 @@
   --proc: #5895ec;
   --rem: #e3a948;
   --radius-sm: 4px;
-  --font: "Inter", "Malgun Gothic", "맑은 고딕", system-ui, sans-serif;
-  --mono: "JetBrains Mono", Consolas, "D2Coding", monospace;
+  --font: "Malgun Gothic", "맑은 고딕", "Segoe UI", system-ui, sans-serif;
+  --mono: Consolas, "Malgun Gothic", "맑은 고딕", monospace;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--app-bg); color: var(--text); font: 12px/1.4 var(--font); }
+html, body { margin: 0; background: var(--app-bg); color: var(--text); font: 13px/1.5 var(--font); }
 button, input, select { font: inherit; color: inherit; }
+.timeline-zoom { display: flex; align-items: center; gap: 6px; padding: 5px 8px; flex: none; border-bottom: 1px solid var(--separator); flex-wrap: wrap; }
+.timeline-zoom .btn { padding: 1px 7px; }
+.timeline-zoom input { width: 105px; min-width: 55px; margin: 0; }
+.timeline-zoom input[id$="Pan"] { flex: 1; min-width: 70px; }
+.timeline-zoom output { font: 12px var(--mono); min-width: 48px; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 5px; border: 2px solid var(--panel-bg); }
 ::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
@@ -102,21 +107,21 @@ button, input, select { font: inherit; color: inherit; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
 .btn.icon { padding: 3px 7px; }
-.btn.small { padding: 2px 7px; font-size: 11px; }
+.btn.small { padding: 3px 8px; font-size: 12px; }
 input[type=text], input[type=number], select { background: var(--field-bg); border: 1px solid var(--field-border); border-radius: var(--radius-sm); padding: 4px 6px; min-width: 0; outline: none; color: var(--text); }
 input[type=text]:focus, input[type=number]:focus, select:focus { border-color: var(--focus); }
 input[type=number] { width: 64px; text-align: right; font-family: var(--mono); color: var(--hot-text); }
 input[type=range] { accent-color: var(--accent); }
 input[type=checkbox] { accent-color: var(--accent); }
 .seg { display: inline-flex; border: 1px solid var(--button-border); border-radius: var(--radius-sm); overflow: hidden; }
-.seg button { background: transparent; border: 0; padding: 3px 9px; cursor: pointer; color: var(--text-dim); }
+.seg button { background: transparent; border: 0; padding: 3px 9px; cursor: pointer; color: var(--text-dim); white-space: nowrap; flex-shrink: 0; }
 .seg button.on { background: var(--pill-active); color: var(--text); }
 .row { display: flex; gap: 6px; align-items: center; }
 .row + .row { margin-top: 6px; }
 .muted { color: var(--text-dim); }
 .faint { color: var(--text-faint); }
-.small { font-size: 11px; }
-.hint { font-size: 11px; color: var(--text-faint); }
+.small { font-size: 12px; }
+.hint { font-size: 12px; color: var(--text-faint); }
 .mono { font-family: var(--mono); }
 .tc { font-family: var(--mono); color: var(--timecode); font-size: 13px; }
 .sect { color: var(--text-dim); font-size: 11px; font-weight: 600; margin: 12px 0 6px; display: flex; align-items: center; gap: 6px; }
@@ -140,10 +145,11 @@ input[type=checkbox] { accent-color: var(--accent); }
 /* 효과 컨트롤 행 (Premiere식: 이름 · 슬라이더 · 값) */
 .fx-group { border-top: 1px solid var(--separator); }
 .fx-head { display: flex; align-items: center; gap: 6px; padding: 6px 2px; background: var(--clip-bar); margin: 0 -10px; padding-left: 10px; padding-right: 10px; }
-.fx-head b { font-weight: 600; }
+.fx-head { flex-wrap: wrap; }
+.fx-head b { font-weight: 600; white-space: nowrap; }
 .fx-head .tools { margin-left: auto; display: flex; gap: 6px; align-items: center; }
 .param { display: grid; grid-template-columns: 1fr 64px; gap: 0 8px; align-items: center; margin-top: 6px; }
-.param label { font-size: 11px; color: var(--text-dim); grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 8px; }
+.param label { font-size: 12px; color: var(--text-dim); grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 8px; }
 .param input[type=range] { width: 100%; }
 .enable { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--field-border); border-radius: var(--radius-sm); background: var(--control-well); cursor: pointer; }
 .ranges div { display: flex; align-items: center; gap: 6px; font-size: 11px; margin-top: 3px; }

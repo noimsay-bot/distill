@@ -1,0 +1,17 @@
+# 시험 미디어·중간 파일·FilmCraft 내보낸 프레임은 저장소에 넣지 않는다(합성 시험 파일과 결과 JSON·스크립트만 보관)
+media/
+out/**/*.png
+out/**/*.mp4
+out/**/*.mov
+out/**/restore-video/
+# A′ 실험(aprime/): 격리 앱 데이터·결과 캐시 MKV·출력 MXF·MLT·캡처는 넣지 않는다
+aprime/work/fcdata/
+aprime/work/rescache/
+aprime/out/**/*.png
+aprime/out/**/*.mkv
+aprime/out/**/*.mxf
+aprime/out/**/*.mlt
+aprime/work/y4m/
+aprime/out/**/*.mp4
+aprime/out/**/*.mov
+aprime/out/**/*.wav

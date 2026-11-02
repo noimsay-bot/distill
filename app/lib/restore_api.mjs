@@ -15,6 +15,8 @@
 //   GET  /api/restore/audio/(orig|processed|removed)
 //   GET  /api/restore/video                       원본 영상 재생용(브라우저가 못 여는 형식이면 표시 전용 H.264 프록시)
 //   POST /api/restore/frame    {frame}            프레임 1장 원본/보정 미리보기(지속 작업자·캐시, D-085)
+//   POST /api/restore/pv-build {start_frame, end_frame, max_width}  재생용 보정 미리보기 영상(작업 구간, 렌더와 같은 영상 효과 체인, D-094)
+//   GET  /api/restore/pv-video?k=<key>             그 영상(H.264, 표시 전용, 음성 없음)
 //   POST /api/restore/scope    {src, kind}        마지막 프레임의 스코프 하나(보일 때만 계산)
 //   GET  /api/restore/perf                        미리보기 캐시·작업자 계측
 //   POST /api/restore/timestamps                 VFR 프레임별 재생 시각(파일 시작 기준 초)
@@ -51,16 +53,17 @@ import { createFramePreviewClient } from '../../engine/frame_client.mjs';
 import { validateDenoiseParams } from '../../engine/denoise.mjs';
 import { validateWbParams } from '../../engine/whitebalance.mjs';
 import { STAB_ANALYSIS_VERSION, analyzeShake, planStabilization, suggestStab, validateStabParams } from '../../engine/stabilize.mjs';
-import { decodeFrame, frameInterlace } from '../../engine/video_render.mjs';
+import { decodeFrame, displaySize, frameInterlace } from '../../engine/video_render.mjs';
 import { autoFaceMask, detectHeads, faceDetectorAvailable } from '../../engine/face.mjs';
 import { isStabV2, maskTopFn, planStabilizationV2 } from '../../engine/stabilize_v2.mjs';
 import { magicWand } from '../../engine/wand.mjs';
-import { serveProxy } from './browser_proxy.mjs';
+import { browserPlayable, serveProxy } from './browser_proxy.mjs';
+import { CHAIN_PREVIEW_MAX_SEC, CHAIN_PREVIEW_VERSION, chainPreviewDisplayFilter, renderChainPreviewIsolated } from '../../engine/chain_preview.mjs';
 
 const IMPLEMENTED = new Set(['audio_restore', 'masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
 const VIDEO_FILTERS = new Set(['masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
 const AUDIO_KEYS = ['algorithm', 'strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'eq', 'noise_profile', 'bypass_ranges', 'channels', 'channel_params', 'separation', 'level', 'level_target_db', 'compress', 'limit_db'];
-const EXPOSURE_KEYS = ['algorithm', 'ev', 'shadows', 'midtones', 'contrast', 'saturation', 'feather', 'expand', 'mix', 'relight', 'skin_mask', 'shading', 'highlight', 'target_pct', 'max_ev', 'assume_transfer'];
+const EXPOSURE_KEYS = ['algorithm', 'ev', 'shadows', 'midtones', 'contrast', 'saturation', 'feather', 'expand', 'mix', 'relight', 'skin_mask', 'shading', 'highlight', 'target_pct', 'max_ev', 'assume_transfer', 'region_mode', 'region_frame', 'reference_frame', 'adaptation_sec'];
 const MASK_IDS = new Set(['face1', 'wb1', 'wb2', 'head1']); // head1: 흔들림 헤드룸 보호 영역(D-077)
 // 효과별로 화면에서 바꿀 수 있는 값과 검사
 const PARAM_RULES = {
@@ -92,6 +95,20 @@ function sendWav(req, res, file) {
   if (!fs.existsSync(file)) return sendJson(res, 404, { error: '미리듣기를 먼저 만드세요.', code: 'NO_PREVIEW' });
   res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': fs.statSync(file).size, 'Cache-Control': 'no-store' });
   fs.createReadStream(file).pipe(res);
+}
+// 영상 파일 보내기(브라우저 탐색용 Range 지원)
+function sendRange(req, res, file, type) {
+  const size = fs.statSync(file).size;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (!m) {
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' });
+    return fs.createReadStream(file).pipe(res);
+  }
+  const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+  const end = m[1] && m[2] ? Math.min(size - 1, Number(m[2])) : size - 1;
+  if (!(start <= end) || start >= size) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
+  res.writeHead(206, { 'Content-Type': type, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' });
+  fs.createReadStream(file, { start, end }).pipe(res);
 }
 const absPath = (p, what) => {
   if (typeof p !== 'string' || !p.trim()) throw new EngineError('BAD_PARAM', `${what} 경로를 입력하세요.`, 2);
@@ -141,7 +158,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
   // 학습형 음성 분리 엔진(연구용, D-073): 있는지·검증한 배포본인지 한 번 확인해 화면에 알린다(없으면 분리를 켜도 미리듣기·렌더가 거부)
   const sepCap = { available: false, checking: true, message: '확인 중' };
   verifyDeepFilter().then((v) => Object.assign(sepCap, { available: true, checking: false, message: `${DFN_VERSION} · SHA-256 ${v.sha256.slice(0, 12)}… 확인` }), (e) => Object.assign(sepCap, { available: false, checking: false, code: e.code, message: e.message }));
-  const view = () => ({ capabilities: { separation: sepCap }, opening: st.opening || null, workspace: workspaceView(), hashing: hashView(st.project), info: st.info, project: st.project, file: st.file, dirty: st.dirty, validation: st.validation, job: st.job, stabJob: st.stabJob, faceJob: st.faceJob, preview: st.preview && { ...st.preview, files: undefined }, frame: st.frame && { ...st.frame, files: undefined }, overview: st.overview && { ...st.overview, thumbs: st.overview.thumbs.map((t) => ({ index: t.index, time: t.time })) } });
+  const view = () => ({ capabilities: { separation: sepCap }, opening: st.opening || null, workspace: workspaceView(), hashing: hashView(st.project), info: st.info, project: st.project, file: st.file, dirty: st.dirty, validation: st.validation, job: st.job, pv: st.pv && { ...st.pv, file: undefined }, stabJob: st.stabJob, faceJob: st.faceJob, preview: st.preview && { ...st.preview, files: undefined }, frame: st.frame && { ...st.frame, files: undefined }, overview: st.overview && { ...st.overview, thumbs: st.overview.thumbs.map((t) => ({ index: t.index, time: t.time })) } });
   const overviewDir = path.join(workDir, 'restore-overview');
   // 파일을 빠르게 바꾸면 이전 파일의 미리보기가 아직 쓰는 중일 수 있다(Windows EPERM) — 지우기는 최선만, 결과는 다음 생성이 덮어쓴다
   const rmQuiet = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 2 }); } catch {} };
@@ -196,10 +213,47 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     st.frame = null;
     frameImages = null; frameScopes = {}; frameKey = null;
     audioPv.cancel();
+    resetPv();
     framePv.reset().catch(() => {}); // 이전 파일의 진행 중 미리보기·디코더(ffmpeg)를 끊는다(캐시는 상한 안에서 그대로 — 원본 식별 키가 달라 섞이지 않음)
     rmQuiet(previewDir);
     rmQuiet(frameDir);
   };
+  // ---- 재생용 보정 미리보기 영상(D-094) ----
+  // 작업 구간 + 영상 효과·마스크 + 원본 + 표시 폭이 같으면 같은 영상(key). 다르면 이전 만들기를 끊고 새로 만든다.
+  // 만드는 동안·실패 시 화면은 원본을 보정본처럼 보이지 않는다(상태만 표시). 원본·프로젝트·렌더 결과에는 쓰지 않는다
+  const pvDir = path.join(workDir, 'restore-pv');
+  function resetPv() { st.pvAbort?.abort(); st.pvAbort = null; st.pv = null; }
+  function startPv(proj, body) {
+    const clip = proj.clips[0], v = st.info?.video[0];
+    if (!v) throw new EngineError('NO_VIDEO', '영상이 있는 원본을 먼저 여세요.', 2);
+    const total = clip.out_frame_exclusive ?? 0;
+    const a = Math.max(0, Math.floor(Number(body.start_frame) || 0));
+    const maxCount = Math.floor(CHAIN_PREVIEW_MAX_SEC * v.fps_num / v.fps_den);
+    const b = Math.min(total, Math.floor(Number(body.end_frame) || 0), a + maxCount); // 끝 프레임 제외, 15초까지
+    if (!(b > a)) throw new EngineError('BAD_PARAM', '보정 미리보기 구간이 비어 있습니다(작업 구간 I~O를 확인하세요).', 2);
+    const width = Math.max(320, Math.min(1920, Math.round(Number(body.max_width) || 960)));
+    const video = clip.filters.filter((x) => VIDEO_FILTERS.has(x.id));
+    const key = crypto.createHash('sha256').update(JSON.stringify({ v: CHAIN_PREVIEW_VERSION, src: srcKey(proj.sources[0]), sha: proj.sources[0].sha256, video, masks: proj.masks, a, b, width })).digest('hex').slice(0, 20);
+    if (st.pv?.key === key && ['building', 'ready'].includes(st.pv.status)) return; // 같은 영상을 이미 만들었거나 만드는 중
+    resetPv();
+    const ac = new AbortController();
+    const pv = { key, status: 'building', progress: 0, start_frame: a, count: b - a, fps_num: v.fps_num, fps_den: v.fps_den, width, started_at: Date.now(), error: null };
+    st.pv = pv; st.pvAbort = ac;
+    const snapshot = structuredClone(proj);
+    const dir = srcDir(pvDir, proj), file = path.join(dir, `${key}.mp4`);
+    (async () => {
+      await ensureHashed(proj); // 흔들림 분석은 확인된 원본 SHA-256에 묶여 있다
+      snapshot.sources.forEach((s, i) => { s.sha256 = proj.sources[i].sha256; });
+      if (ac.signal.aborted) throw new EngineError('CANCELLED', '취소했습니다.', 130);
+      if (fs.existsSync(file)) return { file };
+      return renderChainPreviewIsolated(snapshot, { start: a, count: b - a, output: file, maxWidth: width, signal: ac.signal, onProgress: (x) => (pv.progress = x) });
+    })().then((r) => {
+      if (st.pv !== pv) return;
+      Object.assign(pv, { status: 'ready', progress: 1, file: r.file, made_at: Date.now() });
+      // 같은 원본의 예전 미리보기 영상은 지운다(지금 것만 남김)
+      for (const n of fs.readdirSync(dir)) if (n !== path.basename(r.file)) { try { fs.rmSync(path.join(dir, n), { force: true }); } catch {} }
+    }, (e) => { if (st.pv === pv) Object.assign(pv, { status: e.code === 'CANCELLED' ? 'cancelled' : 'failed', error: { code: e.code || 'INTERNAL', message: e.message } }); });
+  }
   // 처리하는 동안 다른 파일로 바뀌었으면 그 결과는 버린다
   const stillActive = (proj) => { if (st.project !== proj) throw new EngineError('STALE', '다른 파일로 바뀌어 이전 요청을 버렸습니다.', 2); };
   // 지금 열린 파일의 상태를 목록 항목에 되돌려 둔다(전환·저장 전에)
@@ -484,6 +538,8 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
           for (const k of keys) if (k in body.params) params[k] = body.params[k];
           validate(params);
         }
+        if (f.id === 'masked_exposure' && params.reference_frame != null && params.reference_frame >= proj.clips[0].out_frame_exclusive) throw new EngineError('BAD_PARAM', '노출 기준 프레임이 원본 범위를 벗어났습니다.', 2);
+        if (f.id === 'masked_exposure' && params.region_frame != null && params.region_frame >= proj.clips[0].out_frame_exclusive) throw new EngineError('BAD_PARAM', '영역 기준 프레임이 원본 범위를 벗어났습니다.', 2);
         f.params = params;
         if ('enabled' in body) f.enabled = !!body.enabled;
         proj.history.push({ at: new Date().toISOString(), action: 'set_filter', filter: f.id, enabled: f.enabled });
@@ -504,7 +560,11 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         }
         proj.masks = proj.masks.filter((m) => m.id !== id);
         if (mask) proj.masks.push(mask);
-        if (id === 'face1') exposureFilter(proj).mask_id = mask ? id : null;
+        if (id === 'face1') {
+          const ex = exposureFilter(proj);
+          ex.mask_id = mask ? id : null;
+          if (mask && ex.params.region_mode === 'fixed' && Number.isInteger(body.reference_frame) && mask.keyframes.some((k) => k.frame === body.reference_frame)) { ex.params.reference_frame = body.reference_frame; ex.params.region_frame = body.reference_frame; }
+        }
         else {
           // 화이트밸런스 영역은 마스크와 함께 생기고 함께 없어진다
           const wb = proj.clips[0].filters.find((x) => x.id === 'white_balance');
@@ -541,6 +601,10 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         lastFrameTimings = { ...r.timings_ms, wall: Math.round(performance.now() - t0), cache: r.cache };
         st.frame = { ...r, made_at: Date.now(), wb_try: pv !== proj };
         return view();
+      }
+      case '/api/restore/pv-build': {
+        startPv(requireProject(), body);
+        return { pv: st.pv && { ...st.pv, file: undefined } };
       }
       case '/api/restore/scope': {
         // 화면이 스코프 탭을 볼 때만: 마지막 프레임의 원본/처리 스코프(원본 쪽은 효과가 바뀌어도 재사용)
@@ -582,7 +646,8 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
           const a = fx('stabilize').params.analysis;
           if (a?.version !== STAB_ANALYSIS_VERSION) return { analysis_started: true, job: startStabAnalysis() };
           const sg = suggestStab(a);
-          sg.params = { algorithm: 'nrs-stabilize-3', headroom_protect: true, auto_intent: true, ...sg.params };
+          // 자동 제안(D-096): v4, 헤드룸 보호는 기본 꺼짐 — 사용자가 켜 둔 경우만 유지
+          sg.params = { algorithm: 'nrs-stabilize-4', headroom_protect: fx('stabilize').params.headroom_protect === true && fx('stabilize').params.algorithm === 'nrs-stabilize-4', auto_intent: true, ...sg.params };
           r = { ...sg, explain: `원본 이동량에서 평활 시간과 최대 크롭을 제안했습니다.${sg.params.vertical >= 80 ? ' 위아래 흔들림이 더 커서(어깨에 메고 걷기) 세로 보정을 강화합니다.' : ''} 결과 프레임과 가장자리를 확인하세요.`,
             warnings: sg.measured.crop_capped ? [{ code: 'STAB_CROP_CAPPED', message: `흔들림을 다 잡으려면 크롭 ${sg.measured.needed_crop_pct}%가 필요하지만 자동 제안은 10%까지만 합니다. 의도한 큰 움직임(틸트·패닝)이 있는 클립일 수 있습니다 — 필요하면 최대 크롭을 직접 올리세요.` }] : [] };
         }
@@ -715,6 +780,12 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
       sendJson(res, 200, { frame: lastFrameTimings, preview: await framePv.stats().catch((e) => ({ error: e.message })), audio: await audioPv.stats() });
       return true;
     }
+    if (p === '/api/restore/pv-video') {
+      const pv = st.pv;
+      if (!pv || pv.status !== 'ready' || pv.key !== url.searchParams.get('k') || !fs.existsSync(pv.file)) { sendJson(res, 404, { error: '보정 미리보기 영상이 없습니다.', code: 'NO_PV' }); return true; }
+      sendRange(req, res, pv.file, 'video/mp4');
+      return true;
+    }
     const audio = p.match(/^\/api\/restore\/audio\/(orig|processed|removed)$/);
     if (audio) {
       if (!st.preview) sendJson(res, 404, { error: '미리듣기를 먼저 만드세요.', code: 'NO_PREVIEW' });
@@ -725,10 +796,21 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
       const src = st.project?.sources[0];
       if (!src || !st.info?.video.length) sendJson(res, 404, { error: '영상이 있는 원본을 먼저 여세요.', code: 'NO_VIDEO' });
       else {
-        // 브라우저가 못 여는 형식이면 표시 전용 H.264를 만들면서 앞부분부터 보낸다(browser_proxy.mjs serveProxy)
-        // 카메라 프록시가 있으면 그대로(바로 재생·소리 있음), 없으면 표시 전용 H.264를 만들면서 보낸다 — 영상에 음성이 없는 원본(P2)은 작업 음성을 넣어서
-        const disp = src.display_proxy && fs.existsSync(src.display_proxy) ? src.display_proxy : null;
-        await serveProxy(req, res, disp ? { id: `restore_${srcKey(src)}_cam`, proxy: disp } : { id: `restore_${srcKey(src)}`, proxy: src.path, audio: src.audio?.path }, path.join(workDir, 'restore-video'), { ffmpeg: requireTool('ffmpeg'), ffprobe: requireTool('ffprobe') });
+        // 복구 A/B는 양쪽 모두 같은 고화질 원본·색 범위·첫 기록 필드로 표시한다.
+        // 카메라 프록시는 같은 길이여도 색/대비가 다를 수 있어 보정 효과의 기준으로 쓰지 않는다(D-097).
+        const v = st.info.video[0];
+        if (v.hdr) {
+          sendJson(res, 400, { code: 'HDR_UNSUPPORTED', error: 'HDR 원본은 복구 비교용 SDR 재생 변환을 지원하지 않습니다. 임의로 톤매핑하지 않습니다.' });
+          return true;
+        }
+        const il = await frameInterlace(src.path);
+        const size = displaySize(v.width, v.height, 1280);
+        // 표시 변환이 아무것도 바꾸지 않는 원본(브라우저 재생 H.264 8bit 4:2:0 · progressive · limited range · 1280폭 이하)은
+        // 다시 인코딩하지 않고 원본 그대로 보낸다(D-100). 예전에는 8분 1280×720 MP4도 처음부터 CRF 15로 다시 만들어 바로 재생되지 않았다.
+        // 같은 원본·같은 색 범위·같은 크기이므로 D-097의 같은 기준 비교는 그대로다
+        const identity = !il.interlaced && !size.scaled && v.color_range !== 'pc' && !v.pix_fmt?.startsWith('yuvj') && await browserPlayable(requireTool('ffprobe'), src.path);
+        const displayFilter = identity ? undefined : chainPreviewDisplayFilter(v, il, size);
+        await serveProxy(req, res, { id: `restore_${srcKey(src)}`, proxy: src.path, audio: src.audio?.path, displayFilter }, path.join(workDir, 'restore-video'), { ffmpeg: requireTool('ffmpeg'), ffprobe: requireTool('ffprobe') });
       }
       return true;
     }

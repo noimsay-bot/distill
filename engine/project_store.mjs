@@ -7,7 +7,7 @@ import path from 'node:path';
 import { AUDIO_ALGORITHM_V2 } from './audio.mjs';
 import { DENOISE_ALGORITHM_V2 } from './denoise.mjs';
 import { EXPOSURE_ALGORITHM_V3 } from './exposure.mjs';
-import { STAB_ALGORITHM_V3 } from './stabilize_v2.mjs';
+import { STAB_ALGORITHM_V4 } from './stabilize_v2.mjs';
 import { sha256File } from './hash.mjs';
 import { inspect, videoTimestamps } from './media_io.mjs';
 import { WB_ALGORITHM_V3 } from './whitebalance.mjs';
@@ -31,8 +31,8 @@ export function defaultFilters() {
     // 새 프로젝트는 v2(정확한 전송 곡선). algorithm이 없는 예전 프로젝트는 v1(재현성, D-050)
     // 새 프로젝트는 v3(D-078 — 현장 색감 보존, 기준 영역 측정, 영역·인물은 잔여만). algorithm이 없는 예전 프로젝트는 v1, v2로 저장된 것은 v2 그대로
     { id: 'white_balance', enabled: false, params: { algorithm: WB_ALGORITHM_V3, temperature: 0, tint: 0, assume_color: null, regions: [] } },
-    // 새 프로젝트는 v2(D-077: 보정 제외·헤드룸 보호 기본 켬). algorithm이 없는 예전 프로젝트는 v1(재현성)
-    { id: 'stabilize', enabled: false, params: { algorithm: STAB_ALGORITHM_V3, mode: 'smooth', smoothing: 1.5, max_crop: 8, headroom_protect: true, auto_intent: true, exclude_ranges: [], analysis: null } },
+    // 새 프로젝트는 v4(D-096: 헤드룸 보호 = 머리끝이 잘리지 않음, 기본 꺼짐 — 필요할 때 켬). algorithm이 없는 예전 프로젝트는 v1, 저장된 v2·v3는 그대로(재현성)
+    { id: 'stabilize', enabled: false, params: { algorithm: STAB_ALGORITHM_V4, mode: 'smooth', smoothing: 1.5, max_crop: 8, headroom_protect: false, auto_intent: true, exclude_ranges: [], analysis: null } },
   ];
 }
 

@@ -1,0 +1,54 @@
+{
+ "label": "mp4_8min",
+ "media": "C:/Users/Jnote/Downloads/얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4",
+ "frames": 300,
+ "sha256_before": "37870b5c418415e17dcbbb9d0c3a30d6ab1b3388e3173654b41d59bd49ce9f80",
+ "decode": {
+  "filmcraft": {
+   "code": 0,
+   "ms": 1101,
+   "out": "300 frames in 0.80s → 372.8 fps (sequential, via Mp4Source)\n½-res linear conversion 640x360: 10.3 ms\n"
+  },
+  "ffmpeg": {
+   "code": 0,
+   "ms": 518,
+   "out": "",
+   "fps": 579.2
+  },
+  "ffmpeg_rawpipe": {
+   "code": 0,
+   "ms": 795,
+   "out": "",
+   "fps": 377.4
+  }
+ },
+ "playback_proxy": {
+  "identity": true,
+  "displayFilter": null,
+  "state_ms": 3,
+  "reencoded": false,
+  "file_is_source": true
+ },
+ "chain_preview": {
+  "ok": true,
+  "frames": 150,
+  "seconds": 5,
+  "ms": 17024,
+  "first_progress_ms": 1725,
+  "bytes": 2314779,
+  "realtime_x": 0.294,
+  "result": {
+   "file": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\out\\mp4_8min\\chain_preview.mp4",
+   "start": 7801,
+   "count": 150,
+   "fps_num": 30000,
+   "fps_den": 1001,
+   "width": 960,
+   "height": 540,
+   "skipped": [],
+   "version": 3
+  }
+ },
+ "sha256_after": "37870b5c418415e17dcbbb9d0c3a30d6ab1b3388e3173654b41d59bd49ce9f80",
+ "source_unchanged": true
+}

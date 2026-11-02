@@ -1,0 +1,834 @@
+{
+ "tag": "fc_native_synth",
+ "video": "../media/synth_avci_1080i_422p10.mxf",
+ "wavs": [],
+ "exe": "D:/filmcraft-aprime/vanilla_bin/filmcraft.exe",
+ "frames": 120,
+ "started": "2026-10-28T03:57:21.093Z",
+ "steps": [
+  {
+   "name": "import",
+   "ok": true,
+   "ms": 28,
+   "v": {
+    "errors": [],
+    "items": [
+     1
+    ]
+   }
+  },
+  {
+   "name": "status_after_import",
+   "ok": true,
+   "ms": 25,
+   "v": [
+    {
+     "identity": {
+      "fingerprint": "da2fe7702559df39",
+      "size": 6158393
+     },
+     "item": 1,
+     "name": "synth_avci_1080i_422p10.mxf",
+     "path": "../media/synth_avci_1080i_422p10.mxf",
+     "proxy": null,
+     "status": "online"
+    }
+   ]
+  },
+  {
+   "name": "source_open",
+   "ok": true,
+   "ms": 39,
+   "v": null
+  },
+  {
+   "name": "shot_source",
+   "ok": true,
+   "ms": 425,
+   "v": {
+    "height": 1000,
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\fc_native_synth.source.png",
+    "width": 1600
+   }
+  },
+  {
+   "name": "new_sequence",
+   "ok": true,
+   "ms": 7,
+   "v": {
+    "clips": [
+     6,
+     7
+    ],
+    "sequence": 4
+   }
+  },
+  {
+   "name": "inspect",
+   "ok": true,
+   "ms": 130,
+   "v": {
+    "audio": [
+     {
+      "enabled": true,
+      "id": 3,
+      "items": [
+       {
+        "clip": 7,
+        "duration": 1017080064000,
+        "durationFrames": 120,
+        "effects": [
+         {
+          "effect": "volume",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "bypass": {
+            "keyframes": 0,
+            "value": "Bool(false)"
+           },
+           "level": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         },
+         {
+          "effect": "channel_volume",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "bypass": {
+            "keyframes": 0,
+            "value": "Bool(false)"
+           },
+           "left": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "right": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         },
+         {
+          "effect": "panner",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "balance": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         }
+        ],
+        "enabled": true,
+        "end": 1017080064000,
+        "endFrame": 120,
+        "gainDb": 0,
+        "item": 1,
+        "label": "Iris",
+        "link": 5,
+        "name": "synth_avci_1080i_422p10.mxf",
+        "reverse": false,
+        "sourceIn": 0,
+        "sourceOut": 1017080064000,
+        "speed": 1,
+        "start": 0,
+        "startFrame": 0
+       }
+      ],
+      "label": null,
+      "locked": false,
+      "muted": false,
+      "name": "Audio 1",
+      "solo": false,
+      "syncLock": true,
+      "transitions": []
+     }
+    ],
+    "duration": 1017080064000,
+    "durationFrames": 120,
+    "gapSelection": null,
+    "id": 4,
+    "in": null,
+    "markers": [],
+    "name": "synth_avci_1080i_422p10.mxf",
+    "out": null,
+    "playhead": null,
+    "selection": [],
+    "settings": {
+     "audio_master": "Stereo",
+     "color": {
+      "auto_tone_map": true,
+      "wide_gamut": false,
+      "working": "Rec709"
+     },
+     "drop_frame": false,
+     "frame_rate": {
+      "den": 1001,
+      "num": 30000
+     },
+     "height": 1080,
+     "max_bit_depth": false,
+     "max_render_quality": false,
+     "par": [
+      4,
+      3
+     ],
+     "preset": "1440x1080 29.97",
+     "preview_codec": "ProRes 422",
+     "sample_rate": 48000,
+     "width": 1440,
+     "working_space": "Rec. 709"
+    },
+    "split": {
+     "audioIn": null,
+     "audioOut": null,
+     "videoIn": null,
+     "videoOut": null
+    },
+    "transitionSelection": [],
+    "video": [
+     {
+      "enabled": true,
+      "id": 2,
+      "items": [
+       {
+        "clip": 6,
+        "duration": 1017080064000,
+        "durationFrames": 120,
+        "effects": [
+         {
+          "effect": "motion",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "anchor": {
+            "keyframes": 0,
+            "value": "Vec2(Vec2 { x: 720.0, y: 540.0 })"
+           },
+           "anti_flicker": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "position": {
+            "keyframes": 0,
+            "value": "Vec2(Vec2 { x: 720.0, y: 540.0 })"
+           },
+           "rotation": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "scale": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           },
+           "scale_width": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           },
+           "uniform_scale": {
+            "keyframes": 0,
+            "value": "Bool(true)"
+           }
+          }
+         },
+         {
+          "effect": "opacity",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "blend": {
+            "keyframes": 0,
+            "value": "Choice(0)"
+           },
+           "opacity": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           }
+          }
+         },
+         {
+          "effect": "time_remap",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "speed": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           }
+          }
+         }
+        ],
+        "enabled": true,
+        "end": 1017080064000,
+        "endFrame": 120,
+        "gainDb": 0,
+        "item": 1,
+        "label": "Iris",
+        "link": 5,
+        "name": "synth_avci_1080i_422p10.mxf",
+        "reverse": false,
+        "sourceIn": 0,
+        "sourceOut": 1017080064000,
+        "speed": 1,
+        "start": 0,
+        "startFrame": 0
+       }
+      ],
+      "label": null,
+      "locked": false,
+      "muted": false,
+      "name": "Video 1",
+      "solo": false,
+      "syncLock": true,
+      "transitions": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "seek_start",
+   "ok": true,
+   "ms": 90,
+   "v": {
+    "ms": 39,
+    "monitor": {
+     "frame": 0,
+     "playheadFrame": 0,
+     "projectRevision": 4,
+     "revision": 4
+    }
+   }
+  },
+  {
+   "name": "seek_mid",
+   "ok": true,
+   "ms": 200,
+   "v": {
+    "ms": 133,
+    "monitor": {
+     "frame": 60,
+     "playheadFrame": 60,
+     "projectRevision": 4,
+     "revision": 4
+    }
+   }
+  },
+  {
+   "name": "seek_end",
+   "ok": true,
+   "ms": 207,
+   "v": {
+    "ms": 184,
+    "monitor": {
+     "frame": 119,
+     "playheadFrame": 119,
+     "projectRevision": 4,
+     "revision": 4
+    }
+   }
+  },
+  {
+   "name": "seek_mid_again",
+   "ok": true,
+   "ms": 64,
+   "v": {
+    "ms": 58,
+    "monitor": {
+     "frame": 60,
+     "playheadFrame": 60,
+     "projectRevision": 4,
+     "revision": 4
+    }
+   }
+  },
+  {
+   "name": "seek_mid_plus1",
+   "ok": true,
+   "ms": 129,
+   "v": {
+    "ms": 121,
+    "monitor": {
+     "frame": 61,
+     "playheadFrame": 61,
+     "projectRevision": 4,
+     "revision": 4
+    }
+   }
+  },
+  {
+   "name": "status_after_seeks",
+   "ok": true,
+   "ms": 7,
+   "v": [
+    {
+     "identity": {
+      "fingerprint": "da2fe7702559df39",
+      "size": 6158393
+     },
+     "item": 1,
+     "name": "synth_avci_1080i_422p10.mxf",
+     "path": "../media/synth_avci_1080i_422p10.mxf",
+     "proxy": null,
+     "status": "unreadable"
+    }
+   ]
+  },
+  {
+   "name": "shot_program_mid",
+   "ok": true,
+   "ms": 463,
+   "v": {
+    "height": 1000,
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\fc_native_synth.program_mid.png",
+    "width": 1600
+   }
+  },
+  {
+   "name": "os_screen_mid",
+   "ok": true,
+   "ms": 2109,
+   "v": "ok"
+  },
+  {
+   "name": "export_frame_mid",
+   "ok": true,
+   "ms": 2200,
+   "v": {
+    "depth": 8,
+    "height": 1080,
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\fc_native_synth.frame_mid.png",
+    "target": "program",
+    "time": 508540032000,
+    "width": 1440
+   }
+  },
+  {
+   "name": "play",
+   "ok": true,
+   "ms": 10074,
+   "v": {
+    "wall_s": 10.04,
+    "end_frame": 119,
+    "shown": 119,
+    "dropped": 1,
+    "drop_rate": 0.0083,
+    "playback": {
+     "audio": {
+      "callbacks": 400,
+      "minLeadMs": 160,
+      "missingFrames": 0,
+      "underruns": 0
+     },
+     "draftDecode": false,
+     "dropRate": 0.008333333333333333,
+     "dropped": 1,
+     "playing": false,
+     "resolution": "1/2",
+     "shown": 119,
+     "speed": 1
+    },
+    "audio": null,
+    "frames": {
+     "cache": {
+      "imageMB": 210.10184,
+      "images": 138,
+      "planMB": 0,
+      "plans": 0
+     },
+     "cancelled": 0,
+     "decodeMs": {
+      "mean": 4.773205797101449,
+      "p50": 0.5411999821662903,
+      "p95": 14.138999938964844
+     },
+     "failedJobs": 0,
+     "jobMsMean": 39.28657898550724,
+     "jobs": 138,
+     "prefetchJobs": 130,
+     "previewJobs": 0,
+     "queued": 0,
+     "renderCostMs": 7.675987803733896,
+     "renderMs": {
+      "mean": 34.51337318840577,
+      "p50": 21.778900146484375,
+      "p95": 104.9437026977539
+     },
+     "requestHitRate": 0.9612685938815605,
+     "workers": 6
+    }
+   }
+  }
+ ],
+ "graphics": "dx12",
+ "startup_ms": 5396,
+ "pid": 21840,
+ "display": {
+  "resolution": "1/2",
+  "draftDecode": false,
+  "workers": 6
+ },
+ "resources_after_play": [
+  {
+   "pid": 21840,
+   "ppid": 6992,
+   "name": "filmcraft.exe",
+   "ws_mb": 557.5,
+   "peak_ws_mb": 566.1,
+   "cpu_s": 11.11
+  }
+ ],
+ "sequence": {
+  "audio": [
+   {
+    "enabled": true,
+    "id": 3,
+    "items": [
+     {
+      "clip": 7,
+      "duration": 1017080064000,
+      "durationFrames": 120,
+      "effects": [
+       {
+        "effect": "volume",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "bypass": {
+          "keyframes": 0,
+          "value": "Bool(false)"
+         },
+         "level": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       },
+       {
+        "effect": "channel_volume",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "bypass": {
+          "keyframes": 0,
+          "value": "Bool(false)"
+         },
+         "left": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "right": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       },
+       {
+        "effect": "panner",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "balance": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       }
+      ],
+      "enabled": true,
+      "end": 1017080064000,
+      "endFrame": 120,
+      "gainDb": 0,
+      "item": 1,
+      "label": "Iris",
+      "link": 5,
+      "name": "synth_avci_1080i_422p10.mxf",
+      "reverse": false,
+      "sourceIn": 0,
+      "sourceOut": 1017080064000,
+      "speed": 1,
+      "start": 0,
+      "startFrame": 0
+     }
+    ],
+    "label": null,
+    "locked": false,
+    "muted": false,
+    "name": "Audio 1",
+    "solo": false,
+    "syncLock": true,
+    "transitions": []
+   }
+  ],
+  "duration": 1017080064000,
+  "durationFrames": 120,
+  "gapSelection": null,
+  "id": 4,
+  "in": null,
+  "markers": [],
+  "name": "synth_avci_1080i_422p10.mxf",
+  "out": null,
+  "playhead": null,
+  "selection": [],
+  "settings": {
+   "audio_master": "Stereo",
+   "color": {
+    "auto_tone_map": true,
+    "wide_gamut": false,
+    "working": "Rec709"
+   },
+   "drop_frame": false,
+   "frame_rate": {
+    "den": 1001,
+    "num": 30000
+   },
+   "height": 1080,
+   "max_bit_depth": false,
+   "max_render_quality": false,
+   "par": [
+    4,
+    3
+   ],
+   "preset": "1440x1080 29.97",
+   "preview_codec": "ProRes 422",
+   "sample_rate": 48000,
+   "width": 1440,
+   "working_space": "Rec. 709"
+  },
+  "split": {
+   "audioIn": null,
+   "audioOut": null,
+   "videoIn": null,
+   "videoOut": null
+  },
+  "transitionSelection": [],
+  "video": [
+   {
+    "enabled": true,
+    "id": 2,
+    "items": [
+     {
+      "clip": 6,
+      "duration": 1017080064000,
+      "durationFrames": 120,
+      "effects": [
+       {
+        "effect": "motion",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "anchor": {
+          "keyframes": 0,
+          "value": "Vec2(Vec2 { x: 720.0, y: 540.0 })"
+         },
+         "anti_flicker": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "position": {
+          "keyframes": 0,
+          "value": "Vec2(Vec2 { x: 720.0, y: 540.0 })"
+         },
+         "rotation": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "scale": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         },
+         "scale_width": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         },
+         "uniform_scale": {
+          "keyframes": 0,
+          "value": "Bool(true)"
+         }
+        }
+       },
+       {
+        "effect": "opacity",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "blend": {
+          "keyframes": 0,
+          "value": "Choice(0)"
+         },
+         "opacity": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         }
+        }
+       },
+       {
+        "effect": "time_remap",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "speed": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         }
+        }
+       }
+      ],
+      "enabled": true,
+      "end": 1017080064000,
+      "endFrame": 120,
+      "gainDb": 0,
+      "item": 1,
+      "label": "Iris",
+      "link": 5,
+      "name": "synth_avci_1080i_422p10.mxf",
+      "reverse": false,
+      "sourceIn": 0,
+      "sourceOut": 1017080064000,
+      "speed": 1,
+      "start": 0,
+      "startFrame": 0
+     }
+    ],
+    "label": null,
+    "locked": false,
+    "muted": false,
+    "name": "Video 1",
+    "solo": false,
+    "syncLock": true,
+    "transitions": []
+   }
+  ]
+ },
+ "resources_end": [
+  {
+   "pid": 21840,
+   "ppid": 6992,
+   "name": "filmcraft.exe",
+   "ws_mb": 557.5,
+   "peak_ws_mb": 566.1,
+   "cpu_s": 11.14
+  }
+ ],
+ "final_perf": {
+  "decode": {
+   "cacheBudgetMB": 1073.741824,
+   "cacheHitRate": 0,
+   "cacheHits": 0,
+   "cacheMB": 0,
+   "cacheMisses": 125,
+   "decodeMs": 44.682,
+   "decodeMsPerSample": 0,
+   "draftFrames": 0,
+   "evicted": 0,
+   "framesDecoded": 0,
+   "h264Threads": 8,
+   "hardware": {
+    "backend": "Media Foundation",
+    "declined": 0,
+    "enabled": true,
+    "fallbacks": 0,
+    "frames": 0,
+    "sessions": 0,
+    "softwareFrames": 0
+   },
+   "liveDecoders": 1,
+   "planePoolMB": 49.91248,
+   "planesReused": 116,
+   "requests": 125,
+   "samplesDecoded": 0,
+   "samplesSkipped": 0,
+   "seeks": 9
+  },
+  "export": {
+   "hardware": {
+    "declined": 0,
+    "frames": 0,
+    "sessions": 0
+   },
+   "stages": {
+    "audioMs": 0,
+    "convertMs": 0,
+    "encodeMs": 0,
+    "finishMs": 0,
+    "loudnessMs": 0,
+    "muxMs": 0,
+    "renderMs": 0,
+    "setupMs": 0,
+    "waitMs": 0
+   }
+  },
+  "frames": {
+   "cache": {
+    "imageMB": 210.10184,
+    "images": 138,
+    "planMB": 0,
+    "plans": 0
+   },
+   "cancelled": 0,
+   "decodeMs": {
+    "mean": 4.773205797101449,
+    "p50": 0.5411999821662903,
+    "p95": 14.138999938964844
+   },
+   "failedJobs": 0,
+   "jobMsMean": 39.28657898550724,
+   "jobs": 138,
+   "prefetchJobs": 130,
+   "previewJobs": 0,
+   "queued": 0,
+   "renderCostMs": 7.675987803733896,
+   "renderMs": {
+    "mean": 34.51337318840577,
+    "p50": 21.778900146484375,
+    "p95": 104.9437026977539
+   },
+   "requestHitRate": 0.9613986013986014,
+   "workers": 6
+  },
+  "gpu": null,
+  "jobs": {
+   "running": 0,
+   "total": 0
+  },
+  "media": {
+   "openSources": 1
+  },
+  "monitor": {
+   "frame": 119,
+   "playheadFrame": 119,
+   "projectRevision": 4,
+   "revision": 4
+  },
+  "playback": {
+   "audio": {
+    "callbacks": 400,
+    "minLeadMs": 160,
+    "missingFrames": 0,
+    "underruns": 0
+   },
+   "draftDecode": false,
+   "dropRate": 0.008333333333333333,
+   "dropped": 1,
+   "playing": false,
+   "resolution": "1/2",
+   "shown": 119,
+   "speed": 1
+  },
+  "process": {
+   "cpuS": 11.15625
+  },
+  "ui": {
+   "fps": 26.595548629760742,
+   "frameMs": 37.60027717123263
+  }
+ },
+ "gui_log_tail": "2026-10-28T03:57:21.191Z INFO  [main] filmcraft: FilmCraft 0.13.0 (windows x86_64)\n2026-10-28T03:57:21.197Z INFO  [main] filmcraft: log file C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\work\\fcdata\\gui2_fc_native_synth\\Local\\filmcraft-data\\Logs\\filmcraft.log\n2026-10-28T03:57:21.198Z INFO  [main] filmcraft: hardware decoding: Available(\"Media Foundation\")\n2026-10-28T03:57:21.201Z INFO  [main] filmcraft::graphics: graphics mode dx12 chosen with --graphics\n2026-10-28T03:57:21.206Z INFO  [nvenc-hevc-probe] filmcraft_platform::nvenc: no hardware HEVC encoder: the NVIDIA driver's NVENC (8.1) is older than 12.1\n2026-10-28T03:57:26.062Z ERROR [main] wgpu::backend::wgpu_core: Shader translation error for stage ShaderStages(COMPUTE): FXC D3DCompile error (지정되지 않은 오류입니다. (0x80004005)): internal error: compilation aborted unexpectedly\n\u0000\n2026-10-28T03:57:26.062Z ERROR [main] wgpu::backend::wgpu_core: Please report it to https://github.com/gfx-rs/wgpu\n2026-10-28T03:57:26.062Z ERROR [main] filmcraft_ui_egui::app::gpu: GPU error, switching to the CPU compositor: Validation Error\n\nCaused by:\n  In Device::create_compute_pipeline, label = 'fx'\n    Internal error: FXC D3DCompile error (지정되지 않은 오류입니다. (0x80004005)): internal error: compilation aborted unexpectedly\n\u0000\n2026-10-28T03:57:26.351Z ERROR [main] filmcraft_ui_egui::app::gpu: GPU compositor failed to initialise; compositing on the CPU\nfilmcraft: control server listening on 127.0.0.1:47390\n2026-10-28T03:57:28.260Z WARN  [filmcraft-frames-1] filmcraft_engine::media_pool: media unreadable: ../media/synth_avci_1080i_422p10.mxf: H.264: interlaced (field / MBAFF) coding\n",
+ "sources_unchanged": {
+  "synth_avci_1080i_422p10.mxf": true
+ }
+}

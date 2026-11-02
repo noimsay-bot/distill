@@ -1,0 +1,56 @@
+{
+  "results": [
+    {
+      "kind": "primary",
+      "hook": "mutation when output hashing starts, after deep source validation",
+      "hook_fired": true,
+      "same_size": true,
+      "source_hash_changed": true,
+      "reuse_accepted": true,
+      "reuse_error": null,
+      "independent_deep_validation": {
+        "ok": false,
+        "issues": [
+          {
+            "code": "SOURCE_CHANGED",
+            "source_id": "src1",
+            "message": "원본 SHA-256이 다릅니다: C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-r1-race-fix-2026-10-26\\race-work-6PpAfP\\primary.mp4"
+          }
+        ]
+      },
+      "output_unchanged": true,
+      "report_unchanged": true
+    },
+    {
+      "kind": "companion",
+      "hook": "mutation when output hashing starts, after deep source validation",
+      "hook_fired": true,
+      "same_size": true,
+      "source_hash_changed": true,
+      "reuse_accepted": true,
+      "reuse_error": null,
+      "independent_deep_validation": {
+        "ok": false,
+        "issues": [
+          {
+            "code": "SOURCE_CHANGED",
+            "source_id": "src1",
+            "message": "원본 음성(작업용 파일)이 바뀌었습니다: C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-r1-race-fix-2026-10-26\\race-work-6PpAfP\\companion.wav"
+          }
+        ]
+      },
+      "output_unchanged": true,
+      "report_unchanged": true
+    }
+  ],
+  "fixture_unchanged": true,
+  "fixture_sha256": "b38b241d8eece590420278e458b9dbe90b98244da2c47e9f9fe48cab8fce4d73",
+  "audit": {
+    "ok": true,
+    "findings": []
+  },
+  "tools": {
+    "ffmpeg": "C:\\Program Files\\Shotcut\\ffmpeg.exe",
+    "ffprobe": "C:\\Program Files\\Shotcut\\ffprobe.exe"
+  }
+}

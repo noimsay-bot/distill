@@ -1,0 +1,152 @@
+{
+ "at": "2026-10-30T03:58:10.627Z",
+ "all_ok": true,
+ "rows": [
+  {
+   "name": "orig",
+   "ok": true,
+   "got": {
+    "frames": 300,
+    "beep_ms": 0.021,
+    "contract": {
+     "media_time_zero_s": 0,
+     "frames_from": "video_pts",
+     "audio": [
+      {
+       "index": 1,
+       "start_s": 0,
+       "offset_samples": 0,
+       "sample_format": "f32 (decoded, not downsampled)"
+      }
+     ],
+     "separate_audio": "rejected",
+     "supported": "CFR video, embedded audio without PTS gaps"
+    },
+    "start_timecode_frames": null
+   },
+   "expect": {
+    "frames": 300,
+    "beep_ms": 0
+   }
+  },
+  {
+   "name": "audio_late_120ms",
+   "ok": true,
+   "got": {
+    "frames": 300,
+    "beep_ms": 120.021,
+    "contract": {
+     "media_time_zero_s": 0,
+     "frames_from": "video_pts",
+     "audio": [
+      {
+       "index": 1,
+       "start_s": 0.12,
+       "offset_samples": 5760,
+       "sample_format": "f32 (decoded, not downsampled)"
+      }
+     ],
+     "separate_audio": "rejected",
+     "supported": "CFR video, embedded audio without PTS gaps"
+    },
+    "start_timecode_frames": null
+   },
+   "expect": {
+    "frames": 300,
+    "beep_ms": 120
+   }
+  },
+  {
+   "name": "audio_early_120ms",
+   "ok": true,
+   "got": {
+    "frames": 300,
+    "beep_ms": -119.979,
+    "contract": {
+     "media_time_zero_s": 0.12,
+     "frames_from": "video_pts",
+     "audio": [
+      {
+       "index": 1,
+       "start_s": 0,
+       "offset_samples": -5760,
+       "sample_format": "f32 (decoded, not downsampled)"
+      }
+     ],
+     "separate_audio": "rejected",
+     "supported": "CFR video, embedded audio without PTS gaps"
+    },
+    "start_timecode_frames": null
+   },
+   "expect": {
+    "frames": 300,
+    "beep_ms": -120
+   }
+  },
+  {
+   "name": "both_start_500ms",
+   "ok": true,
+   "got": {
+    "frames": 300,
+    "beep_ms": 0.021,
+    "contract": {
+     "media_time_zero_s": 0.5,
+     "frames_from": "video_pts",
+     "audio": [
+      {
+       "index": 1,
+       "start_s": 0.5,
+       "offset_samples": 0,
+       "sample_format": "f32 (decoded, not downsampled)"
+      }
+     ],
+     "separate_audio": "rejected",
+     "supported": "CFR video, embedded audio without PTS gaps"
+    },
+    "start_timecode_frames": null
+   },
+   "expect": {
+    "frames": 300,
+    "beep_ms": 0
+   }
+  },
+  {
+   "name": "aac_mp4_editlist",
+   "ok": true,
+   "got": {
+    "frames": 300,
+    "beep_ms": 0.021,
+    "contract": {
+     "media_time_zero_s": 0,
+     "frames_from": "video_pts",
+     "audio": [
+      {
+       "index": 1,
+       "start_s": 0,
+       "offset_samples": 0,
+       "sample_format": "f32 (decoded, not downsampled)"
+      }
+     ],
+     "separate_audio": "rejected",
+     "supported": "CFR video, embedded audio without PTS gaps"
+    },
+    "start_timecode_frames": null
+   },
+   "expect": {
+    "frames": 300,
+    "beep_ms": 0
+   }
+  },
+  {
+   "name": "audio_gap_200ms_mid",
+   "ok": true,
+   "got": {
+    "reject": "UNSUPPORTED_AUDIO_TIMELINE",
+    "error": "음성 0 시간축 gap 199.667ms @5.013333333333334s 외 0곳"
+   },
+   "expect": {
+    "reject": "UNSUPPORTED_AUDIO_TIMELINE"
+   }
+  }
+ ]
+}

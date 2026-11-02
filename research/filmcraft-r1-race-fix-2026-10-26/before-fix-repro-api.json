@@ -1,0 +1,11 @@
+{
+  "hook_fired": true,
+  "same_size": true,
+  "source_hash_changed": true,
+  "job": {
+    "ok": true,
+    "stage": "reused",
+    "error": null
+  },
+  "fixture_unchanged": true
+}

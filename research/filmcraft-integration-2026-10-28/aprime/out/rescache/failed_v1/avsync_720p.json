@@ -1,0 +1,45 @@
+{
+ "label": "avsync_720p",
+ "out": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\work\\rescache\\avsync_720p.df39d41a50b2.mkv",
+ "ffmpeg_code": 0,
+ "ffmpeg_err": "",
+ "start": 0,
+ "count": 300,
+ "applied": true,
+ "build_ms": 194011,
+ "per_frame_ms": 646.7,
+ "process_ms_total": 93199,
+ "bytes": 1497865,
+ "output": {
+  "codec": "ffv1",
+  "pix_fmt": "yuv420p",
+  "field_order": "progressive",
+  "sar": "1:1",
+  "fps": "30000/1001",
+  "color": [
+   "tv",
+   "bt709",
+   null,
+   null
+  ],
+  "audio": [
+   "pcm_s16le 1ch 48000"
+  ],
+  "frames": 300
+ },
+ "lossless_check": [
+  {
+   "n": 0,
+   "identical": false
+  },
+  {
+   "n": 150,
+   "identical": false
+  },
+  {
+   "n": 299,
+   "identical": true
+  }
+ ],
+ "source_unchanged": true
+}

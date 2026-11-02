@@ -1,0 +1,18 @@
+{
+  "all_items_preserved_except_requested_parameters_and_history": true,
+  "active": 1,
+  "integrity": [
+    {
+      "name": "0155D5",
+      "sha256": "b44bf73ec3bac18e3c6704d946d7d5fd7b3b42139057aa0f8017f4bc8eb776f7",
+      "audio_sha256": "fcf83c58a508a310f1ebfd214ec40e14c69bc2faf2aa497d6bd142938c96594c",
+      "unchanged": true
+    },
+    {
+      "name": "0153K1",
+      "sha256": "70ad9859c9d343e158d9c4a37743bf76191422a4993bb978c1413e518564d856",
+      "audio_sha256": "027c5a0b92b0b8bbfc07a4b935b3f922b4c34961405a77f79deb50a0896122fa",
+      "unchanged": true
+    }
+  ]
+}

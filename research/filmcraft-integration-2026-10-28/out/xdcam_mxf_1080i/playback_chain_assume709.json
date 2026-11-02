@@ -1,0 +1,28 @@
+{
+ "label": "xdcam_mxf_1080i",
+ "media": "D:/[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+ "frames": 300,
+ "sha256_before": "7453b274094481bbab97d99e3fdfe62ae67eb6bbe84bb1fc0c9490f8266b0d6c",
+ "chain_preview": {
+  "ok": true,
+  "frames": 150,
+  "seconds": 5,
+  "ms": 30991,
+  "first_progress_ms": 2317,
+  "bytes": 1780591,
+  "realtime_x": 0.161,
+  "result": {
+   "file": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\out\\xdcam_mxf_1080i\\chain_preview.mp4",
+   "start": 550,
+   "count": 150,
+   "fps_num": 30000,
+   "fps_den": 1001,
+   "width": 960,
+   "height": 540,
+   "skipped": [],
+   "version": 3
+  }
+ },
+ "sha256_after": "7453b274094481bbab97d99e3fdfe62ae67eb6bbe84bb1fc0c9490f8266b0d6c",
+ "source_unchanged": true
+}

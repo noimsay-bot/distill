@@ -350,7 +350,7 @@ async function checkFive(t, src, name, { off = [] } = {}) {
   const rep = await renderProject(p, out);
   const ms = Math.round(performance.now() - t0);
   const pl = rep.pipeline.join(' | ');
-  const want = { audio: 'separation', dn: 'nrs-temporal-spatial-2', wb: 'nrs-white-balance-3', expo: 'nrs-masked-exposure-3', stab: 'nrs-stabilize-3' };
+  const want = { audio: 'separation', dn: 'nrs-temporal-spatial-2', wb: 'nrs-white-balance-3', expo: 'nrs-masked-exposure-3', stab: 'nrs-stabilize-4' }; // 새 프로젝트 기본 v4(D-096)
   for (const [k, s] of Object.entries(want)) assert.equal(pl.includes(s) || (k === 'audio' && !!rep.separation), !off.includes(k), `${name}: ${k} 단계 ${off.includes(k) ? '남음' : '없음'} — ${pl}`);
   assert.equal(await sha256File(src.file), before);
   const outPts = await videoTimestamps(out);

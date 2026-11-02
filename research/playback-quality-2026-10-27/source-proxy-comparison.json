@@ -1,0 +1,8 @@
+{
+  "slope": 0.8548869390309667,
+  "offset": 16.967679786576255,
+  "mae": 11.471319444444445,
+  "sourceMean": 54.55680989583333,
+  "proxyMean": 43.96970920138889,
+  "description": "Red-channel fit: decoded source = slope * camera proxy + offset; same nominal timestamp, no restoration applied. Not a color calibration."
+}

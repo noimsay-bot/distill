@@ -1,0 +1,70 @@
+{
+  "now": "test-media/quality/quality-2026-10-26T04-50-48-369Z.json",
+  "baseline": "research/filmcraft-review-fixes-2026-10-25/quality-comparison.json (after = quality-2026-10-25T12-37-54-930Z.json, D: PC — 원본 JSON은 이 PC에 없음)",
+  "note": "판정은 이름별 비교. 측정값은 원본 JSON이 없어 docs/TEST_REPORT.md D-084 기록 수치와 대조: 자음 v2@48k 마찰 -33.3·파열 -38.4, v3@48k 파열 -10.1, v3@44.1k 마찰 -10.0·파열 -11.1dB; 헤드룸 기본 장면 미측정 흔들림만 1·노이즈 끔 3·자동 검출 1, 교차 장면 전체 13·노이즈 끔 38·자동 검출 8, 손실 0 — 모두 같음",
+  "counts": {
+    "pass": 3,
+    "fail": 5,
+    "skip": 0,
+    "todo": 0
+  },
+  "all_same_verdict": true,
+  "items": [
+    {
+      "name": "품질: 음성 보존 — v2@48000 대역 잡음 자음(기존 통합 시험 자료): 자음·어미·작은 말 유성음 대비 기준 안, 쉼 잡음 ≥ 6dB 감소",
+      "baseline_2026_10_25": "fail",
+      "now": "fail",
+      "same_verdict": true,
+      "error": "기준 미달: fricatives -33.3dB < -6dB, bursts -38.4dB < -6dB"
+    },
+    {
+      "name": "품질: 음성 보존 — v3@48000 성도 공명·모음 전이 자음: 자음·어미·작은 말 유성음 대비 기준 안, 쉼 잡음 ≥ 6dB 감소",
+      "baseline_2026_10_25": "fail",
+      "now": "fail",
+      "same_verdict": true,
+      "error": "기준 미달: bursts -10.1dB < -6dB"
+    },
+    {
+      "name": "품질: 음성 보존 — v3@44100 성도 공명 자음 + 44.1kHz 원본(엔진 앞뒤 리샘플): 자음·어미·작은 말 유성음 대비 기준 안, 쉼 잡음 ≥ 6dB 감소",
+      "baseline_2026_10_25": "fail",
+      "now": "fail",
+      "same_verdict": true,
+      "error": "기준 미달: fricatives -10dB < -6dB, bursts -11.1dB < -6dB"
+    },
+    {
+      "name": "품질: 다섯 기능 — 실제 최종 출력 헤드룸(모든 인물: 머리 위 닿음·작은 여백·원본부터 잘림·움직임·검출 유실, 변환식·픽셀 따로)",
+      "baseline_2026_10_25": "fail",
+      "now": "fail",
+      "same_verdict": true,
+      "error": "only_stab 실제 출력 픽셀 unmeasured {\"loss\":[],\"unmeasured\":1,\"reasons\":{\"p1:no_background_above_source_boundary+scale_unavailable\":1}} / all-dn 실제 출력 픽셀 unmeasured {\"loss\":[],\"unmeasured\":3,\"reasons\":{\"p1:no_background_above_source_boundary+scale_unavailable\":3}} / all_autoheads 실제 출력 픽셀 unmeasured {\"loss\":[],\"unmeasured\":1,\"reasons\":{\"p1:no_background_above_source_boundary+scale_inconsistent\":1}}"
+    },
+    {
+      "name": "품질: 다인물 높이 교차 — 두 번째 사람이 가장 위·원본부터 잘림, 실제 최종 출력 헤드룸(모든 인물)",
+      "baseline_2026_10_25": "fail",
+      "now": "fail",
+      "same_verdict": true,
+      "error": "all 실제 출력 픽셀 unmeasured {\"loss\":[],\"unmeasured\":13,\"reasons\":{\"p2:no_background_above_source_boundary+inner_edges_not_found(edge_outside_source,output_too_few_columns)\":13}} / all-dn 실제 출력 픽셀 unmeasured {\"loss\":[],\"unmeasured\":38,\"reasons\":{\"p1:no_background_above_source_boundary+scale_unavailable\":14,\"p2:no_background_above_source_boundary+scale_unavailable\":11,\"p2:no_background_above_source_boundary+inner_edges_not_found(edge_outside_source,output_too_few_columns)\":13}} / all_autoheads 실제 출력 픽셀 unmeasured {\"loss\":[],\"unmeasured\":8,\"reasons\":{\"p1:no_background_above_source_boundary+scale_unavailable\":1,\"p1:no_background_above_source_boundary+scale_inconsistent\":1,\"p2:no_background_above_source_boundary+scale_unavailable\":2,\"p2:no_background_above_source_boundary+inner_edges_not_found(edge_outside_source,output_too_few_columns)\":4}}"
+    },
+    {
+      "name": "품질: 판정 경로 확인 — 수동 경로 실제 출력에서 두 번째 사람만 잘린 사본은 전체 실패",
+      "baseline_2026_10_25": "pass",
+      "now": "pass",
+      "same_verdict": true,
+      "error": null
+    },
+    {
+      "name": "품질: 다섯 기능 — 프레임별 잔상(휘도·색차, 상쇄 없는 지표)·대비·디테일, 전체·단독·하나씩 끔·자동 검출 각각의 기준선과",
+      "baseline_2026_10_25": "pass",
+      "now": "pass",
+      "same_verdict": true,
+      "error": null
+    },
+    {
+      "name": "품질: 다섯 기능 — 의도 동작(틸트·팬·줌) 보정 안 함, 수동 제외 구간",
+      "baseline_2026_10_25": "pass",
+      "now": "pass",
+      "same_verdict": true,
+      "error": null
+    }
+  ]
+}

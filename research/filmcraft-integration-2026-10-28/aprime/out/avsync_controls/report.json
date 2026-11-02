@@ -1,0 +1,296 @@
+{
+ "src": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\media\\avsync_720p_flash_beep.mov",
+ "src_sha256": "c620345eaef5ad567a28415265ef4d8d6133e31a568659b3d4cf8502a2de691c",
+ "src_unchanged": true,
+ "tol_ms": 1,
+ "at": "2026-10-30T03:55:15.336Z",
+ "all_ok": true,
+ "rows": [
+  {
+   "name": "orig_copy",
+   "what": "원본 그대로 다시 담기(stream copy)",
+   "expect": "pass",
+   "v2": "pass",
+   "v2_vs_ref": "pass",
+   "ok": true,
+   "v1_would_pass": true,
+   "v1": {
+    "flashes": 10,
+    "beeps": 10,
+    "max_abs_ms": 0.02,
+    "would_pass": true
+   },
+   "v2_detail": {
+    "start_diff_ms": 0,
+    "flashes": 10,
+    "beeps": 10,
+    "median_ms": 0.021,
+    "max_abs_ms": 0.021,
+    "drift_ms_per_min": 0,
+    "audio_gaps": [],
+    "fail_reasons": [],
+    "max_abs_delta_vs_ref_ms": 0
+   }
+  },
+  {
+   "name": "audio_late_120ms",
+   "what": "음성만 +120ms 늦게 시작(Codex 대조와 같은 방법)",
+   "expect": "fail",
+   "v2": "fail",
+   "v2_vs_ref": "fail",
+   "ok": true,
+   "v1_would_pass": true,
+   "v1": {
+    "flashes": 10,
+    "beeps": 10,
+    "max_abs_ms": 0.02,
+    "would_pass": true
+   },
+   "v2_detail": {
+    "start_diff_ms": 120,
+    "flashes": 10,
+    "beeps": 10,
+    "median_ms": 120.021,
+    "max_abs_ms": 120.021,
+    "drift_ms_per_min": 0,
+    "audio_gaps": [],
+    "fail_reasons": [
+     "차이 120.021ms > 1ms"
+    ],
+    "max_abs_delta_vs_ref_ms": 120
+   }
+  },
+  {
+   "name": "audio_early_120ms",
+   "what": "영상만 +120ms 늦게 시작(= 음성이 120ms 이름)",
+   "expect": "fail",
+   "v2": "fail",
+   "v2_vs_ref": "fail",
+   "ok": true,
+   "v1_would_pass": false,
+   "v1": {
+    "flashes": 10,
+    "beeps": 10,
+    "max_abs_ms": 133.45,
+    "would_pass": false
+   },
+   "v2_detail": {
+    "start_diff_ms": -120,
+    "flashes": 10,
+    "beeps": 10,
+    "median_ms": -119.979,
+    "max_abs_ms": 119.979,
+    "drift_ms_per_min": 0,
+    "audio_gaps": [],
+    "fail_reasons": [
+     "차이 119.979ms > 1ms"
+    ],
+    "max_abs_delta_vs_ref_ms": 120
+   }
+  },
+  {
+   "name": "audio_late_1p5ms",
+   "what": "음성만 +1.5ms(허용치 1ms 바로 바깥)",
+   "expect": "fail",
+   "v2": "fail",
+   "v2_vs_ref": "fail",
+   "ok": true,
+   "v1_would_pass": true,
+   "v1": {
+    "flashes": 10,
+    "beeps": 10,
+    "max_abs_ms": 0.02,
+    "would_pass": true
+   },
+   "v2_detail": {
+    "start_diff_ms": 1.5,
+    "flashes": 10,
+    "beeps": 10,
+    "median_ms": 1.521,
+    "max_abs_ms": 1.521,
+    "drift_ms_per_min": 0,
+    "audio_gaps": [],
+    "fail_reasons": [
+     "차이 1.521ms > 1ms"
+    ],
+    "max_abs_delta_vs_ref_ms": 1.5
+   }
+  },
+  {
+   "name": "both_start_500ms",
+   "what": "두 스트림 모두 0.5초에서 시작(시작 PTS가 0이 아님, 상대 정렬 그대로)",
+   "expect": "pass",
+   "v2": "pass",
+   "v2_vs_ref": "pass",
+   "ok": true,
+   "v1_would_pass": true,
+   "v1": {
+    "flashes": 10,
+    "beeps": 10,
+    "max_abs_ms": 0.02,
+    "would_pass": true
+   },
+   "v2_detail": {
+    "start_diff_ms": 0,
+    "flashes": 10,
+    "beeps": 10,
+    "median_ms": 0.021,
+    "max_abs_ms": 0.021,
+    "drift_ms_per_min": 0,
+    "audio_gaps": [],
+    "fail_reasons": [],
+    "max_abs_delta_vs_ref_ms": 0
+   }
+  },
+  {
+   "name": "aac_mp4_editlist",
+   "what": "음성 AAC 재인코드 MP4(priming을 편집 목록으로 가림)",
+   "expect": "pass",
+   "v2": "pass",
+   "v2_vs_ref": "pass",
+   "ok": true,
+   "v1_would_pass": true,
+   "v1": {
+    "flashes": 10,
+    "beeps": 10,
+    "max_abs_ms": 0.02,
+    "would_pass": true
+   },
+   "v2_detail": {
+    "start_diff_ms": 0,
+    "flashes": 10,
+    "beeps": 10,
+    "median_ms": 0.021,
+    "max_abs_ms": 0.021,
+    "drift_ms_per_min": 0,
+    "audio_gaps": [],
+    "fail_reasons": [],
+    "max_abs_delta_vs_ref_ms": 0
+   }
+  },
+  {
+   "name": "aac_mp4_no_editlist",
+   "what": "AAC MP4, 편집 목록 끔(priming 1024표본이 앞에 남음)",
+   "expect": "fail",
+   "v2": "fail",
+   "v2_vs_ref": "fail",
+   "ok": true,
+   "v1_would_pass": false,
+   "v1": {
+    "flashes": 10,
+    "beeps": 10,
+    "max_abs_ms": 45.38,
+    "would_pass": false
+   },
+   "v2_detail": {
+    "start_diff_ms": -66.733,
+    "flashes": 10,
+    "beeps": 10,
+    "median_ms": 0.037,
+    "max_abs_ms": 0.038,
+    "drift_ms_per_min": 0.007,
+    "audio_gaps": [
+     {
+      "at_s": 0.06675,
+      "ms": 45.417
+     }
+    ],
+    "fail_reasons": [
+     "음성 PTS 공백/겹침 1곳"
+    ],
+    "max_abs_delta_vs_ref_ms": 0.017
+   }
+  },
+  {
+   "name": "audio_gap_200ms_mid",
+   "what": "5초 뒤 음성 PTS에 200ms 공백(표본 수는 그대로)",
+   "expect": "fail",
+   "v2": "fail",
+   "v2_vs_ref": "fail",
+   "ok": true,
+   "v1_would_pass": true,
+   "v1": {
+    "flashes": 10,
+    "beeps": 10,
+    "max_abs_ms": 0.02,
+    "would_pass": true
+   },
+   "v2_detail": {
+    "start_diff_ms": 0,
+    "flashes": 10,
+    "beeps": 10,
+    "median_ms": 0.021,
+    "max_abs_ms": 199.688,
+    "drift_ms_per_min": 1740.808,
+    "audio_gaps": [
+     {
+      "at_s": 5.213,
+      "ms": 199.667
+     }
+    ],
+    "fail_reasons": [
+     "차이 199.688ms > 1ms",
+     "음성 PTS 공백/겹침 1곳"
+    ],
+    "max_abs_delta_vs_ref_ms": 199.667
+   }
+  },
+  {
+   "name": "missing_beep",
+   "what": "5.005초 삐 하나를 무음으로(사건 누락)",
+   "expect": "fail",
+   "v2": "fail",
+   "v2_vs_ref": "fail",
+   "ok": true,
+   "v1_would_pass": false,
+   "v1": {
+    "flashes": 10,
+    "beeps": 9,
+    "max_abs_ms": 0.02,
+    "would_pass": false
+   },
+   "v2_detail": {
+    "start_diff_ms": 0,
+    "flashes": 10,
+    "beeps": 9,
+    "median_ms": 0.021,
+    "max_abs_ms": 0.021,
+    "drift_ms_per_min": 0,
+    "audio_gaps": [],
+    "fail_reasons": [
+     "사건 개수 다름(번쩍임 10/삐 9)",
+     "짝 없는 사건"
+    ],
+    "max_abs_delta_vs_ref_ms": 0
+   }
+  },
+  {
+   "name": "drift_0p1pct",
+   "what": "음성 0.1% 빠르게(긴 구간 드리프트, 9초에 약 −9ms)",
+   "expect": "fail",
+   "v2": "fail",
+   "v2_vs_ref": "fail",
+   "ok": true,
+   "v1_would_pass": false,
+   "v1": {
+    "flashes": 10,
+    "beeps": 10,
+    "max_abs_ms": 8.98,
+    "would_pass": false
+   },
+   "v2_detail": {
+    "start_diff_ms": 0,
+    "flashes": 10,
+    "beeps": 10,
+    "median_ms": -3.979,
+    "max_abs_ms": 8.979,
+    "drift_ms_per_min": -59.94,
+    "audio_gaps": [],
+    "fail_reasons": [
+     "차이 8.979ms > 1ms"
+    ],
+    "max_abs_delta_vs_ref_ms": 9
+   }
+  }
+ ]
+}

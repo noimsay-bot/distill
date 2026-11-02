@@ -1,0 +1,888 @@
+{
+ "tag": "y4m_avsync_orig",
+ "video": "work/y4m/avsync_720p.orig.y4m",
+ "wavs": [
+  "work/y4m/avsync_720p.orig.a0.wav"
+ ],
+ "exe": "D:/filmcraft-aprime/vanilla_bin/filmcraft.exe",
+ "frames": 300,
+ "started": "2026-10-28T03:14:33.621Z",
+ "steps": [
+  {
+   "name": "import",
+   "ok": true,
+   "ms": 34,
+   "v": {
+    "errors": [],
+    "items": [
+     1
+    ]
+   }
+  },
+  {
+   "name": "status_after_import",
+   "ok": true,
+   "ms": 15,
+   "v": [
+    {
+     "identity": {
+      "fingerprint": "b197b7d9992e4498",
+      "size": 414721887
+     },
+     "item": 1,
+     "name": "avsync_720p.orig.y4m",
+     "path": "work/y4m/avsync_720p.orig.y4m",
+     "proxy": null,
+     "status": "online"
+    }
+   ]
+  },
+  {
+   "name": "source_open",
+   "ok": true,
+   "ms": 33,
+   "v": null
+  },
+  {
+   "name": "shot_source",
+   "ok": true,
+   "ms": 382,
+   "v": {
+    "height": 1000,
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\y4m_avsync_orig.source.png",
+    "width": 1600
+   }
+  },
+  {
+   "name": "new_sequence",
+   "ok": true,
+   "ms": 16,
+   "v": {
+    "clips": [
+     5
+    ],
+    "sequence": 4
+   }
+  },
+  {
+   "name": "place_wav0",
+   "ok": true,
+   "ms": 56,
+   "v": {
+    "clips": [
+     7
+    ]
+   }
+  },
+  {
+   "name": "inspect",
+   "ok": true,
+   "ms": 100,
+   "v": {
+    "audio": [
+     {
+      "enabled": true,
+      "id": 3,
+      "items": [
+       {
+        "clip": 7,
+        "duration": 2542700160000,
+        "durationFrames": 300,
+        "effects": [
+         {
+          "effect": "volume",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "bypass": {
+            "keyframes": 0,
+            "value": "Bool(false)"
+           },
+           "level": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         },
+         {
+          "effect": "channel_volume",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "bypass": {
+            "keyframes": 0,
+            "value": "Bool(false)"
+           },
+           "left": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "right": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         },
+         {
+          "effect": "panner",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "balance": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         }
+        ],
+        "enabled": true,
+        "end": 2542700160000,
+        "endFrame": 300,
+        "gainDb": 0,
+        "item": 6,
+        "label": "Caribbean",
+        "link": null,
+        "name": "avsync_720p.orig.a0.wav",
+        "reverse": false,
+        "sourceIn": 0,
+        "sourceOut": 2542700160000,
+        "speed": 1,
+        "start": 0,
+        "startFrame": 0
+       }
+      ],
+      "label": null,
+      "locked": false,
+      "muted": false,
+      "name": "Audio 1",
+      "solo": false,
+      "syncLock": true,
+      "transitions": []
+     }
+    ],
+    "duration": 2542700160000,
+    "durationFrames": 300,
+    "gapSelection": null,
+    "id": 4,
+    "in": null,
+    "markers": [],
+    "name": "avsync_720p.orig.y4m",
+    "out": null,
+    "playhead": null,
+    "selection": [
+     7
+    ],
+    "settings": {
+     "audio_master": "Stereo",
+     "color": {
+      "auto_tone_map": true,
+      "wide_gamut": false,
+      "working": "Rec709"
+     },
+     "drop_frame": false,
+     "frame_rate": {
+      "den": 1001,
+      "num": 30000
+     },
+     "height": 720,
+     "max_bit_depth": false,
+     "max_render_quality": false,
+     "par": [
+      1,
+      1
+     ],
+     "preset": "1280x720 29.97",
+     "preview_codec": "ProRes 422",
+     "sample_rate": 48000,
+     "width": 1280,
+     "working_space": "Rec. 709"
+    },
+    "split": {
+     "audioIn": null,
+     "audioOut": null,
+     "videoIn": null,
+     "videoOut": null
+    },
+    "transitionSelection": [],
+    "video": [
+     {
+      "enabled": true,
+      "id": 2,
+      "items": [
+       {
+        "clip": 5,
+        "duration": 2542700160000,
+        "durationFrames": 300,
+        "effects": [
+         {
+          "effect": "motion",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "anchor": {
+            "keyframes": 0,
+            "value": "Vec2(Vec2 { x: 640.0, y: 360.0 })"
+           },
+           "anti_flicker": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "position": {
+            "keyframes": 0,
+            "value": "Vec2(Vec2 { x: 640.0, y: 360.0 })"
+           },
+           "rotation": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "scale": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           },
+           "scale_width": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           },
+           "uniform_scale": {
+            "keyframes": 0,
+            "value": "Bool(true)"
+           }
+          }
+         },
+         {
+          "effect": "opacity",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "blend": {
+            "keyframes": 0,
+            "value": "Choice(0)"
+           },
+           "opacity": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           }
+          }
+         },
+         {
+          "effect": "time_remap",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "speed": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           }
+          }
+         }
+        ],
+        "enabled": true,
+        "end": 2542700160000,
+        "endFrame": 300,
+        "gainDb": 0,
+        "item": 1,
+        "label": "Violet",
+        "link": null,
+        "name": "avsync_720p.orig.y4m",
+        "reverse": false,
+        "sourceIn": 0,
+        "sourceOut": 2542700160000,
+        "speed": 1,
+        "start": 0,
+        "startFrame": 0
+       }
+      ],
+      "label": null,
+      "locked": false,
+      "muted": false,
+      "name": "Video 1",
+      "solo": false,
+      "syncLock": true,
+      "transitions": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "seek_start",
+   "ok": true,
+   "ms": 55,
+   "v": {
+    "ms": 49,
+    "monitor": {
+     "frame": 0,
+     "playheadFrame": 0,
+     "projectRevision": 6,
+     "revision": 6
+    }
+   }
+  },
+  {
+   "name": "seek_mid",
+   "ok": true,
+   "ms": 116,
+   "v": {
+    "ms": 112,
+    "monitor": {
+     "frame": 150,
+     "playheadFrame": 150,
+     "projectRevision": 6,
+     "revision": 6
+    }
+   }
+  },
+  {
+   "name": "seek_end",
+   "ok": true,
+   "ms": 109,
+   "v": {
+    "ms": 107,
+    "monitor": {
+     "frame": 299,
+     "playheadFrame": 299,
+     "projectRevision": 6,
+     "revision": 6
+    }
+   }
+  },
+  {
+   "name": "seek_mid_again",
+   "ok": true,
+   "ms": 48,
+   "v": {
+    "ms": 45,
+    "monitor": {
+     "frame": 150,
+     "playheadFrame": 150,
+     "projectRevision": 6,
+     "revision": 6
+    }
+   }
+  },
+  {
+   "name": "seek_mid_plus1",
+   "ok": true,
+   "ms": 101,
+   "v": {
+    "ms": 99,
+    "monitor": {
+     "frame": 151,
+     "playheadFrame": 151,
+     "projectRevision": 6,
+     "revision": 6
+    }
+   }
+  },
+  {
+   "name": "status_after_seeks",
+   "ok": true,
+   "ms": 6,
+   "v": [
+    {
+     "identity": {
+      "fingerprint": "b197b7d9992e4498",
+      "size": 414721887
+     },
+     "item": 1,
+     "name": "avsync_720p.orig.y4m",
+     "path": "work/y4m/avsync_720p.orig.y4m",
+     "proxy": null,
+     "status": "online"
+    }
+   ]
+  },
+  {
+   "name": "shot_program_mid",
+   "ok": true,
+   "ms": 439,
+   "v": {
+    "height": 1000,
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\y4m_avsync_orig.program_mid.png",
+    "width": 1600
+   }
+  },
+  {
+   "name": "export_frame_mid",
+   "ok": true,
+   "ms": 2129,
+   "v": {
+    "depth": 8,
+    "height": 720,
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\y4m_avsync_orig.frame_mid.png",
+    "target": "program",
+    "time": 1271350080000,
+    "width": 1280
+   }
+  },
+  {
+   "name": "play",
+   "ok": true,
+   "ms": 10083,
+   "v": {
+    "wall_s": 10.04,
+    "end_frame": 274,
+    "shown": 275,
+    "dropped": 0,
+    "drop_rate": 0,
+    "playback": {
+     "audio": {
+      "callbacks": 917,
+      "minLeadMs": 159.33333333333334,
+      "missingFrames": 0,
+      "underruns": 0
+     },
+     "draftDecode": false,
+     "dropRate": 0,
+     "dropped": 0,
+     "playing": false,
+     "resolution": "1/2",
+     "shown": 275,
+     "speed": 1
+    },
+    "audio": null,
+    "frames": {
+     "cache": {
+      "imageMB": 1.11864,
+      "images": 6,
+      "planMB": 132.7104,
+      "plans": 96
+     },
+     "cancelled": 0,
+     "decodeMs": {
+      "mean": 1.9845886666666672,
+      "p50": 1.6210999488830566,
+      "p95": 2.58489990234375
+     },
+     "failedJobs": 0,
+     "jobMsMean": 2.3931593333333336,
+     "jobs": 300,
+     "prefetchJobs": 288,
+     "previewJobs": 0,
+     "queued": 0,
+     "renderCostMs": 0.09125806379499121,
+     "renderMs": {
+      "mean": 0.4085706666666666,
+      "p50": 0.06930000334978104,
+      "p95": 0.11919999867677689
+     },
+     "requestHitRate": 0.980472563952353,
+     "workers": 6
+    }
+   }
+  },
+  {
+   "name": "export_av",
+   "ok": true,
+   "ms": 16944,
+   "v": {
+    "export": {
+     "job": 1,
+     "offlineMedia": [],
+     "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\y4m_avsync_orig.export.mp4",
+     "result": {
+      "bytes": 492941,
+      "frames": 300,
+      "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\y4m_avsync_orig.export.mp4",
+      "render_fps": 19.405973575248026,
+      "seconds": 15.4591574
+     }
+    },
+    "avsync": {
+     "file": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\y4m_avsync_orig.export.mp4",
+     "video_frames": 300,
+     "flashes": 10,
+     "beeps": 10,
+     "offsets_ms": [
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02
+     ],
+     "median_ms": 0.02,
+     "max_abs_ms": 0.02,
+     "frame_ms": 33.37
+    }
+   }
+  }
+ ],
+ "startup_ms": 1957,
+ "pid": 14060,
+ "display": {
+  "resolution": "1/2",
+  "draftDecode": false,
+  "workers": 6
+ },
+ "resources_after_play": [
+  {
+   "pid": 14060,
+   "ppid": 14228,
+   "name": "filmcraft.exe",
+   "ws_mb": 462.3,
+   "peak_ws_mb": 463.6,
+   "cpu_s": 7.23
+  }
+ ],
+ "sequence": {
+  "audio": [
+   {
+    "enabled": true,
+    "id": 3,
+    "items": [
+     {
+      "clip": 7,
+      "duration": 2542700160000,
+      "durationFrames": 300,
+      "effects": [
+       {
+        "effect": "volume",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "bypass": {
+          "keyframes": 0,
+          "value": "Bool(false)"
+         },
+         "level": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       },
+       {
+        "effect": "channel_volume",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "bypass": {
+          "keyframes": 0,
+          "value": "Bool(false)"
+         },
+         "left": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "right": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       },
+       {
+        "effect": "panner",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "balance": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       }
+      ],
+      "enabled": true,
+      "end": 2542700160000,
+      "endFrame": 300,
+      "gainDb": 0,
+      "item": 6,
+      "label": "Caribbean",
+      "link": null,
+      "name": "avsync_720p.orig.a0.wav",
+      "reverse": false,
+      "sourceIn": 0,
+      "sourceOut": 2542700160000,
+      "speed": 1,
+      "start": 0,
+      "startFrame": 0
+     }
+    ],
+    "label": null,
+    "locked": false,
+    "muted": false,
+    "name": "Audio 1",
+    "solo": false,
+    "syncLock": true,
+    "transitions": []
+   }
+  ],
+  "duration": 2542700160000,
+  "durationFrames": 300,
+  "gapSelection": null,
+  "id": 4,
+  "in": null,
+  "markers": [],
+  "name": "avsync_720p.orig.y4m",
+  "out": null,
+  "playhead": null,
+  "selection": [
+   7
+  ],
+  "settings": {
+   "audio_master": "Stereo",
+   "color": {
+    "auto_tone_map": true,
+    "wide_gamut": false,
+    "working": "Rec709"
+   },
+   "drop_frame": false,
+   "frame_rate": {
+    "den": 1001,
+    "num": 30000
+   },
+   "height": 720,
+   "max_bit_depth": false,
+   "max_render_quality": false,
+   "par": [
+    1,
+    1
+   ],
+   "preset": "1280x720 29.97",
+   "preview_codec": "ProRes 422",
+   "sample_rate": 48000,
+   "width": 1280,
+   "working_space": "Rec. 709"
+  },
+  "split": {
+   "audioIn": null,
+   "audioOut": null,
+   "videoIn": null,
+   "videoOut": null
+  },
+  "transitionSelection": [],
+  "video": [
+   {
+    "enabled": true,
+    "id": 2,
+    "items": [
+     {
+      "clip": 5,
+      "duration": 2542700160000,
+      "durationFrames": 300,
+      "effects": [
+       {
+        "effect": "motion",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "anchor": {
+          "keyframes": 0,
+          "value": "Vec2(Vec2 { x: 640.0, y: 360.0 })"
+         },
+         "anti_flicker": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "position": {
+          "keyframes": 0,
+          "value": "Vec2(Vec2 { x: 640.0, y: 360.0 })"
+         },
+         "rotation": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "scale": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         },
+         "scale_width": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         },
+         "uniform_scale": {
+          "keyframes": 0,
+          "value": "Bool(true)"
+         }
+        }
+       },
+       {
+        "effect": "opacity",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "blend": {
+          "keyframes": 0,
+          "value": "Choice(0)"
+         },
+         "opacity": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         }
+        }
+       },
+       {
+        "effect": "time_remap",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "speed": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         }
+        }
+       }
+      ],
+      "enabled": true,
+      "end": 2542700160000,
+      "endFrame": 300,
+      "gainDb": 0,
+      "item": 1,
+      "label": "Violet",
+      "link": null,
+      "name": "avsync_720p.orig.y4m",
+      "reverse": false,
+      "sourceIn": 0,
+      "sourceOut": 2542700160000,
+      "speed": 1,
+      "start": 0,
+      "startFrame": 0
+     }
+    ],
+    "label": null,
+    "locked": false,
+    "muted": false,
+    "name": "Video 1",
+    "solo": false,
+    "syncLock": true,
+    "transitions": []
+   }
+  ]
+ },
+ "resources_end": [
+  {
+   "pid": 14060,
+   "ppid": 14228,
+   "name": "filmcraft.exe",
+   "ws_mb": 463.8,
+   "peak_ws_mb": 678.5,
+   "cpu_s": 51.83
+  }
+ ],
+ "final_perf": {
+  "decode": {
+   "cacheBudgetMB": 1073.741824,
+   "cacheHitRate": 0,
+   "cacheHits": 0,
+   "cacheMB": 0,
+   "cacheMisses": 0,
+   "decodeMs": 0,
+   "decodeMsPerSample": 0,
+   "draftFrames": 0,
+   "evicted": 0,
+   "framesDecoded": 0,
+   "h264Threads": 8,
+   "hardware": {
+    "backend": "Media Foundation",
+    "declined": 0,
+    "enabled": true,
+    "fallbacks": 0,
+    "frames": 0,
+    "sessions": 0,
+    "softwareFrames": 0
+   },
+   "liveDecoders": 0,
+   "planePoolMB": 0,
+   "planesReused": 292,
+   "requests": 0,
+   "samplesDecoded": 0,
+   "samplesSkipped": 0,
+   "seeks": 0
+  },
+  "export": {
+   "hardware": {
+    "declined": 0,
+    "frames": 0,
+    "sessions": 0
+   },
+   "stages": {
+    "audioMs": 836.8307,
+    "convertMs": 8662.944,
+    "encodeMs": 14290.6667,
+    "finishMs": 69.4768,
+    "loudnessMs": 0,
+    "muxMs": 2.1391,
+    "renderMs": 7275.2864,
+    "setupMs": 15.9301,
+    "waitMs": 0.0706
+   }
+  },
+  "frames": {
+   "cache": {
+    "imageMB": 1.11864,
+    "images": 6,
+    "planMB": 132.7104,
+    "plans": 96
+   },
+   "cancelled": 0,
+   "decodeMs": {
+    "mean": 1.9845886666666672,
+    "p50": 1.6210999488830566,
+    "p95": 2.58489990234375
+   },
+   "failedJobs": 0,
+   "jobMsMean": 2.3931593333333336,
+   "jobs": 300,
+   "prefetchJobs": 288,
+   "previewJobs": 0,
+   "queued": 0,
+   "renderCostMs": 0.09125806379499121,
+   "renderMs": {
+    "mean": 0.4085706666666666,
+    "p50": 0.06930000334978104,
+    "p95": 0.11919999867677689
+   },
+   "requestHitRate": 0.9805485314141218,
+   "workers": 6
+  },
+  "gpu": {
+   "cpuTransitions": 0,
+   "submitMs": 1.242799997329712,
+   "transitions": 0,
+   "uploadedBytes": 387072000
+  },
+  "jobs": {
+   "running": 0,
+   "total": 1
+  },
+  "media": {
+   "openSources": 2
+  },
+  "monitor": {
+   "frame": 274,
+   "playheadFrame": 274,
+   "projectRevision": 6,
+   "revision": 6
+  },
+  "playback": {
+   "audio": {
+    "callbacks": 917,
+    "minLeadMs": 159.33333333333334,
+    "missingFrames": 0,
+    "underruns": 0
+   },
+   "draftDecode": false,
+   "dropRate": 0,
+   "dropped": 0,
+   "playing": false,
+   "resolution": "1/2",
+   "shown": 275,
+   "speed": 1
+  },
+  "process": {
+   "cpuS": 51.828125
+  },
+  "ui": {
+   "fps": 47.009315490722656,
+   "frameMs": 21.272379517998964
+  }
+ },
+ "gui_log_tail": "u::adapter: graphics adapter available: \"GeForce GT 750M\" (Vulkan, discrete GPU, driver ? ?, 38 features)\n2026-10-28T03:14:34.742Z INFO  [main] filmcraft_gpu::adapter: graphics adapter available: \"NVIDIA GeForce GT 750M\" (Dx12, discrete GPU, driver 23.21.13.8873, 29 features, bus 0000:01:00.0)\n2026-10-28T03:14:34.742Z INFO  [main] filmcraft_gpu::adapter: graphics adapter available: \"Microsoft Basic Render Driver\" (Dx12, software, driver 10.0.22621.7649, 35 features)\n2026-10-28T03:14:34.742Z INFO  [main] filmcraft_gpu::adapter: graphics adapter chosen: \"GeForce GT 750M\" (Vulkan, discrete GPU, driver ? ?, 38 features)\n2026-10-28T03:14:34.742Z WARN  [main] wgpu_core::instance: Missing downlevel flags: DownlevelFlags(SURFACE_VIEW_FORMATS)\nThe underlying API or device in use does not support enough features to be a fully compliant implementation of WebGPU. A subset of the features can still be used. If you are running this program on native and not in a browser and wish to limit the features you use to the supported subset, call Adapter::downlevel_properties or Device::downlevel_properties to get a listing of the features the current platform supports.\n2026-10-28T03:14:34.742Z WARN  [main] wgpu_core::instance: DownlevelCapabilities {\n    flags: DownlevelFlags(\n        COMPUTE_SHADERS | FRAGMENT_WRITABLE_STORAGE | INDIRECT_EXECUTION | BASE_VERTEX | READ_ONLY_DEPTH_STENCIL | NON_POWER_OF_TWO_MIPMAPPED_TEXTURES | CUBE_ARRAY_TEXTURES | COMPARISON_SAMPLERS | INDEPENDENT_BLEND | VERTEX_STORAGE | ANISOTROPIC_FILTERING | FRAGMENT_STORAGE | MULTISAMPLED_SHADING | DEPTH_TEXTURE_AND_BUFFER_COPIES | WEBGPU_TEXTURE_FORMAT_SUPPORT | BUFFER_BINDINGS_NOT_16_BYTE_ALIGNED | UNRESTRICTED_INDEX_BUFFER | FULL_DRAW_INDEX_UINT32 | DEPTH_BIAS_CLAMP | VIEW_FORMATS | UNRESTRICTED_EXTERNAL_TEXTURE_COPIES | NONBLOCKING_QUERY_RESOLVE | SHADER_F16_IN_F32 | MSL2_1 | TEXTURE_COMPRESSION,\n    ),\n    limits: DownlevelLimits,\n    shader_model: Sm5,\n}\nfilmcraft: control server listening on 127.0.0.1:47390\n",
+ "sources_unchanged": {
+  "avsync_720p.orig.y4m": true,
+  "avsync_720p.orig.a0.wav": true
+ }
+}

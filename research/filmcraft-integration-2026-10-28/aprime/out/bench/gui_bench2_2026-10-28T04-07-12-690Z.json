@@ -1,0 +1,4789 @@
+{
+ "script": "gui_bench2.mjs",
+ "reps": 3,
+ "sets": [
+  "fc_native_avsync|../media/avsync_720p_flash_beep.mov|--export|--graphics|dx12",
+  "fc_native_mp4|C:/Users/Jnote/Downloads/얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4|--graphics|dx12",
+  "fc_native_xdcam|D:/[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF|--graphics|dx12",
+  "fc_native_synth|../media/synth_avci_1080i_422p10.mxf|--graphics|dx12",
+  "y4m_avsync_orig|work/y4m/avsync_720p.orig.y4m|--wav|work/y4m/avsync_720p.orig.a0.wav|--export|--graphics|dx12",
+  "y4m_avsync_restored|work/y4m/avsync_720p.rescache.y4m|--wav|work/y4m/avsync_720p.rescache.a0.wav|--export|--graphics|dx12",
+  "y4m_mp4_sec|work/y4m/mp4_720p.orig.7726_300.y4m|--wav|work/y4m/mp4_720p.orig.7726_300.a0.wav|--graphics|dx12",
+  "y4m_xdcam_sec|work/y4m/xdcam_1080i.orig.475_300.y4m|--wav|work/y4m/xdcam_1080i.orig.475_300.a0.wav,work/y4m/xdcam_1080i.orig.475_300.a1.wav|--graphics|dx12",
+  "y4m_synth|work/y4m/synth_avci.orig.y4m|--wav|work/y4m/synth_avci.orig.a0.wav,work/y4m/synth_avci.orig.a1.wav|--graphics|dx12"
+ ],
+ "node": "v24.22.0",
+ "summary": {
+  "fc_native_avsync|../media/avsync_720p_flash_beep.mov|--export|--graphics|dx12": {
+   "n": 3,
+   "steps": {
+    "import": {
+     "median": 21,
+     "p25": 21,
+     "p75": 24.5,
+     "min": 21,
+     "max": 28,
+     "n": 3
+    },
+    "status_after_import": {
+     "median": 26,
+     "p25": 24,
+     "p75": 30.5,
+     "min": 22,
+     "max": 35,
+     "n": 3
+    },
+    "source_open": {
+     "median": 52,
+     "p25": 48,
+     "p75": 77.5,
+     "min": 44,
+     "max": 103,
+     "n": 3
+    },
+    "shot_source": {
+     "median": 484,
+     "p25": 475,
+     "p75": 607,
+     "min": 466,
+     "max": 730,
+     "n": 3
+    },
+    "new_sequence": {
+     "median": 11,
+     "p25": 9,
+     "p75": 13.5,
+     "min": 7,
+     "max": 16,
+     "n": 3
+    },
+    "inspect": {
+     "median": 128,
+     "p25": 122.5,
+     "p75": 138.5,
+     "min": 117,
+     "max": 149,
+     "n": 3
+    },
+    "seek_start": {
+     "median": 54,
+     "p25": 54,
+     "p75": 55.5,
+     "min": 54,
+     "max": 57,
+     "n": 3
+    },
+    "seek_mid": {
+     "median": 121,
+     "p25": 120.5,
+     "p75": 121.5,
+     "min": 120,
+     "max": 122,
+     "n": 3
+    },
+    "seek_end": {
+     "median": 228,
+     "p25": 228,
+     "p75": 236,
+     "min": 228,
+     "max": 244,
+     "n": 3
+    },
+    "seek_mid_again": {
+     "median": 52,
+     "p25": 50.5,
+     "p75": 55,
+     "min": 49,
+     "max": 58,
+     "n": 3
+    },
+    "seek_mid_plus1": {
+     "median": 131,
+     "p25": 129.5,
+     "p75": 132.5,
+     "min": 128,
+     "max": 134,
+     "n": 3
+    },
+    "status_after_seeks": {
+     "median": 6,
+     "p25": 6,
+     "p75": 6.5,
+     "min": 6,
+     "max": 7,
+     "n": 3
+    },
+    "shot_program_mid": {
+     "median": 482,
+     "p25": 475,
+     "p75": 486,
+     "min": 468,
+     "max": 490,
+     "n": 3
+    },
+    "os_screen_mid": {
+     "median": 2313,
+     "p25": 2192.5,
+     "p75": 2722,
+     "min": 2072,
+     "max": 3131,
+     "n": 3
+    },
+    "export_frame_mid": {
+     "median": 2239,
+     "p25": 2190.5,
+     "p75": 2402.5,
+     "min": 2142,
+     "max": 2566,
+     "n": 3
+    },
+    "play": {
+     "median": 10088,
+     "p25": 10087.5,
+     "p75": 10117,
+     "min": 10087,
+     "max": 10146,
+     "n": 3
+    },
+    "export_av": {
+     "median": 14153,
+     "p25": 14137,
+     "p75": 21031.5,
+     "min": 14121,
+     "max": 27910,
+     "n": 3
+    }
+   }
+  },
+  "fc_native_mp4|C:/Users/Jnote/Downloads/얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4|--graphics|dx12": {
+   "n": 3,
+   "steps": {
+    "import": {
+     "median": 45,
+     "p25": 37,
+     "p75": 71,
+     "min": 29,
+     "max": 97,
+     "n": 3
+    },
+    "status_after_import": {
+     "median": 23,
+     "p25": 21.5,
+     "p75": 46,
+     "min": 20,
+     "max": 69,
+     "n": 3
+    },
+    "source_open": {
+     "median": 44,
+     "p25": 42.5,
+     "p75": 129.5,
+     "min": 41,
+     "max": 215,
+     "n": 3
+    },
+    "shot_source": {
+     "median": 468,
+     "p25": 459,
+     "p75": 471,
+     "min": 450,
+     "max": 474,
+     "n": 3
+    },
+    "new_sequence": {
+     "median": 14,
+     "p25": 11.5,
+     "p75": 14.5,
+     "min": 9,
+     "max": 15,
+     "n": 3
+    },
+    "inspect": {
+     "median": 133,
+     "p25": 129,
+     "p75": 143,
+     "min": 125,
+     "max": 153,
+     "n": 3
+    },
+    "seek_start": {
+     "median": 83,
+     "p25": 66,
+     "p75": 136.5,
+     "min": 49,
+     "max": 190,
+     "n": 3
+    },
+    "seek_mid": {
+     "median": 485,
+     "p25": 423.5,
+     "p75": 571,
+     "min": 362,
+     "max": 657,
+     "n": 3
+    },
+    "seek_end": {
+     "median": 114,
+     "p25": 108,
+     "p75": 135.5,
+     "min": 102,
+     "max": 157,
+     "n": 3
+    },
+    "seek_mid_again": {
+     "median": 51,
+     "p25": 47,
+     "p75": 65.5,
+     "min": 43,
+     "max": 80,
+     "n": 3
+    },
+    "seek_mid_plus1": {
+     "median": 190,
+     "p25": 162.5,
+     "p75": 220,
+     "min": 135,
+     "max": 250,
+     "n": 3
+    },
+    "status_after_seeks": {
+     "median": 7,
+     "p25": 6.5,
+     "p75": 18.5,
+     "min": 6,
+     "max": 30,
+     "n": 3
+    },
+    "shot_program_mid": {
+     "median": 570,
+     "p25": 530.5,
+     "p75": 635.5,
+     "min": 491,
+     "max": 701,
+     "n": 3
+    },
+    "os_screen_mid": {
+     "median": 2188,
+     "p25": 2185,
+     "p75": 2447.5,
+     "min": 2182,
+     "max": 2707,
+     "n": 3
+    },
+    "export_frame_mid": {
+     "median": 2119,
+     "p25": 2041,
+     "p75": 2305,
+     "min": 1963,
+     "max": 2491,
+     "n": 3
+    },
+    "play": {
+     "median": 10123,
+     "p25": 10107.5,
+     "p75": 10124.5,
+     "min": 10092,
+     "max": 10126,
+     "n": 3
+    }
+   }
+  },
+  "fc_native_xdcam|D:/[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF|--graphics|dx12": {
+   "n": 3,
+   "steps": {
+    "import": {
+     "median": 87,
+     "p25": 80.5,
+     "p75": 91,
+     "min": 74,
+     "max": 95,
+     "n": 3
+    },
+    "status_after_import": {
+     "median": 19,
+     "p25": 19,
+     "p75": 20.5,
+     "min": 19,
+     "max": 22,
+     "n": 3
+    },
+    "source_open": {
+     "median": 93,
+     "p25": 81.5,
+     "p75": 94,
+     "min": 70,
+     "max": 95,
+     "n": 3
+    },
+    "shot_source": {
+     "median": 5618,
+     "p25": 5590.5,
+     "p75": 5640,
+     "min": 5563,
+     "max": 5662,
+     "n": 3
+    },
+    "new_sequence": {
+     "median": 16,
+     "p25": 13.5,
+     "p75": 18.5,
+     "min": 11,
+     "max": 21,
+     "n": 3
+    },
+    "inspect": {
+     "median": 139,
+     "p25": 138.5,
+     "p75": 158.5,
+     "min": 138,
+     "max": 178,
+     "n": 3
+    },
+    "seek_start": {
+     "median": 4067,
+     "p25": 3449,
+     "p75": 8912,
+     "min": 2831,
+     "max": 13757,
+     "n": 3
+    },
+    "seek_mid": {
+     "median": 18969,
+     "p25": 18177,
+     "p75": 29615,
+     "min": 17385,
+     "max": 40261,
+     "n": 3
+    },
+    "seek_end": {
+     "median": 9348,
+     "p25": 8071,
+     "p75": 11526,
+     "min": 6794,
+     "max": 13704,
+     "n": 3
+    },
+    "seek_mid_again": {
+     "median": 75,
+     "p25": 62.5,
+     "p75": 84.5,
+     "min": 50,
+     "max": 94,
+     "n": 3
+    },
+    "seek_mid_plus1": {
+     "median": 9107,
+     "p25": 8158,
+     "p75": 10601,
+     "min": 7209,
+     "max": 12095,
+     "n": 3
+    },
+    "status_after_seeks": {
+     "median": 7,
+     "p25": 6.5,
+     "p75": 10.5,
+     "min": 6,
+     "max": 14,
+     "n": 3
+    },
+    "shot_program_mid": {
+     "median": 515,
+     "p25": 505,
+     "p75": 611,
+     "min": 495,
+     "max": 707,
+     "n": 3
+    },
+    "os_screen_mid": {
+     "median": 2172,
+     "p25": 2015.5,
+     "p75": 2528.5,
+     "min": 1859,
+     "max": 2885,
+     "n": 3
+    },
+    "export_frame_mid": {
+     "median": 2142,
+     "p25": 1856.5,
+     "p75": 2303,
+     "min": 1571,
+     "max": 2464,
+     "n": 3
+    },
+    "play": {
+     "median": 10147,
+     "p25": 10146,
+     "p75": 10162.5,
+     "min": 10145,
+     "max": 10178,
+     "n": 3
+    }
+   }
+  },
+  "fc_native_synth|../media/synth_avci_1080i_422p10.mxf|--graphics|dx12": {
+   "n": 3,
+   "steps": {
+    "import": {
+     "median": 28,
+     "p25": 27,
+     "p75": 29.5,
+     "min": 26,
+     "max": 31,
+     "n": 3
+    },
+    "status_after_import": {
+     "median": 23,
+     "p25": 22.5,
+     "p75": 24,
+     "min": 22,
+     "max": 25,
+     "n": 3
+    },
+    "source_open": {
+     "median": 42,
+     "p25": 40.5,
+     "p75": 42,
+     "min": 39,
+     "max": 42,
+     "n": 3
+    },
+    "shot_source": {
+     "median": 455,
+     "p25": 440,
+     "p75": 500,
+     "min": 425,
+     "max": 545,
+     "n": 3
+    },
+    "new_sequence": {
+     "median": 7,
+     "p25": 6.5,
+     "p75": 7.5,
+     "min": 6,
+     "max": 8,
+     "n": 3
+    },
+    "inspect": {
+     "median": 116,
+     "p25": 111.5,
+     "p75": 123,
+     "min": 107,
+     "max": 130,
+     "n": 3
+    },
+    "seek_start": {
+     "median": 51,
+     "p25": 45,
+     "p75": 66.5,
+     "min": 39,
+     "max": 82,
+     "n": 3
+    },
+    "seek_mid": {
+     "median": 133,
+     "p25": 127.5,
+     "p75": 155.5,
+     "min": 122,
+     "max": 178,
+     "n": 3
+    },
+    "seek_end": {
+     "median": 184,
+     "p25": 150.5,
+     "p75": 188,
+     "min": 117,
+     "max": 192,
+     "n": 3
+    },
+    "seek_mid_again": {
+     "median": 58,
+     "p25": 54.5,
+     "p75": 76.5,
+     "min": 51,
+     "max": 95,
+     "n": 3
+    },
+    "seek_mid_plus1": {
+     "median": 121,
+     "p25": 120.5,
+     "p75": 131,
+     "min": 120,
+     "max": 141,
+     "n": 3
+    },
+    "status_after_seeks": {
+     "median": 8,
+     "p25": 7.5,
+     "p75": 20.5,
+     "min": 7,
+     "max": 33,
+     "n": 3
+    },
+    "shot_program_mid": {
+     "median": 562,
+     "p25": 512.5,
+     "p75": 618.5,
+     "min": 463,
+     "max": 675,
+     "n": 3
+    },
+    "os_screen_mid": {
+     "median": 2109,
+     "p25": 2108,
+     "p75": 2246.5,
+     "min": 2107,
+     "max": 2384,
+     "n": 3
+    },
+    "export_frame_mid": {
+     "median": 2200,
+     "p25": 2184,
+     "p75": 2238.5,
+     "min": 2168,
+     "max": 2277,
+     "n": 3
+    },
+    "play": {
+     "median": 10058,
+     "p25": 10056,
+     "p75": 10066,
+     "min": 10054,
+     "max": 10074,
+     "n": 3
+    }
+   }
+  },
+  "y4m_avsync_orig|work/y4m/avsync_720p.orig.y4m|--wav|work/y4m/avsync_720p.orig.a0.wav|--export|--graphics|dx12": {
+   "n": 3,
+   "steps": {
+    "import": {
+     "median": 29,
+     "p25": 28.5,
+     "p75": 29.5,
+     "min": 28,
+     "max": 30,
+     "n": 3
+    },
+    "status_after_import": {
+     "median": 25,
+     "p25": 22,
+     "p75": 25.5,
+     "min": 19,
+     "max": 26,
+     "n": 3
+    },
+    "source_open": {
+     "median": 38,
+     "p25": 36.5,
+     "p75": 40,
+     "min": 35,
+     "max": 42,
+     "n": 3
+    },
+    "shot_source": {
+     "median": 442,
+     "p25": 441.5,
+     "p75": 490,
+     "min": 441,
+     "max": 538,
+     "n": 3
+    },
+    "new_sequence": {
+     "median": 8,
+     "p25": 7.5,
+     "p75": 10,
+     "min": 7,
+     "max": 12,
+     "n": 3
+    },
+    "place_wav0": {
+     "median": 73,
+     "p25": 64.5,
+     "p75": 96,
+     "min": 56,
+     "max": 119,
+     "n": 3
+    },
+    "inspect": {
+     "median": 114,
+     "p25": 103,
+     "p75": 139,
+     "min": 92,
+     "max": 164,
+     "n": 3
+    },
+    "seek_start": {
+     "median": 54,
+     "p25": 52,
+     "p75": 72.5,
+     "min": 50,
+     "max": 91,
+     "n": 3
+    },
+    "seek_mid": {
+     "median": 135,
+     "p25": 120.5,
+     "p75": 135.5,
+     "min": 106,
+     "max": 136,
+     "n": 3
+    },
+    "seek_end": {
+     "median": 118,
+     "p25": 115,
+     "p75": 120,
+     "min": 112,
+     "max": 122,
+     "n": 3
+    },
+    "seek_mid_again": {
+     "median": 49,
+     "p25": 48.5,
+     "p75": 72.5,
+     "min": 48,
+     "max": 96,
+     "n": 3
+    },
+    "seek_mid_plus1": {
+     "median": 119,
+     "p25": 112.5,
+     "p75": 159.5,
+     "min": 106,
+     "max": 200,
+     "n": 3
+    },
+    "status_after_seeks": {
+     "median": 7,
+     "p25": 6.5,
+     "p75": 20.5,
+     "min": 6,
+     "max": 34,
+     "n": 3
+    },
+    "shot_program_mid": {
+     "median": 571,
+     "p25": 524.5,
+     "p75": 619.5,
+     "min": 478,
+     "max": 668,
+     "n": 3
+    },
+    "os_screen_mid": {
+     "median": 2122,
+     "p25": 1929,
+     "p75": 2382,
+     "min": 1736,
+     "max": 2642,
+     "n": 3
+    },
+    "export_frame_mid": {
+     "median": 1940,
+     "p25": 1714.5,
+     "p75": 2016.5,
+     "min": 1489,
+     "max": 2093,
+     "n": 3
+    },
+    "play": {
+     "median": 10123,
+     "p25": 10109.5,
+     "p75": 10148,
+     "min": 10096,
+     "max": 10173,
+     "n": 3
+    },
+    "export_av": {
+     "median": 12537,
+     "p25": 12366,
+     "p75": 12999.5,
+     "min": 12195,
+     "max": 13462,
+     "n": 3
+    }
+   }
+  },
+  "y4m_avsync_restored|work/y4m/avsync_720p.rescache.y4m|--wav|work/y4m/avsync_720p.rescache.a0.wav|--export|--graphics|dx12": {
+   "n": 3,
+   "steps": {
+    "import": {
+     "median": 27,
+     "p25": 24.5,
+     "p75": 106,
+     "min": 22,
+     "max": 185,
+     "n": 3
+    },
+    "status_after_import": {
+     "median": 22,
+     "p25": 21,
+     "p75": 72,
+     "min": 20,
+     "max": 122,
+     "n": 3
+    },
+    "source_open": {
+     "median": 51,
+     "p25": 45,
+     "p75": 95,
+     "min": 39,
+     "max": 139,
+     "n": 3
+    },
+    "shot_source": {
+     "median": 485,
+     "p25": 455,
+     "p75": 501.5,
+     "min": 425,
+     "max": 518,
+     "n": 3
+    },
+    "new_sequence": {
+     "median": 9,
+     "p25": 8,
+     "p75": 9.5,
+     "min": 7,
+     "max": 10,
+     "n": 3
+    },
+    "place_wav0": {
+     "median": 91,
+     "p25": 78,
+     "p75": 95,
+     "min": 65,
+     "max": 99,
+     "n": 3
+    },
+    "inspect": {
+     "median": 89,
+     "p25": 88.5,
+     "p75": 99,
+     "min": 88,
+     "max": 109,
+     "n": 3
+    },
+    "seek_start": {
+     "median": 57,
+     "p25": 53.5,
+     "p75": 69.5,
+     "min": 50,
+     "max": 82,
+     "n": 3
+    },
+    "seek_mid": {
+     "median": 130,
+     "p25": 116,
+     "p75": 133.5,
+     "min": 102,
+     "max": 137,
+     "n": 3
+    },
+    "seek_end": {
+     "median": 143,
+     "p25": 124.5,
+     "p75": 154,
+     "min": 106,
+     "max": 165,
+     "n": 3
+    },
+    "seek_mid_again": {
+     "median": 70,
+     "p25": 59.5,
+     "p75": 81,
+     "min": 49,
+     "max": 92,
+     "n": 3
+    },
+    "seek_mid_plus1": {
+     "median": 121,
+     "p25": 110,
+     "p75": 123,
+     "min": 99,
+     "max": 125,
+     "n": 3
+    },
+    "status_after_seeks": {
+     "median": 18,
+     "p25": 18,
+     "p75": 20,
+     "min": 18,
+     "max": 22,
+     "n": 3
+    },
+    "shot_program_mid": {
+     "median": 525,
+     "p25": 501.5,
+     "p75": 620.5,
+     "min": 478,
+     "max": 716,
+     "n": 3
+    },
+    "os_screen_mid": {
+     "median": 2076,
+     "p25": 2070,
+     "p75": 2337.5,
+     "min": 2064,
+     "max": 2599,
+     "n": 3
+    },
+    "export_frame_mid": {
+     "median": 1934,
+     "p25": 1911.5,
+     "p75": 2048,
+     "min": 1889,
+     "max": 2162,
+     "n": 3
+    },
+    "play": {
+     "median": 10099,
+     "p25": 10099,
+     "p75": 10123,
+     "min": 10099,
+     "max": 10147,
+     "n": 3
+    },
+    "export_av": {
+     "median": 13180,
+     "p25": 12628,
+     "p75": 13533.5,
+     "min": 12076,
+     "max": 13887,
+     "n": 3
+    }
+   }
+  },
+  "y4m_mp4_sec|work/y4m/mp4_720p.orig.7726_300.y4m|--wav|work/y4m/mp4_720p.orig.7726_300.a0.wav|--graphics|dx12": {
+   "n": 3,
+   "steps": {
+    "import": {
+     "median": 26,
+     "p25": 23,
+     "p75": 27.5,
+     "min": 20,
+     "max": 29,
+     "n": 3
+    },
+    "status_after_import": {
+     "median": 20,
+     "p25": 18.5,
+     "p75": 21,
+     "min": 17,
+     "max": 22,
+     "n": 3
+    },
+    "source_open": {
+     "median": 37,
+     "p25": 34.5,
+     "p75": 39,
+     "min": 32,
+     "max": 41,
+     "n": 3
+    },
+    "shot_source": {
+     "median": 431,
+     "p25": 430.5,
+     "p75": 468,
+     "min": 430,
+     "max": 505,
+     "n": 3
+    },
+    "new_sequence": {
+     "median": 6,
+     "p25": 5.5,
+     "p75": 6,
+     "min": 5,
+     "max": 6,
+     "n": 3
+    },
+    "place_wav0": {
+     "median": 94,
+     "p25": 84,
+     "p75": 95,
+     "min": 74,
+     "max": 96,
+     "n": 3
+    },
+    "inspect": {
+     "median": 96,
+     "p25": 95,
+     "p75": 96.5,
+     "min": 94,
+     "max": 97,
+     "n": 3
+    },
+    "seek_start": {
+     "median": 52,
+     "p25": 51,
+     "p75": 69,
+     "min": 50,
+     "max": 86,
+     "n": 3
+    },
+    "seek_mid": {
+     "median": 119,
+     "p25": 113,
+     "p75": 123,
+     "min": 107,
+     "max": 127,
+     "n": 3
+    },
+    "seek_end": {
+     "median": 130,
+     "p25": 121.5,
+     "p75": 132,
+     "min": 113,
+     "max": 134,
+     "n": 3
+    },
+    "seek_mid_again": {
+     "median": 67,
+     "p25": 58.5,
+     "p75": 76.5,
+     "min": 50,
+     "max": 86,
+     "n": 3
+    },
+    "seek_mid_plus1": {
+     "median": 122,
+     "p25": 116,
+     "p75": 143.5,
+     "min": 110,
+     "max": 165,
+     "n": 3
+    },
+    "status_after_seeks": {
+     "median": 17,
+     "p25": 11.5,
+     "p75": 18,
+     "min": 6,
+     "max": 19,
+     "n": 3
+    },
+    "shot_program_mid": {
+     "median": 509,
+     "p25": 487.5,
+     "p75": 565,
+     "min": 466,
+     "max": 621,
+     "n": 3
+    },
+    "os_screen_mid": {
+     "median": 1925,
+     "p25": 1875.5,
+     "p75": 2324,
+     "min": 1826,
+     "max": 2723,
+     "n": 3
+    },
+    "export_frame_mid": {
+     "median": 1898,
+     "p25": 1722,
+     "p75": 2051.5,
+     "min": 1546,
+     "max": 2205,
+     "n": 3
+    },
+    "play": {
+     "median": 10112,
+     "p25": 10098.5,
+     "p75": 10144.5,
+     "min": 10085,
+     "max": 10177,
+     "n": 3
+    }
+   }
+  },
+  "y4m_xdcam_sec|work/y4m/xdcam_1080i.orig.475_300.y4m|--wav|work/y4m/xdcam_1080i.orig.475_300.a0.wav,work/y4m/xdcam_1080i.orig.475_300.a1.wav|--graphics|dx12": {
+   "n": 3,
+   "steps": {
+    "import": {
+     "median": 23,
+     "p25": 21,
+     "p75": 24.5,
+     "min": 19,
+     "max": 26,
+     "n": 3
+    },
+    "status_after_import": {
+     "median": 19,
+     "p25": 18.5,
+     "p75": 20,
+     "min": 18,
+     "max": 21,
+     "n": 3
+    },
+    "source_open": {
+     "median": 51,
+     "p25": 48,
+     "p75": 52,
+     "min": 45,
+     "max": 53,
+     "n": 3
+    },
+    "shot_source": {
+     "median": 496,
+     "p25": 456.5,
+     "p75": 521.5,
+     "min": 417,
+     "max": 547,
+     "n": 3
+    },
+    "new_sequence": {
+     "median": 7,
+     "p25": 7,
+     "p75": 10,
+     "min": 7,
+     "max": 13,
+     "n": 3
+    },
+    "place_wav0": {
+     "median": 83,
+     "p25": 82.5,
+     "p75": 91,
+     "min": 82,
+     "max": 99,
+     "n": 3
+    },
+    "place_wav1": {
+     "median": 63,
+     "p25": 61,
+     "p75": 86.5,
+     "min": 59,
+     "max": 110,
+     "n": 3
+    },
+    "inspect": {
+     "median": 154,
+     "p25": 139,
+     "p75": 161,
+     "min": 124,
+     "max": 168,
+     "n": 3
+    },
+    "seek_start": {
+     "median": 99,
+     "p25": 73.5,
+     "p75": 103.5,
+     "min": 48,
+     "max": 108,
+     "n": 3
+    },
+    "seek_mid": {
+     "median": 137,
+     "p25": 124,
+     "p75": 173.5,
+     "min": 111,
+     "max": 210,
+     "n": 3
+    },
+    "seek_end": {
+     "median": 137,
+     "p25": 135.5,
+     "p75": 171,
+     "min": 134,
+     "max": 205,
+     "n": 3
+    },
+    "seek_mid_again": {
+     "median": 68,
+     "p25": 57,
+     "p75": 83,
+     "min": 46,
+     "max": 98,
+     "n": 3
+    },
+    "seek_mid_plus1": {
+     "median": 158,
+     "p25": 136,
+     "p75": 180,
+     "min": 114,
+     "max": 202,
+     "n": 3
+    },
+    "status_after_seeks": {
+     "median": 10,
+     "p25": 8.5,
+     "p75": 20,
+     "min": 7,
+     "max": 30,
+     "n": 3
+    },
+    "shot_program_mid": {
+     "median": 538,
+     "p25": 507.5,
+     "p75": 623.5,
+     "min": 477,
+     "max": 709,
+     "n": 3
+    },
+    "os_screen_mid": {
+     "median": 2179,
+     "p25": 2139.5,
+     "p75": 2257.5,
+     "min": 2100,
+     "max": 2336,
+     "n": 3
+    },
+    "export_frame_mid": {
+     "median": 2127,
+     "p25": 2105,
+     "p75": 2138.5,
+     "min": 2083,
+     "max": 2150,
+     "n": 3
+    },
+    "play": {
+     "median": 10140,
+     "p25": 10136.5,
+     "p75": 10175.5,
+     "min": 10133,
+     "max": 10211,
+     "n": 3
+    }
+   }
+  },
+  "y4m_synth|work/y4m/synth_avci.orig.y4m|--wav|work/y4m/synth_avci.orig.a0.wav,work/y4m/synth_avci.orig.a1.wav|--graphics|dx12": {
+   "n": 3,
+   "steps": {
+    "import": {
+     "median": 22,
+     "p25": 20.5,
+     "p75": 24.5,
+     "min": 19,
+     "max": 27,
+     "n": 3
+    },
+    "status_after_import": {
+     "median": 25,
+     "p25": 20.5,
+     "p75": 25,
+     "min": 16,
+     "max": 25,
+     "n": 3
+    },
+    "source_open": {
+     "median": 47,
+     "p25": 43.5,
+     "p75": 50,
+     "min": 40,
+     "max": 53,
+     "n": 3
+    },
+    "shot_source": {
+     "median": 426,
+     "p25": 425.5,
+     "p75": 482.5,
+     "min": 425,
+     "max": 539,
+     "n": 3
+    },
+    "new_sequence": {
+     "median": 8,
+     "p25": 7.5,
+     "p75": 11,
+     "min": 7,
+     "max": 14,
+     "n": 3
+    },
+    "place_wav0": {
+     "median": 85,
+     "p25": 78.5,
+     "p75": 102,
+     "min": 72,
+     "max": 119,
+     "n": 3
+    },
+    "place_wav1": {
+     "median": 66,
+     "p25": 58,
+     "p75": 87.5,
+     "min": 50,
+     "max": 109,
+     "n": 3
+    },
+    "inspect": {
+     "median": 153,
+     "p25": 150,
+     "p75": 177,
+     "min": 147,
+     "max": 201,
+     "n": 3
+    },
+    "seek_start": {
+     "median": 50,
+     "p25": 48,
+     "p75": 69.5,
+     "min": 46,
+     "max": 89,
+     "n": 3
+    },
+    "seek_mid": {
+     "median": 137,
+     "p25": 124.5,
+     "p75": 142.5,
+     "min": 112,
+     "max": 148,
+     "n": 3
+    },
+    "seek_end": {
+     "median": 147,
+     "p25": 134,
+     "p75": 152,
+     "min": 121,
+     "max": 157,
+     "n": 3
+    },
+    "seek_mid_again": {
+     "median": 50,
+     "p25": 46.5,
+     "p75": 73,
+     "min": 43,
+     "max": 96,
+     "n": 3
+    },
+    "seek_mid_plus1": {
+     "median": 122,
+     "p25": 117.5,
+     "p75": 132,
+     "min": 113,
+     "max": 142,
+     "n": 3
+    },
+    "status_after_seeks": {
+     "median": 15,
+     "p25": 11,
+     "p75": 23.5,
+     "min": 7,
+     "max": 32,
+     "n": 3
+    },
+    "shot_program_mid": {
+     "median": 495,
+     "p25": 479.5,
+     "p75": 609.5,
+     "min": 464,
+     "max": 724,
+     "n": 3
+    },
+    "os_screen_mid": {
+     "median": 2054,
+     "p25": 1937,
+     "p75": 2130.5,
+     "min": 1820,
+     "max": 2207,
+     "n": 3
+    },
+    "export_frame_mid": {
+     "median": 1958,
+     "p25": 1700,
+     "p75": 2024.5,
+     "min": 1442,
+     "max": 2091,
+     "n": 3
+    },
+    "play": {
+     "median": 10066,
+     "p25": 10057.5,
+     "p75": 10068.5,
+     "min": 10049,
+     "max": 10071,
+     "n": 3
+    }
+   }
+  }
+ },
+ "runs": [
+  {
+   "rep": 0,
+   "set": "fc_native_avsync|../media/avsync_720p_flash_beep.mov|--export|--graphics|dx12",
+   "wall_ms": 64930,
+   "code": 0,
+   "result": {
+    "tag": "fc_native_avsync",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 28
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 35
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 103
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 484
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 7
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 117
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 54
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 120
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 228
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 49
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 131
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 6
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 482
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 3131
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2566
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10146
+     },
+     {
+      "name": "export_av",
+      "ok": true,
+      "ms": 27910
+     }
+    ],
+    "play": {
+     "wall_s": 10.1,
+     "shown": 61,
+     "dropped": 192,
+     "drop_rate": 0.7589,
+     "end_frame": 252,
+     "audio": {
+      "callbacks": 828,
+      "minLeadMs": 82,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "avsync_720p_flash_beep.mov": true
+    },
+    "res": [
+     {
+      "pid": 16540,
+      "ppid": 14124,
+      "name": "filmcraft.exe",
+      "ws_mb": 853.8,
+      "peak_ws_mb": 1041.6,
+      "cpu_s": 69.52
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 0,
+   "set": "fc_native_mp4|C:/Users/Jnote/Downloads/얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4|--graphics|dx12",
+   "wall_ms": 35227,
+   "code": 0,
+   "result": {
+    "tag": "fc_native_mp4",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 97
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 69
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 215
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 468
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 15
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 153
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 190
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 657
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 114
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 51
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 250
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 6
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 570
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2707
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2491
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10092
+     }
+    ],
+    "play": {
+     "wall_s": 10.05,
+     "shown": 238,
+     "dropped": 22,
+     "drop_rate": 0.0846,
+     "end_frame": 259,
+     "audio": {
+      "callbacks": 859,
+      "minLeadMs": 114,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4": true
+    },
+    "res": [
+     {
+      "pid": 23408,
+      "ppid": 20896,
+      "name": "filmcraft.exe",
+      "ws_mb": 1013.1,
+      "peak_ws_mb": 1016.6,
+      "cpu_s": 31.02
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 0,
+   "set": "fc_native_xdcam|D:/[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF|--graphics|dx12",
+   "wall_ms": 124512,
+   "code": 0,
+   "result": {
+    "tag": "fc_native_xdcam",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 95
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 22
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 93
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 5563
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 16
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 139
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 13757
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 40261
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 13704
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 50
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 12095
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 7
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 515
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2885
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2464
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10145
+     }
+    ],
+    "play": {
+     "wall_s": 10.07,
+     "shown": 6,
+     "dropped": 252,
+     "drop_rate": 0.9767,
+     "end_frame": 257,
+     "audio": {
+      "callbacks": 797,
+      "minLeadMs": 131.33333333333334,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF": true
+    },
+    "res": [
+     {
+      "pid": 13028,
+      "ppid": 12548,
+      "name": "filmcraft.exe",
+      "ws_mb": 1011.2,
+      "peak_ws_mb": 1039,
+      "cpu_s": 292.11
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 0,
+   "set": "fc_native_synth|../media/synth_avci_1080i_422p10.mxf|--graphics|dx12",
+   "wall_ms": 32291,
+   "code": 0,
+   "result": {
+    "tag": "fc_native_synth",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 26
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 23
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 42
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 455
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 8
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 107
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 51
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 122
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 117
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 51
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 120
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 8
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 562
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2384
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2168
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10058
+     }
+    ],
+    "play": {
+     "wall_s": 10.03,
+     "shown": 101,
+     "dropped": 19,
+     "drop_rate": 0.1583,
+     "end_frame": 119,
+     "audio": {
+      "callbacks": 399,
+      "minLeadMs": 130,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "synth_avci_1080i_422p10.mxf": true
+    },
+    "res": [
+     {
+      "pid": 23232,
+      "ppid": 16952,
+      "name": "filmcraft.exe",
+      "ws_mb": 560.3,
+      "peak_ws_mb": 603.3,
+      "cpu_s": 14.3
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 0,
+   "set": "y4m_avsync_orig|work/y4m/avsync_720p.orig.y4m|--wav|work/y4m/avsync_720p.orig.a0.wav|--export|--graphics|dx12",
+   "wall_ms": 55506,
+   "code": 0,
+   "result": {
+    "tag": "y4m_avsync_orig",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 28
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 25
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 35
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 441
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 12
+     },
+     {
+      "name": "place_wav0",
+      "ok": true,
+      "ms": 56
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 164
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 54
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 135
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 118
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 49
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 119
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 7
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 571
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2642
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2093
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10123
+     },
+     {
+      "name": "export_av",
+      "ok": true,
+      "ms": 13462
+     }
+    ],
+    "play": {
+     "wall_s": 10.08,
+     "shown": 260,
+     "dropped": 9,
+     "drop_rate": 0.0335,
+     "end_frame": 268,
+     "audio": {
+      "callbacks": 887,
+      "minLeadMs": 138,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "avsync_720p.orig.y4m": true,
+     "avsync_720p.orig.a0.wav": true
+    },
+    "res": [
+     {
+      "pid": 18296,
+      "ppid": 21124,
+      "name": "filmcraft.exe",
+      "ws_mb": 565.7,
+      "peak_ws_mb": 777.6,
+      "cpu_s": 69.22
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 0,
+   "set": "y4m_avsync_restored|work/y4m/avsync_720p.rescache.y4m|--wav|work/y4m/avsync_720p.rescache.a0.wav|--export|--graphics|dx12",
+   "wall_ms": 54864,
+   "code": 0,
+   "result": {
+    "tag": "y4m_avsync_restored",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 185
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 122
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 139
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 485
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 10
+     },
+     {
+      "name": "place_wav0",
+      "ok": true,
+      "ms": 91
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 89
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 57
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 130
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 165
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 70
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 125
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 18
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 525
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2599
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2162
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10099
+     },
+     {
+      "name": "export_av",
+      "ok": true,
+      "ms": 13887
+     }
+    ],
+    "play": {
+     "wall_s": 10.06,
+     "shown": 197,
+     "dropped": 27,
+     "drop_rate": 0.1205,
+     "end_frame": 223,
+     "audio": {
+      "callbacks": 735,
+      "minLeadMs": 129.33333333333334,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "avsync_720p.rescache.y4m": true,
+     "avsync_720p.rescache.a0.wav": true
+    },
+    "res": [
+     {
+      "pid": 18136,
+      "ppid": 13048,
+      "name": "filmcraft.exe",
+      "ws_mb": 501.5,
+      "peak_ws_mb": 722.4,
+      "cpu_s": 66.05
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 0,
+   "set": "y4m_mp4_sec|work/y4m/mp4_720p.orig.7726_300.y4m|--wav|work/y4m/mp4_720p.orig.7726_300.a0.wav|--graphics|dx12",
+   "wall_ms": 38282,
+   "code": 0,
+   "result": {
+    "tag": "y4m_mp4_sec",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 26
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 22
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 37
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 431
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 6
+     },
+     {
+      "name": "place_wav0",
+      "ok": true,
+      "ms": 94
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 96
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 52
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 119
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 113
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 67
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 110
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 6
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 509
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2723
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2205
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10085
+     }
+    ],
+    "play": {
+     "wall_s": 10.05,
+     "shown": 244,
+     "dropped": 5,
+     "drop_rate": 0.0201,
+     "end_frame": 248,
+     "audio": {
+      "callbacks": 824,
+      "minLeadMs": 136.66666666666666,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "mp4_720p.orig.7726_300.y4m": true,
+     "mp4_720p.orig.7726_300.a0.wav": true
+    },
+    "res": [
+     {
+      "pid": 432,
+      "ppid": 9664,
+      "name": "filmcraft.exe",
+      "ws_mb": 544,
+      "peak_ws_mb": 547.5,
+      "cpu_s": 24.8
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 0,
+   "set": "y4m_xdcam_sec|work/y4m/xdcam_1080i.orig.475_300.y4m|--wav|work/y4m/xdcam_1080i.orig.475_300.a0.wav,work/y4m/xdcam_1080i.orig.475_300.a1.wav|--graphics|dx12",
+   "wall_ms": 49058,
+   "code": 0,
+   "result": {
+    "tag": "y4m_xdcam_sec",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 26
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 21
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 51
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 496
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 13
+     },
+     {
+      "name": "place_wav0",
+      "ok": true,
+      "ms": 99
+     },
+     {
+      "name": "place_wav1",
+      "ok": true,
+      "ms": 63
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 168
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 108
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 137
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 137
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 68
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 202
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 10
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 538
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2336
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2150
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10133
+     }
+    ],
+    "play": {
+     "wall_s": 10.09,
+     "shown": 74,
+     "dropped": 175,
+     "drop_rate": 0.7028,
+     "end_frame": 248,
+     "audio": {
+      "callbacks": 813,
+      "minLeadMs": 0,
+      "missingFrames": 10400,
+      "underruns": 23
+     }
+    },
+    "unchanged": {
+     "xdcam_1080i.orig.475_300.y4m": true,
+     "xdcam_1080i.orig.475_300.a0.wav": true,
+     "xdcam_1080i.orig.475_300.a1.wav": true
+    },
+    "res": [
+     {
+      "pid": 15512,
+      "ppid": 14332,
+      "name": "filmcraft.exe",
+      "ws_mb": 749.7,
+      "peak_ws_mb": 811.4,
+      "cpu_s": 44.88
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 0,
+   "set": "y4m_synth|work/y4m/synth_avci.orig.y4m|--wav|work/y4m/synth_avci.orig.a0.wav,work/y4m/synth_avci.orig.a1.wav|--graphics|dx12",
+   "wall_ms": 41637,
+   "code": 0,
+   "result": {
+    "tag": "y4m_synth",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 27
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 25
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 53
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 425
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 14
+     },
+     {
+      "name": "place_wav0",
+      "ok": true,
+      "ms": 85
+     },
+     {
+      "name": "place_wav1",
+      "ok": true,
+      "ms": 66
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 201
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 46
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 112
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 121
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 43
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 113
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 7
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 464
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2207
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2091
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10071
+     }
+    ],
+    "play": {
+     "wall_s": 10.02,
+     "shown": 73,
+     "dropped": 47,
+     "drop_rate": 0.3917,
+     "end_frame": 119,
+     "audio": {
+      "callbacks": 390,
+      "minLeadMs": 46.666666666666664,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "synth_avci.orig.y4m": true,
+     "synth_avci.orig.a0.wav": true,
+     "synth_avci.orig.a1.wav": true
+    },
+    "res": [
+     {
+      "pid": 8300,
+      "ppid": 23068,
+      "name": "filmcraft.exe",
+      "ws_mb": 492,
+      "peak_ws_mb": 526.1,
+      "cpu_s": 21.63
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "y4m_synth|work/y4m/synth_avci.orig.y4m|--wav|work/y4m/synth_avci.orig.a0.wav,work/y4m/synth_avci.orig.a1.wav|--graphics|dx12",
+   "wall_ms": 40223,
+   "code": 0,
+   "result": {
+    "tag": "y4m_synth",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 22
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 25
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 47
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 426
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 7
+     },
+     {
+      "name": "place_wav0",
+      "ok": true,
+      "ms": 72
+     },
+     {
+      "name": "place_wav1",
+      "ok": true,
+      "ms": 50
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 147
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 50
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 137
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 157
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 50
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 122
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 15
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 495
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2054
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 1958
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10049
+     }
+    ],
+    "play": {
+     "wall_s": 10.02,
+     "shown": 82,
+     "dropped": 38,
+     "drop_rate": 0.3167,
+     "end_frame": 119,
+     "audio": {
+      "callbacks": 390,
+      "minLeadMs": 11.333333333333334,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "synth_avci.orig.y4m": true,
+     "synth_avci.orig.a0.wav": true,
+     "synth_avci.orig.a1.wav": true
+    },
+    "res": [
+     {
+      "pid": 2020,
+      "ppid": 18344,
+      "name": "filmcraft.exe",
+      "ws_mb": 503,
+      "peak_ws_mb": 531.3,
+      "cpu_s": 22.14
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "y4m_xdcam_sec|work/y4m/xdcam_1080i.orig.475_300.y4m|--wav|work/y4m/xdcam_1080i.orig.475_300.a0.wav,work/y4m/xdcam_1080i.orig.475_300.a1.wav|--graphics|dx12",
+   "wall_ms": 46581,
+   "code": 0,
+   "result": {
+    "tag": "y4m_xdcam_sec",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 23
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 19
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 53
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 417
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 7
+     },
+     {
+      "name": "place_wav0",
+      "ok": true,
+      "ms": 82
+     },
+     {
+      "name": "place_wav1",
+      "ok": true,
+      "ms": 59
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 124
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 48
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 111
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 134
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 46
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 114
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 7
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 477
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2179
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2127
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10140
+     }
+    ],
+    "play": {
+     "wall_s": 10.09,
+     "shown": 79,
+     "dropped": 169,
+     "drop_rate": 0.6815,
+     "end_frame": 247,
+     "audio": {
+      "callbacks": 806,
+      "minLeadMs": 72.66666666666667,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "xdcam_1080i.orig.475_300.y4m": true,
+     "xdcam_1080i.orig.475_300.a0.wav": true,
+     "xdcam_1080i.orig.475_300.a1.wav": true
+    },
+    "res": [
+     {
+      "pid": 21800,
+      "ppid": 20092,
+      "name": "filmcraft.exe",
+      "ws_mb": 758.2,
+      "peak_ws_mb": 818.6,
+      "cpu_s": 41.48
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "y4m_mp4_sec|work/y4m/mp4_720p.orig.7726_300.y4m|--wav|work/y4m/mp4_720p.orig.7726_300.a0.wav|--graphics|dx12",
+   "wall_ms": 38528,
+   "code": 0,
+   "result": {
+    "tag": "y4m_mp4_sec",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 29
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 20
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 41
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 430
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 6
+     },
+     {
+      "name": "place_wav0",
+      "ok": true,
+      "ms": 74
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 97
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 50
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 107
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 134
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 50
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 165
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 17
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 466
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 1826
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 1546
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10112
+     }
+    ],
+    "play": {
+     "wall_s": 10.07,
+     "shown": 260,
+     "dropped": 4,
+     "drop_rate": 0.0152,
+     "end_frame": 263,
+     "audio": {
+      "callbacks": 877,
+      "minLeadMs": 136.66666666666666,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "mp4_720p.orig.7726_300.y4m": true,
+     "mp4_720p.orig.7726_300.a0.wav": true
+    },
+    "res": [
+     {
+      "pid": 23500,
+      "ppid": 15936,
+      "name": "filmcraft.exe",
+      "ws_mb": 557,
+      "peak_ws_mb": 560.5,
+      "cpu_s": 24.44
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "y4m_avsync_restored|work/y4m/avsync_720p.rescache.y4m|--wav|work/y4m/avsync_720p.rescache.a0.wav|--export|--graphics|dx12",
+   "wall_ms": 51198,
+   "code": 0,
+   "result": {
+    "tag": "y4m_avsync_restored",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 27
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 20
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 39
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 425
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 7
+     },
+     {
+      "name": "place_wav0",
+      "ok": true,
+      "ms": 65
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 88
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 50
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 102
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 106
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 49
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 99
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 18
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 478
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2076
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 1934
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10099
+     },
+     {
+      "name": "export_av",
+      "ok": true,
+      "ms": 13180
+     }
+    ],
+    "play": {
+     "wall_s": 10.04,
+     "shown": 245,
+     "dropped": 13,
+     "drop_rate": 0.0504,
+     "end_frame": 257,
+     "audio": {
+      "callbacks": 851,
+      "minLeadMs": 11.333333333333334,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "avsync_720p.rescache.y4m": true,
+     "avsync_720p.rescache.a0.wav": true
+    },
+    "res": [
+     {
+      "pid": 21340,
+      "ppid": 1988,
+      "name": "filmcraft.exe",
+      "ws_mb": 554.1,
+      "peak_ws_mb": 766.9,
+      "cpu_s": 65.48
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "y4m_avsync_orig|work/y4m/avsync_720p.orig.y4m|--wav|work/y4m/avsync_720p.orig.a0.wav|--export|--graphics|dx12",
+   "wall_ms": 49797,
+   "code": 0,
+   "result": {
+    "tag": "y4m_avsync_orig",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 30
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 26
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 42
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 442
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 7
+     },
+     {
+      "name": "place_wav0",
+      "ok": true,
+      "ms": 73
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 92
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 50
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 106
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 112
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 48
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 106
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 6
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 478
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2122
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 1940
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10096
+     },
+     {
+      "name": "export_av",
+      "ok": true,
+      "ms": 12537
+     }
+    ],
+    "play": {
+     "wall_s": 10.06,
+     "shown": 255,
+     "dropped": 3,
+     "drop_rate": 0.0116,
+     "end_frame": 257,
+     "audio": {
+      "callbacks": 859,
+      "minLeadMs": 131.33333333333334,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "avsync_720p.orig.y4m": true,
+     "avsync_720p.orig.a0.wav": true
+    },
+    "res": [
+     {
+      "pid": 21380,
+      "ppid": 11072,
+      "name": "filmcraft.exe",
+      "ws_mb": 556.5,
+      "peak_ws_mb": 768.8,
+      "cpu_s": 61.81
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "fc_native_synth|../media/synth_avci_1080i_422p10.mxf|--graphics|dx12",
+   "wall_ms": 31888,
+   "code": 0,
+   "result": {
+    "tag": "fc_native_synth",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 28
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 25
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 39
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 425
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 7
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 130
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 39
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 133
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 184
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 58
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 121
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 7
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 463
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2109
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2200
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10074
+     }
+    ],
+    "play": {
+     "wall_s": 10.04,
+     "shown": 119,
+     "dropped": 1,
+     "drop_rate": 0.0083,
+     "end_frame": 119,
+     "audio": {
+      "callbacks": 400,
+      "minLeadMs": 160,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "synth_avci_1080i_422p10.mxf": true
+    },
+    "res": [
+     {
+      "pid": 21840,
+      "ppid": 6992,
+      "name": "filmcraft.exe",
+      "ws_mb": 557.5,
+      "peak_ws_mb": 566.1,
+      "cpu_s": 11.14
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "fc_native_xdcam|D:/[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF|--graphics|dx12",
+   "wall_ms": 80104,
+   "code": 0,
+   "result": {
+    "tag": "fc_native_xdcam",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 87
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 19
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 95
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 5662
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 21
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 178
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 4067
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 18969
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 9348
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 75
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 9107
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 6
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 495
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2172
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2142
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10147
+     }
+    ],
+    "play": {
+     "wall_s": 10.05,
+     "shown": 4,
+     "dropped": 236,
+     "drop_rate": 0.9833,
+     "end_frame": 239,
+     "audio": {
+      "callbacks": 0,
+      "minLeadMs": null,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF": true
+    },
+    "res": [
+     {
+      "pid": 18480,
+      "ppid": 3860,
+      "name": "filmcraft.exe",
+      "ws_mb": 1018.1,
+      "peak_ws_mb": 1045.9,
+      "cpu_s": 223.55
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "fc_native_mp4|C:/Users/Jnote/Downloads/얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4|--graphics|dx12",
+   "wall_ms": 34073,
+   "code": 0,
+   "result": {
+    "tag": "fc_native_mp4",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 45
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 23
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 44
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 450
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 9
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 133
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 49
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 485
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 102
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 43
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 135
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 7
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 491
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2188
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2119
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10123
+     }
+    ],
+    "play": {
+     "wall_s": 10.08,
+     "shown": 249,
+     "dropped": 7,
+     "drop_rate": 0.0273,
+     "end_frame": 255,
+     "audio": {
+      "callbacks": 846,
+      "minLeadMs": 134.66666666666666,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4": true
+    },
+    "res": [
+     {
+      "pid": 6564,
+      "ppid": 15372,
+      "name": "filmcraft.exe",
+      "ws_mb": 1019.6,
+      "peak_ws_mb": 1024,
+      "cpu_s": 27.36
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "fc_native_avsync|../media/avsync_720p_flash_beep.mov|--export|--graphics|dx12",
+   "wall_ms": 46849,
+   "code": 0,
+   "result": {
+    "tag": "fc_native_avsync",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 21
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 26
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 52
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 730
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 16
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 149
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 54
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 122
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 228
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 52
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 134
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 6
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 490
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2072
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2142
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10088
+     },
+     {
+      "name": "export_av",
+      "ok": true,
+      "ms": 14153
+     }
+    ],
+    "play": {
+     "wall_s": 10.05,
+     "shown": 247,
+     "dropped": 5,
+     "drop_rate": 0.0198,
+     "end_frame": 251,
+     "audio": {
+      "callbacks": 832,
+      "minLeadMs": 139.33333333333334,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "avsync_720p_flash_beep.mov": true
+    },
+    "res": [
+     {
+      "pid": 7500,
+      "ppid": 22980,
+      "name": "filmcraft.exe",
+      "ws_mb": 1013.9,
+      "peak_ws_mb": 1192.6,
+      "cpu_s": 64.89
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "fc_native_avsync|../media/avsync_720p_flash_beep.mov|--export|--graphics|dx12",
+   "wall_ms": 47687,
+   "code": 0,
+   "result": {
+    "tag": "fc_native_avsync",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 21
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 22
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 44
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 466
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 11
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 128
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 57
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 121
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 244
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 58
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 128
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 7
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 468
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2313
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2239
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10087
+     },
+     {
+      "name": "export_av",
+      "ok": true,
+      "ms": 14121
+     }
+    ],
+    "play": {
+     "wall_s": 10.03,
+     "shown": 237,
+     "dropped": 3,
+     "drop_rate": 0.0125,
+     "end_frame": 239,
+     "audio": {
+      "callbacks": 1,
+      "minLeadMs": 170,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "avsync_720p_flash_beep.mov": true
+    },
+    "res": [
+     {
+      "pid": 22096,
+      "ppid": 15940,
+      "name": "filmcraft.exe",
+      "ws_mb": 993.7,
+      "peak_ws_mb": 1175.9,
+      "cpu_s": 62.75
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "fc_native_mp4|C:/Users/Jnote/Downloads/얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4|--graphics|dx12",
+   "wall_ms": 34011,
+   "code": 0,
+   "result": {
+    "tag": "fc_native_mp4",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 29
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 20
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 41
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 474
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 14
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 125
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 83
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 362
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 157
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 80
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 190
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 30
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 701
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2182
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 1963
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10126
+     }
+    ],
+    "play": {
+     "wall_s": 10.06,
+     "shown": 147,
+     "dropped": 107,
+     "drop_rate": 0.4213,
+     "end_frame": 253,
+     "audio": {
+      "callbacks": 823,
+      "minLeadMs": 150.66666666666666,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4": true
+    },
+    "res": [
+     {
+      "pid": 5712,
+      "ppid": 7360,
+      "name": "filmcraft.exe",
+      "ws_mb": 1010.8,
+      "peak_ws_mb": 1017.2,
+      "cpu_s": 19.78
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "fc_native_xdcam|D:/[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF|--graphics|dx12",
+   "wall_ms": 71603,
+   "code": 0,
+   "result": {
+    "tag": "fc_native_xdcam",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 74
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 19
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 70
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 5618
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 11
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 138
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 2831
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 17385
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 6794
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 94
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 7209
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 14
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 707
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 1859
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 1571
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10178
+     }
+    ],
+    "play": {
+     "wall_s": 10.1,
+     "shown": 5,
+     "dropped": 243,
+     "drop_rate": 0.9798,
+     "end_frame": 247,
+     "audio": {
+      "callbacks": 764,
+      "minLeadMs": 133.33333333333334,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF": true
+    },
+    "res": [
+     {
+      "pid": 19440,
+      "ppid": 22592,
+      "name": "filmcraft.exe",
+      "ws_mb": 1233.5,
+      "peak_ws_mb": 1288.5,
+      "cpu_s": 193.47
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "fc_native_synth|../media/synth_avci_1080i_422p10.mxf|--graphics|dx12",
+   "wall_ms": 30517,
+   "code": 0,
+   "result": {
+    "tag": "fc_native_synth",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 31
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 22
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 42
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 545
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 6
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 116
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 82
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 178
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 192
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 95
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 141
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 33
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 675
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2107
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2277
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10054
+     }
+    ],
+    "play": {
+     "wall_s": 10.02,
+     "shown": 68,
+     "dropped": 52,
+     "drop_rate": 0.4333,
+     "end_frame": 119,
+     "audio": {
+      "callbacks": 403,
+      "minLeadMs": 169.33333333333334,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "synth_avci_1080i_422p10.mxf": true
+    },
+    "res": [
+     {
+      "pid": 17812,
+      "ppid": 2472,
+      "name": "filmcraft.exe",
+      "ws_mb": 563.1,
+      "peak_ws_mb": 575.7,
+      "cpu_s": 7.27
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "y4m_avsync_orig|work/y4m/avsync_720p.orig.y4m|--wav|work/y4m/avsync_720p.orig.a0.wav|--export|--graphics|dx12",
+   "wall_ms": 48313,
+   "code": 0,
+   "result": {
+    "tag": "y4m_avsync_orig",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 29
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 19
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 38
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 538
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 8
+     },
+     {
+      "name": "place_wav0",
+      "ok": true,
+      "ms": 119
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 114
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 91
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 136
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 122
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 96
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 200
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 34
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 668
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 1736
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 1489
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10173
+     },
+     {
+      "name": "export_av",
+      "ok": true,
+      "ms": 12195
+     }
+    ],
+    "play": {
+     "wall_s": 10.11,
+     "shown": 158,
+     "dropped": 106,
+     "drop_rate": 0.4015,
+     "end_frame": 263,
+     "audio": {
+      "callbacks": 857,
+      "minLeadMs": 151.33333333333334,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "avsync_720p.orig.y4m": true,
+     "avsync_720p.orig.a0.wav": true
+    },
+    "res": [
+     {
+      "pid": 2548,
+      "ppid": 8808,
+      "name": "filmcraft.exe",
+      "ws_mb": 558.7,
+      "peak_ws_mb": 773.1,
+      "cpu_s": 59.92
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "y4m_avsync_restored|work/y4m/avsync_720p.rescache.y4m|--wav|work/y4m/avsync_720p.rescache.a0.wav|--export|--graphics|dx12",
+   "wall_ms": 46346,
+   "code": 0,
+   "result": {
+    "tag": "y4m_avsync_restored",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 22
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 22
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 51
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 518
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 9
+     },
+     {
+      "name": "place_wav0",
+      "ok": true,
+      "ms": 99
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 109
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 82
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 137
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 143
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 92
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 121
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 22
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 716
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2064
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 1889
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10147
+     },
+     {
+      "name": "export_av",
+      "ok": true,
+      "ms": 12076
+     }
+    ],
+    "play": {
+     "wall_s": 10.07,
+     "shown": 149,
+     "dropped": 105,
+     "drop_rate": 0.4134,
+     "end_frame": 253,
+     "audio": {
+      "callbacks": 821,
+      "minLeadMs": 141.33333333333334,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "avsync_720p.rescache.y4m": true,
+     "avsync_720p.rescache.a0.wav": true
+    },
+    "res": [
+     {
+      "pid": 18988,
+      "ppid": 19352,
+      "name": "filmcraft.exe",
+      "ws_mb": 555.1,
+      "peak_ws_mb": 764.7,
+      "cpu_s": 58.88
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "y4m_mp4_sec|work/y4m/mp4_720p.orig.7726_300.y4m|--wav|work/y4m/mp4_720p.orig.7726_300.a0.wav|--graphics|dx12",
+   "wall_ms": 35314,
+   "code": 0,
+   "result": {
+    "tag": "y4m_mp4_sec",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 20
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 17
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 32
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 505
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 5
+     },
+     {
+      "name": "place_wav0",
+      "ok": true,
+      "ms": 96
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 94
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 86
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 127
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 130
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 86
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 122
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 19
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 621
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 1925
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 1898
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10177
+     }
+    ],
+    "play": {
+     "wall_s": 10.11,
+     "shown": 154,
+     "dropped": 105,
+     "drop_rate": 0.4054,
+     "end_frame": 258,
+     "audio": {
+      "callbacks": 837,
+      "minLeadMs": 141.33333333333334,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "mp4_720p.orig.7726_300.y4m": true,
+     "mp4_720p.orig.7726_300.a0.wav": true
+    },
+    "res": [
+     {
+      "pid": 6572,
+      "ppid": 22408,
+      "name": "filmcraft.exe",
+      "ws_mb": 550,
+      "peak_ws_mb": 557,
+      "cpu_s": 16.58
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "y4m_xdcam_sec|work/y4m/xdcam_1080i.orig.475_300.y4m|--wav|work/y4m/xdcam_1080i.orig.475_300.a0.wav,work/y4m/xdcam_1080i.orig.475_300.a1.wav|--graphics|dx12",
+   "wall_ms": 45602,
+   "code": 0,
+   "result": {
+    "tag": "y4m_xdcam_sec",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 19
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 18
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 45
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 547
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 7
+     },
+     {
+      "name": "place_wav0",
+      "ok": true,
+      "ms": 83
+     },
+     {
+      "name": "place_wav1",
+      "ok": true,
+      "ms": 110
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 154
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 99
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 210
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 205
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 98
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 158
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 30
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 709
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 2100
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 2083
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10211
+     }
+    ],
+    "play": {
+     "wall_s": 10.17,
+     "shown": 108,
+     "dropped": 144,
+     "drop_rate": 0.5714,
+     "end_frame": 251,
+     "audio": {
+      "callbacks": 823,
+      "minLeadMs": 8,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "xdcam_1080i.orig.475_300.y4m": true,
+     "xdcam_1080i.orig.475_300.a0.wav": true,
+     "xdcam_1080i.orig.475_300.a1.wav": true
+    },
+    "res": [
+     {
+      "pid": 20460,
+      "ppid": 2780,
+      "name": "filmcraft.exe",
+      "ws_mb": 884.3,
+      "peak_ws_mb": 951.6,
+      "cpu_s": 51.19
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "y4m_synth|work/y4m/synth_avci.orig.y4m|--wav|work/y4m/synth_avci.orig.a0.wav,work/y4m/synth_avci.orig.a1.wav|--graphics|dx12",
+   "wall_ms": 40332,
+   "code": 0,
+   "result": {
+    "tag": "y4m_synth",
+    "display": {
+     "resolution": "1/2",
+     "draftDecode": false,
+     "workers": 6
+    },
+    "steps": [
+     {
+      "name": "import",
+      "ok": true,
+      "ms": 19
+     },
+     {
+      "name": "status_after_import",
+      "ok": true,
+      "ms": 16
+     },
+     {
+      "name": "source_open",
+      "ok": true,
+      "ms": 40
+     },
+     {
+      "name": "shot_source",
+      "ok": true,
+      "ms": 539
+     },
+     {
+      "name": "new_sequence",
+      "ok": true,
+      "ms": 8
+     },
+     {
+      "name": "place_wav0",
+      "ok": true,
+      "ms": 119
+     },
+     {
+      "name": "place_wav1",
+      "ok": true,
+      "ms": 109
+     },
+     {
+      "name": "inspect",
+      "ok": true,
+      "ms": 153
+     },
+     {
+      "name": "seek_start",
+      "ok": true,
+      "ms": 89
+     },
+     {
+      "name": "seek_mid",
+      "ok": true,
+      "ms": 148
+     },
+     {
+      "name": "seek_end",
+      "ok": true,
+      "ms": 147
+     },
+     {
+      "name": "seek_mid_again",
+      "ok": true,
+      "ms": 96
+     },
+     {
+      "name": "seek_mid_plus1",
+      "ok": true,
+      "ms": 142
+     },
+     {
+      "name": "status_after_seeks",
+      "ok": true,
+      "ms": 32
+     },
+     {
+      "name": "shot_program_mid",
+      "ok": true,
+      "ms": 724
+     },
+     {
+      "name": "os_screen_mid",
+      "ok": true,
+      "ms": 1820
+     },
+     {
+      "name": "export_frame_mid",
+      "ok": true,
+      "ms": 1442
+     },
+     {
+      "name": "play",
+      "ok": true,
+      "ms": 10066
+     }
+    ],
+    "play": {
+     "wall_s": 10.03,
+     "shown": 63,
+     "dropped": 57,
+     "drop_rate": 0.475,
+     "end_frame": 119,
+     "audio": {
+      "callbacks": 396,
+      "minLeadMs": 48,
+      "missingFrames": 0,
+      "underruns": 0
+     }
+    },
+    "unchanged": {
+     "synth_avci.orig.y4m": true,
+     "synth_avci.orig.a0.wav": true,
+     "synth_avci.orig.a1.wav": true
+    },
+    "res": [
+     {
+      "pid": 2324,
+      "ppid": 15716,
+      "name": "filmcraft.exe",
+      "ws_mb": 508.1,
+      "peak_ws_mb": 536.9,
+      "cpu_s": 19.28
+     }
+    ]
+   },
+   "stderr": ""
+  }
+ ]
+}

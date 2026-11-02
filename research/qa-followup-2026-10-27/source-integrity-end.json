@@ -1,0 +1,30 @@
+[
+ {
+  "k": "video",
+  "f": "E:\\CONTENTS\\VIDEO\\0155D5.MXF",
+  "expected": "b44bf73ec3bac18e3c6704d946d7d5fd7b3b42139057aa0f8017f4bc8eb776f7",
+  "actual": "b44bf73ec3bac18e3c6704d946d7d5fd7b3b42139057aa0f8017f4bc8eb776f7",
+  "ok": true
+ },
+ {
+  "k": "audio",
+  "f": "C:\\Users\\Jnote\\AppData\\Local\\NewsEditor\\restore-src\\0155D5.audio.wav",
+  "expected": "fcf83c58a508a310f1ebfd214ec40e14c69bc2faf2aa497d6bd142938c96594c",
+  "actual": "fcf83c58a508a310f1ebfd214ec40e14c69bc2faf2aa497d6bd142938c96594c",
+  "ok": true
+ },
+ {
+  "k": "video",
+  "f": "E:\\CONTENTS\\VIDEO\\0153K1.MXF",
+  "expected": "70ad9859c9d343e158d9c4a37743bf76191422a4993bb978c1413e518564d856",
+  "actual": "70ad9859c9d343e158d9c4a37743bf76191422a4993bb978c1413e518564d856",
+  "ok": true
+ },
+ {
+  "k": "audio",
+  "f": "C:\\Users\\Jnote\\AppData\\Local\\NewsEditor\\restore-src\\0153K1.audio.wav",
+  "expected": "027c5a0b92b0b8bbfc07a4b935b3f922b4c34961405a77f79deb50a0896122fa",
+  "actual": "027c5a0b92b0b8bbfc07a4b935b3f922b4c34961405a77f79deb50a0896122fa",
+  "ok": true
+ }
+]

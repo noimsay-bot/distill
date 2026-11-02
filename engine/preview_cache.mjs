@@ -2,6 +2,7 @@
 // 캐시는 표시·분석 재사용 전용이다 — 렌더(최종 출력)는 이 캐시를 쓰지 않고 원본을 다시 디코드한다.
 import { spawn } from 'node:child_process';
 import { EngineError, requireTool } from './tools.mjs';
+import { cfrSeekArgs } from './video_render.mjs';
 
 // ---------------------------------------------------------------- 바이트 상한 LRU
 // 항목마다 크기(바이트)를 받아 합이 budget을 넘으면 가장 오래 안 쓴 것부터 버린다. 종류(kind)별 hit/miss·바이트를 센다.
@@ -94,12 +95,12 @@ export class RawFrameReader {
 }
 
 // ---------------------------------------------------------------- 디코더 세션: 프레임 a부터 이어서 읽는 ffmpeg 하나를 유지
-// decodeFrames(file, v, a, …)와 같은 인수(-ss (a−0.5)/fps, 원래 픽셀 형식, passthrough)로 시작하고 프레임 수 제한 없이 필요한 만큼만 읽는다.
+// decodeFrames와 같은 seek 인수·픽셀 형식·passthrough로 시작하고 필요한 만큼 이어 읽는다.
 // 앞으로 조금 이동(다음 프레임·이웃)은 같은 프로세스에서 이어 읽는다. 뒤로 가거나 멀리 가면 새로 시작한다. CFR 전용(VFR은 프레임 번호 = PTS 순서가 아니어서 쓰지 않음).
 export class DecoderSession {
   constructor(file, v, f, start, { onSpawn } = {}) {
     this.file = file; this.v = v; this.f = f; this.next = start; this.dead = false; this.err = '';
-    const seek = start > 0 ? ['-ss', (((start - 0.5) * v.fps_den) / v.fps_num).toFixed(6)] : [];
+    const seek = cfrSeekArgs(v, start);
     this.p = spawn(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', ...seek, '-i', file, '-map', `0:${v.index}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', v.pix_fmt, 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     this.p.stderr.on('data', (d) => (this.err = (this.err + d).slice(-2000)));
     this.p.on('error', (e) => { this.dead = true; this.err ||= e.message; });

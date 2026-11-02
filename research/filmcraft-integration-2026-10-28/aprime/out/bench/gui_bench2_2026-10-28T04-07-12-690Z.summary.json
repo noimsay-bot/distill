@@ -1,0 +1,782 @@
+{
+ "fc_native_avsync": {
+  "n": 3,
+  "startup_ms": [
+   6952,
+   "5684–6973"
+  ],
+  "seek_start": [
+   54,
+   "54–57"
+  ],
+  "seek_mid": [
+   121,
+   "120–122"
+  ],
+  "seek_end": [
+   228,
+   "228–244"
+  ],
+  "mid_again": [
+   52,
+   "49–58"
+  ],
+  "mid_plus1": [
+   131,
+   "128–134"
+  ],
+  "play_shown": [
+   61,
+   247,
+   237
+  ],
+  "play_dropped": [
+   192,
+   5,
+   3
+  ],
+  "play_wall": [
+   10.1,
+   10.05,
+   10.03
+  ],
+  "audio_underruns": [
+   0,
+   0,
+   0
+  ],
+  "audio_minLead": [
+   82,
+   139,
+   170
+  ],
+  "decode_p95": [
+   276.2,
+   24.3,
+   20.7
+  ],
+  "status": [
+   "online"
+  ],
+  "avsync_max_ms": [
+   0.02,
+   0.02,
+   0.02
+  ],
+  "avsync_n": [
+   "10/10",
+   "10/10",
+   "10/10"
+  ],
+  "res_ws_mb": [
+   853.8,
+   1013.9,
+   993.7
+  ],
+  "res_peak_mb": [
+   1041.6,
+   1192.6,
+   1175.9
+  ],
+  "res_cpu_s": [
+   69.52,
+   64.89,
+   62.75
+  ],
+  "display": {
+   "resolution": "1/2",
+   "draftDecode": false,
+   "workers": 6
+  },
+  "errors": [],
+  "unchanged": true
+ },
+ "fc_native_mp4": {
+  "n": 3,
+  "startup_ms": [
+   5183,
+   "5149–5319"
+  ],
+  "seek_start": [
+   83,
+   "49–190"
+  ],
+  "seek_mid": [
+   485,
+   "362–657"
+  ],
+  "seek_end": [
+   114,
+   "102–157"
+  ],
+  "mid_again": [
+   51,
+   "43–80"
+  ],
+  "mid_plus1": [
+   190,
+   "135–250"
+  ],
+  "play_shown": [
+   238,
+   249,
+   147
+  ],
+  "play_dropped": [
+   22,
+   7,
+   107
+  ],
+  "play_wall": [
+   10.05,
+   10.08,
+   10.06
+  ],
+  "audio_underruns": [
+   0,
+   0,
+   0
+  ],
+  "audio_minLead": [
+   114,
+   135,
+   151
+  ],
+  "decode_p95": [
+   38.8,
+   36.3,
+   14.4
+  ],
+  "status": [
+   "online"
+  ],
+  "avsync_max_ms": [],
+  "avsync_n": [],
+  "res_ws_mb": [
+   1013.1,
+   1019.6,
+   1010.8
+  ],
+  "res_peak_mb": [
+   1016.6,
+   1024,
+   1017.2
+  ],
+  "res_cpu_s": [
+   31.02,
+   27.36,
+   19.78
+  ],
+  "display": {
+   "resolution": "1/2",
+   "draftDecode": false,
+   "workers": 6
+  },
+  "errors": [],
+  "unchanged": true
+ },
+ "fc_native_xdcam": {
+  "n": 3,
+  "startup_ms": [
+   4559,
+   "4117–8207"
+  ],
+  "seek_start": [
+   4067,
+   "2831–13757"
+  ],
+  "seek_mid": [
+   18969,
+   "17385–40261"
+  ],
+  "seek_end": [
+   9348,
+   "6794–13704"
+  ],
+  "mid_again": [
+   75,
+   "50–94"
+  ],
+  "mid_plus1": [
+   9107,
+   "7209–12095"
+  ],
+  "play_shown": [
+   6,
+   4,
+   5
+  ],
+  "play_dropped": [
+   252,
+   236,
+   243
+  ],
+  "play_wall": [
+   10.07,
+   10.05,
+   10.1
+  ],
+  "audio_underruns": [
+   0,
+   0,
+   0
+  ],
+  "audio_minLead": [
+   131,
+   0,
+   133
+  ],
+  "decode_p95": [
+   368.3,
+   387.1,
+   553.4
+  ],
+  "status": [
+   "online"
+  ],
+  "avsync_max_ms": [],
+  "avsync_n": [],
+  "res_ws_mb": [
+   1011.2,
+   1018.1,
+   1233.5
+  ],
+  "res_peak_mb": [
+   1039,
+   1045.9,
+   1288.5
+  ],
+  "res_cpu_s": [
+   292.11,
+   223.55,
+   193.47
+  ],
+  "display": {
+   "resolution": "1/2",
+   "draftDecode": false,
+   "workers": 6
+  },
+  "errors": [],
+  "unchanged": true
+ },
+ "fc_native_synth": {
+  "n": 3,
+  "startup_ms": [
+   5396,
+   "4939–6460"
+  ],
+  "seek_start": [
+   51,
+   "39–82"
+  ],
+  "seek_mid": [
+   133,
+   "122–178"
+  ],
+  "seek_end": [
+   184,
+   "117–192"
+  ],
+  "mid_again": [
+   58,
+   "51–95"
+  ],
+  "mid_plus1": [
+   121,
+   "120–141"
+  ],
+  "play_shown": [
+   101,
+   119,
+   68
+  ],
+  "play_dropped": [
+   19,
+   1,
+   52
+  ],
+  "play_wall": [
+   10.03,
+   10.04,
+   10.02
+  ],
+  "audio_underruns": [
+   0,
+   0,
+   0
+  ],
+  "audio_minLead": [
+   130,
+   160,
+   169
+  ],
+  "decode_p95": [
+   28.1,
+   14.1,
+   11.2
+  ],
+  "status": [
+   "unreadable"
+  ],
+  "avsync_max_ms": [],
+  "avsync_n": [],
+  "res_ws_mb": [
+   560.3,
+   557.5,
+   563.1
+  ],
+  "res_peak_mb": [
+   603.3,
+   566.1,
+   575.7
+  ],
+  "res_cpu_s": [
+   14.3,
+   11.14,
+   7.27
+  ],
+  "display": {
+   "resolution": "1/2",
+   "draftDecode": false,
+   "workers": 6
+  },
+  "errors": [],
+  "unchanged": true
+ },
+ "y4m_avsync_orig": {
+  "n": 3,
+  "startup_ms": [
+   4929,
+   "4904–7351"
+  ],
+  "seek_start": [
+   54,
+   "50–91"
+  ],
+  "seek_mid": [
+   135,
+   "106–136"
+  ],
+  "seek_end": [
+   118,
+   "112–122"
+  ],
+  "mid_again": [
+   49,
+   "48–96"
+  ],
+  "mid_plus1": [
+   119,
+   "106–200"
+  ],
+  "play_shown": [
+   260,
+   255,
+   158
+  ],
+  "play_dropped": [
+   9,
+   3,
+   106
+  ],
+  "play_wall": [
+   10.08,
+   10.06,
+   10.11
+  ],
+  "audio_underruns": [
+   0,
+   0,
+   0
+  ],
+  "audio_minLead": [
+   138,
+   131,
+   151
+  ],
+  "decode_p95": [
+   4.5,
+   4,
+   3.5
+  ],
+  "status": [
+   "online"
+  ],
+  "avsync_max_ms": [
+   0.02,
+   0.02,
+   0.02
+  ],
+  "avsync_n": [
+   "10/10",
+   "10/10",
+   "10/10"
+  ],
+  "res_ws_mb": [
+   565.7,
+   556.5,
+   558.7
+  ],
+  "res_peak_mb": [
+   777.6,
+   768.8,
+   773.1
+  ],
+  "res_cpu_s": [
+   69.22,
+   61.81,
+   59.92
+  ],
+  "display": {
+   "resolution": "1/2",
+   "draftDecode": false,
+   "workers": 6
+  },
+  "errors": [],
+  "unchanged": true
+ },
+ "y4m_avsync_restored": {
+  "n": 3,
+  "startup_ms": [
+   5012,
+   "4107–6723"
+  ],
+  "seek_start": [
+   57,
+   "50–82"
+  ],
+  "seek_mid": [
+   130,
+   "102–137"
+  ],
+  "seek_end": [
+   143,
+   "106–165"
+  ],
+  "mid_again": [
+   70,
+   "49–92"
+  ],
+  "mid_plus1": [
+   121,
+   "99–125"
+  ],
+  "play_shown": [
+   197,
+   245,
+   149
+  ],
+  "play_dropped": [
+   27,
+   13,
+   105
+  ],
+  "play_wall": [
+   10.06,
+   10.04,
+   10.07
+  ],
+  "audio_underruns": [
+   0,
+   0,
+   0
+  ],
+  "audio_minLead": [
+   129,
+   11,
+   141
+  ],
+  "decode_p95": [
+   7.6,
+   11.9,
+   3.1
+  ],
+  "status": [
+   "online"
+  ],
+  "avsync_max_ms": [
+   0.02,
+   0.02,
+   0.02
+  ],
+  "avsync_n": [
+   "10/10",
+   "10/10",
+   "10/10"
+  ],
+  "res_ws_mb": [
+   501.5,
+   554.1,
+   555.1
+  ],
+  "res_peak_mb": [
+   722.4,
+   766.9,
+   764.7
+  ],
+  "res_cpu_s": [
+   66.05,
+   65.48,
+   58.88
+  ],
+  "display": {
+   "resolution": "1/2",
+   "draftDecode": false,
+   "workers": 6
+  },
+  "errors": [],
+  "unchanged": true
+ },
+ "y4m_mp4_sec": {
+  "n": 3,
+  "startup_ms": [
+   5137,
+   "4473–5581"
+  ],
+  "seek_start": [
+   52,
+   "50–86"
+  ],
+  "seek_mid": [
+   119,
+   "107–127"
+  ],
+  "seek_end": [
+   130,
+   "113–134"
+  ],
+  "mid_again": [
+   67,
+   "50–86"
+  ],
+  "mid_plus1": [
+   122,
+   "110–165"
+  ],
+  "play_shown": [
+   244,
+   260,
+   154
+  ],
+  "play_dropped": [
+   5,
+   4,
+   105
+  ],
+  "play_wall": [
+   10.05,
+   10.07,
+   10.11
+  ],
+  "audio_underruns": [
+   0,
+   0,
+   0
+  ],
+  "audio_minLead": [
+   137,
+   137,
+   141
+  ],
+  "decode_p95": [
+   5.8,
+   4.6,
+   3.1
+  ],
+  "status": [
+   "online"
+  ],
+  "avsync_max_ms": [],
+  "avsync_n": [],
+  "res_ws_mb": [
+   544,
+   557,
+   550
+  ],
+  "res_peak_mb": [
+   547.5,
+   560.5,
+   557
+  ],
+  "res_cpu_s": [
+   24.8,
+   24.44,
+   16.58
+  ],
+  "display": {
+   "resolution": "1/2",
+   "draftDecode": false,
+   "workers": 6
+  },
+  "errors": [],
+  "unchanged": true
+ },
+ "y4m_xdcam_sec": {
+  "n": 3,
+  "startup_ms": [
+   4572,
+   "4121–5921"
+  ],
+  "seek_start": [
+   99,
+   "48–108"
+  ],
+  "seek_mid": [
+   137,
+   "111–210"
+  ],
+  "seek_end": [
+   137,
+   "134–205"
+  ],
+  "mid_again": [
+   68,
+   "46–98"
+  ],
+  "mid_plus1": [
+   158,
+   "114–202"
+  ],
+  "play_shown": [
+   74,
+   79,
+   108
+  ],
+  "play_dropped": [
+   175,
+   169,
+   144
+  ],
+  "play_wall": [
+   10.09,
+   10.09,
+   10.17
+  ],
+  "audio_underruns": [
+   23,
+   0,
+   0
+  ],
+  "audio_minLead": [
+   0,
+   73,
+   8
+  ],
+  "decode_p95": [
+   35.8,
+   34.2,
+   34.3
+  ],
+  "status": [
+   "online"
+  ],
+  "avsync_max_ms": [],
+  "avsync_n": [],
+  "res_ws_mb": [
+   749.7,
+   758.2,
+   884.3
+  ],
+  "res_peak_mb": [
+   811.4,
+   818.6,
+   951.6
+  ],
+  "res_cpu_s": [
+   44.88,
+   41.48,
+   51.19
+  ],
+  "display": {
+   "resolution": "1/2",
+   "draftDecode": false,
+   "workers": 6
+  },
+  "errors": [],
+  "unchanged": true
+ },
+ "y4m_synth": {
+  "n": 3,
+  "startup_ms": [
+   5275,
+   "4477–5338"
+  ],
+  "seek_start": [
+   50,
+   "46–89"
+  ],
+  "seek_mid": [
+   137,
+   "112–148"
+  ],
+  "seek_end": [
+   147,
+   "121–157"
+  ],
+  "mid_again": [
+   50,
+   "43–96"
+  ],
+  "mid_plus1": [
+   122,
+   "113–142"
+  ],
+  "play_shown": [
+   73,
+   82,
+   63
+  ],
+  "play_dropped": [
+   47,
+   38,
+   57
+  ],
+  "play_wall": [
+   10.02,
+   10.02,
+   10.03
+  ],
+  "audio_underruns": [
+   0,
+   0,
+   0
+  ],
+  "audio_minLead": [
+   47,
+   11,
+   48
+  ],
+  "decode_p95": [
+   51.6,
+   52,
+   47.6
+  ],
+  "status": [
+   "online"
+  ],
+  "avsync_max_ms": [],
+  "avsync_n": [],
+  "res_ws_mb": [
+   492,
+   503,
+   508.1
+  ],
+  "res_peak_mb": [
+   526.1,
+   531.3,
+   536.9
+  ],
+  "res_cpu_s": [
+   21.63,
+   22.14,
+   19.28
+  ],
+  "display": {
+   "resolution": "1/2",
+   "draftDecode": false,
+   "workers": 6
+  },
+  "errors": [],
+  "unchanged": true
+ }
+}

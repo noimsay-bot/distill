@@ -1,0 +1,256 @@
+{
+ "source": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\media\\synth_avci_1080i_422p10.mxf",
+ "bridge": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\media\\bridge_full_prores_hq.mov",
+ "sha256_before": "3bd95ab86f5a283bf803a6e8928c253e146917af9125486d9eaea692eedb04f9",
+ "source_meta": {
+  "w": 1440,
+  "h": 1080,
+  "pix_fmt": "yuv422p10le",
+  "sar": "4:3",
+  "field_order": "tt",
+  "il": {
+   "interlaced": true,
+   "top_field_first": true
+  },
+  "tc": "01:00:00:00",
+  "audio": [
+   {
+    "ch": 1,
+    "rate": 48000
+   },
+   {
+    "ch": 1,
+    "rate": 48000
+   }
+  ]
+ },
+ "encode": {
+  "ms": 14374,
+  "bytes": 37897846,
+  "source_bytes": 6158393,
+  "seconds": 4.004,
+  "mb_per_s": 9
+ },
+ "bridge_meta": {
+  "pix_fmt": "yuv422p10le",
+  "sar": "4:3",
+  "field_order": "tb",
+  "il": {
+   "interlaced": true,
+   "top_field_first": true
+  },
+  "tc": "01:00:00:00",
+  "audio": [
+   {
+    "ch": 1,
+    "rate": 48000
+   },
+   {
+    "ch": 1,
+    "rate": 48000
+   }
+  ],
+  "frames": 120
+ },
+ "frames": {
+  "source": 120,
+  "bridge": 120
+ },
+ "prores_loss": [
+  {
+   "n": 0,
+   "y": {
+    "mae": 0.3485,
+    "max": 140,
+    "mae_even_rows": 0.3499,
+    "mae_odd_rows": 0.347
+   },
+   "cb": {
+    "mae": 0.4491,
+    "max": 140
+   },
+   "cr": {
+    "mae": 0.366,
+    "max": 153
+   },
+   "depth": 10
+  },
+  {
+   "n": 60,
+   "y": {
+    "mae": 0.9467,
+    "max": 244,
+    "mae_even_rows": 0.97,
+    "mae_odd_rows": 0.9233
+   },
+   "cb": {
+    "mae": 1.0213,
+    "max": 173
+   },
+   "cr": {
+    "mae": 1.0203,
+    "max": 207
+   },
+   "depth": 10
+  },
+  {
+   "n": 118,
+   "y": {
+    "mae": 0.4243,
+    "max": 179,
+    "mae_even_rows": 0.4342,
+    "mae_odd_rows": 0.4144
+   },
+   "cb": {
+    "mae": 0.4905,
+    "max": 161
+   },
+   "cr": {
+    "mae": 0.4444,
+    "max": 204
+   },
+   "depth": 10
+  }
+ ],
+ "fc_open_source": {
+  "ok": true,
+  "x": {
+   "item": 1
+  }
+ },
+ "fc_export_source": {
+  "ok": true,
+  "x": {
+   "depth": 16,
+   "height": 1080,
+   "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\out\\p2like_bridge\\x.png",
+   "target": "source",
+   "time": 0,
+   "width": 1440
+  }
+ },
+ "fc_open_bridge_ms": 7,
+ "fc_bridge_inspect": {
+  "end": 1017080064000,
+  "fps": 29.97002997002997,
+  "item": 2,
+  "markIn": null,
+  "markOut": null,
+  "markers": [],
+  "media": 2,
+  "playhead": 0,
+  "start": 0,
+  "subclip": null
+ },
+ "fc_frames": [
+  {
+   "n": 0,
+   "export_ms": 188,
+   "vs_source": {
+    "mae": 0.3885,
+    "max": 142,
+    "mae_even_rows": 0.3895,
+    "mae_odd_rows": 0.3875
+   },
+   "vs_source_prev": null
+  },
+  {
+   "n": 60,
+   "export_ms": 176,
+   "vs_source": {
+    "mae": 1.0113,
+    "max": 244,
+    "mae_even_rows": 1.0324,
+    "mae_odd_rows": 0.9902
+   },
+   "vs_source_prev": 9.489
+  },
+  {
+   "n": 118,
+   "export_ms": 182,
+   "vs_source": {
+    "mae": 0.5241,
+    "max": 179,
+    "mae_even_rows": 0.5309,
+    "mae_odd_rows": 0.5173
+   },
+   "vs_source_prev": 12.6768
+  },
+  {
+   "n": 60,
+   "export_ms": 256,
+   "vs_source": {
+    "mae": 1.0113,
+    "max": 244,
+    "mae_even_rows": 1.0324,
+    "mae_odd_rows": 0.9902
+   },
+   "vs_source_prev": 9.489
+  }
+ ],
+ "fc_perf": {
+  "cacheBudgetMB": 1073.741824,
+  "cacheHitRate": 0.2,
+  "cacheHits": 1,
+  "cacheMB": 18.6624,
+  "cacheMisses": 4,
+  "decodeMs": 20.9072,
+  "decodeMsPerSample": 6.9690666666666665,
+  "draftFrames": 0,
+  "evicted": 0,
+  "framesDecoded": 3,
+  "h264Threads": 8,
+  "hardware": {
+   "backend": "Media Foundation",
+   "declined": 0,
+   "enabled": true,
+   "fallbacks": 0,
+   "frames": 0,
+   "sessions": 0,
+   "softwareFrames": 3
+  },
+  "liveDecoders": 2,
+  "planePoolMB": 0,
+  "planesReused": 0,
+  "requests": 5,
+  "samplesDecoded": 3,
+  "samplesSkipped": 0,
+  "seeks": 1
+ },
+ "wb_on_bridge_vs_direct": {
+  "y": {
+   "mae": 1.0113,
+   "max": 244,
+   "mae_even_rows": 1.0324,
+   "mae_odd_rows": 0.9902
+  },
+  "cb": {
+   "mae": 1.1279,
+   "max": 173
+  },
+  "cr": {
+   "mae": 1.1115,
+   "max": 207
+  },
+  "depth": 10
+ },
+ "wb_effect_size": {
+  "y": {
+   "mae": 0,
+   "max": 0,
+   "mae_even_rows": 0,
+   "mae_odd_rows": 0
+  },
+  "cb": {
+   "mae": 0,
+   "max": 0
+  },
+  "cr": {
+   "mae": 0,
+   "max": 0
+  },
+  "depth": 10
+ },
+ "sha256_after": "3bd95ab86f5a283bf803a6e8928c253e146917af9125486d9eaea692eedb04f9",
+ "source_unchanged": true
+}

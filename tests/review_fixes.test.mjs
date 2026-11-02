@@ -10,7 +10,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { createRestoreService } from '../app/lib/restore_api.mjs';
-import { cleanupContext, makeContext } from '../engine/checks.mjs';
+import { cleanupContext, makeContext, settleFiles } from '../engine/checks.mjs';
 import { sha256File } from '../engine/hash.mjs';
 import { inspect } from '../engine/media_io.mjs';
 import { decodePcm, decodePcmToChannelFiles, readMonoF32 } from '../engine/pcm.mjs';
@@ -48,7 +48,7 @@ async function waitJob() {
   }
   throw new Error('렌더가 끝나지 않음');
 }
-const copy = (from, name) => { const f = path.join(ctx.dir, name); fs.copyFileSync(from, f); return f; };
+const copy = (from, name) => { const f = path.join(ctx.dir, name); fs.copyFileSync(from, f); settleFiles([f]); return f; };
 // 같은 크기로 내용만 바꾼다(가운데 1바이트 뒤집기)
 function flipByte(file) {
   const fd = fs.openSync(file, 'r+'), pos = Math.floor(fs.statSync(file).size / 2), b = Buffer.alloc(1);
@@ -88,6 +88,7 @@ test('R1 엔진: 디스크 원본이 같은 크기로 바뀌거나 커지거나 
     assert.equal(fs.readFileSync(rp, 'utf8'), reportText, `${label}: 보고서도 그대로`);
     assert.equal(p.sources[0].sha256, report.sources[0].sha256_before, `${label}: 프로젝트 해시를 바뀐 원본으로 고치지 않음`);
     fs.writeFileSync(src, original);
+    settleFiles([src]); // 되돌린 뒤 기록이 끝난 파일로(방금 쓴 파일은 재사용하지 않음 — D-093)
   }
   assert.ok(fs.existsSync(path.join(ctx.dir, 'r1_fresh.mov')) === false);
   // 원래 내용으로 돌아오면 다시 재사용
@@ -127,6 +128,7 @@ test('R1 API: 열기 → 출력 → 디스크 원본 변경 → 재렌더는 실
     assert.equal(job.report, undefined, '성공 보고서를 게시하지 않음');
     assert.equal(await sha256File(out), outSha, '기존 출력 그대로');
     fs.writeFileSync(src, original);
+    settleFiles([src]); // 되돌린 뒤 기록이 끝난 파일로(방금 쓴 파일은 재사용하지 않음 — D-093)
   }
   await call('/api/restore/render', { output: out });
   const back = await waitJob();

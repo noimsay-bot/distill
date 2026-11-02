@@ -1,0 +1,1020 @@
+{
+ "tag": "y4m_xdcam_sec",
+ "video": "work/y4m/xdcam_1080i.orig.475_300.y4m",
+ "wavs": [
+  "work/y4m/xdcam_1080i.orig.475_300.a0.wav",
+  "work/y4m/xdcam_1080i.orig.475_300.a1.wav"
+ ],
+ "exe": "D:/filmcraft-aprime/vanilla_bin/filmcraft.exe",
+ "frames": 300,
+ "started": "2026-10-28T03:52:13.361Z",
+ "steps": [
+  {
+   "name": "import",
+   "ok": true,
+   "ms": 26,
+   "v": {
+    "errors": [],
+    "items": [
+     1
+    ]
+   }
+  },
+  {
+   "name": "status_after_import",
+   "ok": true,
+   "ms": 21,
+   "v": [
+    {
+     "identity": {
+      "fingerprint": "3e6a11b8743c4f22",
+      "size": 1244161878
+     },
+     "item": 1,
+     "name": "xdcam_1080i.orig.475_300.y4m",
+     "path": "work/y4m/xdcam_1080i.orig.475_300.y4m",
+     "proxy": null,
+     "status": "online"
+    }
+   ]
+  },
+  {
+   "name": "source_open",
+   "ok": true,
+   "ms": 51,
+   "v": null
+  },
+  {
+   "name": "shot_source",
+   "ok": true,
+   "ms": 496,
+   "v": {
+    "height": 1000,
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\y4m_xdcam_sec.source.png",
+    "width": 1600
+   }
+  },
+  {
+   "name": "new_sequence",
+   "ok": true,
+   "ms": 13,
+   "v": {
+    "clips": [
+     5
+    ],
+    "sequence": 4
+   }
+  },
+  {
+   "name": "place_wav0",
+   "ok": true,
+   "ms": 99,
+   "v": {
+    "clips": [
+     7
+    ]
+   }
+  },
+  {
+   "name": "place_wav1",
+   "ok": true,
+   "ms": 63,
+   "v": {
+    "clips": [
+     10
+    ]
+   }
+  },
+  {
+   "name": "inspect",
+   "ok": true,
+   "ms": 168,
+   "v": {
+    "audio": [
+     {
+      "enabled": true,
+      "id": 3,
+      "items": [
+       {
+        "clip": 7,
+        "duration": 2542700160000,
+        "durationFrames": 300,
+        "effects": [
+         {
+          "effect": "volume",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "bypass": {
+            "keyframes": 0,
+            "value": "Bool(false)"
+           },
+           "level": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         },
+         {
+          "effect": "channel_volume",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "bypass": {
+            "keyframes": 0,
+            "value": "Bool(false)"
+           },
+           "left": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "right": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         },
+         {
+          "effect": "panner",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "balance": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         }
+        ],
+        "enabled": true,
+        "end": 2542700160000,
+        "endFrame": 300,
+        "gainDb": 0,
+        "item": 6,
+        "label": "Caribbean",
+        "link": null,
+        "name": "xdcam_1080i.orig.475_300.a0.wav",
+        "reverse": false,
+        "sourceIn": 0,
+        "sourceOut": 2542700160000,
+        "speed": 1,
+        "start": 0,
+        "startFrame": 0
+       }
+      ],
+      "label": null,
+      "locked": false,
+      "muted": false,
+      "name": "Audio 1",
+      "solo": false,
+      "syncLock": true,
+      "transitions": []
+     },
+     {
+      "enabled": true,
+      "id": 9,
+      "items": [
+       {
+        "clip": 10,
+        "duration": 2542700160000,
+        "durationFrames": 300,
+        "effects": [
+         {
+          "effect": "volume",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "bypass": {
+            "keyframes": 0,
+            "value": "Bool(false)"
+           },
+           "level": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         },
+         {
+          "effect": "channel_volume",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "bypass": {
+            "keyframes": 0,
+            "value": "Bool(false)"
+           },
+           "left": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "right": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         },
+         {
+          "effect": "panner",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "balance": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         }
+        ],
+        "enabled": true,
+        "end": 2542700160000,
+        "endFrame": 300,
+        "gainDb": 0,
+        "item": 8,
+        "label": "Caribbean",
+        "link": null,
+        "name": "xdcam_1080i.orig.475_300.a1.wav",
+        "reverse": false,
+        "sourceIn": 0,
+        "sourceOut": 2542700160000,
+        "speed": 1,
+        "start": 0,
+        "startFrame": 0
+       }
+      ],
+      "label": null,
+      "locked": false,
+      "muted": false,
+      "name": "Audio 2",
+      "solo": false,
+      "syncLock": true,
+      "transitions": []
+     }
+    ],
+    "duration": 2542700160000,
+    "durationFrames": 300,
+    "gapSelection": null,
+    "id": 4,
+    "in": null,
+    "markers": [],
+    "name": "xdcam_1080i.orig.475_300.y4m",
+    "out": null,
+    "playhead": null,
+    "selection": [
+     10
+    ],
+    "settings": {
+     "audio_master": "Stereo",
+     "color": {
+      "auto_tone_map": true,
+      "wide_gamut": false,
+      "working": "Rec709"
+     },
+     "drop_frame": false,
+     "frame_rate": {
+      "den": 1001,
+      "num": 30000
+     },
+     "height": 1080,
+     "max_bit_depth": false,
+     "max_render_quality": false,
+     "par": [
+      1,
+      1
+     ],
+     "preset": "1920x1080 29.97",
+     "preview_codec": "ProRes 422",
+     "sample_rate": 48000,
+     "width": 1920,
+     "working_space": "Rec. 709"
+    },
+    "split": {
+     "audioIn": null,
+     "audioOut": null,
+     "videoIn": null,
+     "videoOut": null
+    },
+    "transitionSelection": [],
+    "video": [
+     {
+      "enabled": true,
+      "id": 2,
+      "items": [
+       {
+        "clip": 5,
+        "duration": 2542700160000,
+        "durationFrames": 300,
+        "effects": [
+         {
+          "effect": "motion",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "anchor": {
+            "keyframes": 0,
+            "value": "Vec2(Vec2 { x: 960.0, y: 540.0 })"
+           },
+           "anti_flicker": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "position": {
+            "keyframes": 0,
+            "value": "Vec2(Vec2 { x: 960.0, y: 540.0 })"
+           },
+           "rotation": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "scale": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           },
+           "scale_width": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           },
+           "uniform_scale": {
+            "keyframes": 0,
+            "value": "Bool(true)"
+           }
+          }
+         },
+         {
+          "effect": "opacity",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "blend": {
+            "keyframes": 0,
+            "value": "Choice(0)"
+           },
+           "opacity": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           }
+          }
+         },
+         {
+          "effect": "time_remap",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "speed": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           }
+          }
+         }
+        ],
+        "enabled": true,
+        "end": 2542700160000,
+        "endFrame": 300,
+        "gainDb": 0,
+        "item": 1,
+        "label": "Violet",
+        "link": null,
+        "name": "xdcam_1080i.orig.475_300.y4m",
+        "reverse": false,
+        "sourceIn": 0,
+        "sourceOut": 2542700160000,
+        "speed": 1,
+        "start": 0,
+        "startFrame": 0
+       }
+      ],
+      "label": null,
+      "locked": false,
+      "muted": false,
+      "name": "Video 1",
+      "solo": false,
+      "syncLock": true,
+      "transitions": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "seek_start",
+   "ok": true,
+   "ms": 123,
+   "v": {
+    "ms": 108,
+    "monitor": {
+     "frame": 0,
+     "playheadFrame": 0,
+     "projectRevision": 9,
+     "revision": 9
+    }
+   }
+  },
+  {
+   "name": "seek_mid",
+   "ok": true,
+   "ms": 143,
+   "v": {
+    "ms": 137,
+    "monitor": {
+     "frame": 150,
+     "playheadFrame": 150,
+     "projectRevision": 9,
+     "revision": 9
+    }
+   }
+  },
+  {
+   "name": "seek_end",
+   "ok": true,
+   "ms": 150,
+   "v": {
+    "ms": 137,
+    "monitor": {
+     "frame": 299,
+     "playheadFrame": 299,
+     "projectRevision": 9,
+     "revision": 9
+    }
+   }
+  },
+  {
+   "name": "seek_mid_again",
+   "ok": true,
+   "ms": 87,
+   "v": {
+    "ms": 68,
+    "monitor": {
+     "frame": 150,
+     "playheadFrame": 150,
+     "projectRevision": 9,
+     "revision": 9
+    }
+   }
+  },
+  {
+   "name": "seek_mid_plus1",
+   "ok": true,
+   "ms": 212,
+   "v": {
+    "ms": 202,
+    "monitor": {
+     "frame": 151,
+     "playheadFrame": 151,
+     "projectRevision": 9,
+     "revision": 9
+    }
+   }
+  },
+  {
+   "name": "status_after_seeks",
+   "ok": true,
+   "ms": 10,
+   "v": [
+    {
+     "identity": {
+      "fingerprint": "3e6a11b8743c4f22",
+      "size": 1244161878
+     },
+     "item": 1,
+     "name": "xdcam_1080i.orig.475_300.y4m",
+     "path": "work/y4m/xdcam_1080i.orig.475_300.y4m",
+     "proxy": null,
+     "status": "online"
+    }
+   ]
+  },
+  {
+   "name": "shot_program_mid",
+   "ok": true,
+   "ms": 538,
+   "v": {
+    "height": 1000,
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\y4m_xdcam_sec.program_mid.png",
+    "width": 1600
+   }
+  },
+  {
+   "name": "os_screen_mid",
+   "ok": true,
+   "ms": 2336,
+   "v": "ok"
+  },
+  {
+   "name": "export_frame_mid",
+   "ok": true,
+   "ms": 2150,
+   "v": {
+    "depth": 8,
+    "height": 1080,
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\y4m_xdcam_sec.frame_mid.png",
+    "target": "program",
+    "time": 1271350080000,
+    "width": 1920
+   }
+  },
+  {
+   "name": "play",
+   "ok": true,
+   "ms": 10133,
+   "v": {
+    "wall_s": 10.09,
+    "end_frame": 248,
+    "shown": 74,
+    "dropped": 175,
+    "drop_rate": 0.7028,
+    "playback": {
+     "audio": {
+      "callbacks": 813,
+      "minLeadMs": 0,
+      "missingFrames": 10400,
+      "underruns": 23
+     },
+     "draftDecode": false,
+     "dropRate": 0.7028112449799196,
+     "dropped": 175,
+     "playing": false,
+     "resolution": "1/2",
+     "shown": 74,
+     "speed": 1
+    },
+    "audio": null,
+    "frames": {
+     "cache": {
+      "imageMB": 131.84216,
+      "images": 119,
+      "planMB": 0,
+      "plans": 0
+     },
+     "cancelled": 91,
+     "decodeMs": {
+      "mean": 12.71644142857142,
+      "p50": 9.534299850463867,
+      "p95": 35.83660125732422
+     },
+     "failedJobs": 0,
+     "jobMsMean": 250.00851523809524,
+     "jobs": 210,
+     "prefetchJobs": 194,
+     "previewJobs": 0,
+     "queued": 0,
+     "renderCostMs": 270.4371705727162,
+     "renderMs": {
+      "mean": 237.29207380952386,
+      "p50": 210.5319061279297,
+      "p95": 491.1875915527344
+     },
+     "requestHitRate": 0.9213393568960936,
+     "workers": 6
+    }
+   }
+  }
+ ],
+ "graphics": "dx12",
+ "startup_ms": 5921,
+ "pid": 15512,
+ "display": {
+  "resolution": "1/2",
+  "draftDecode": false,
+  "workers": 6
+ },
+ "resources_after_play": [
+  {
+   "pid": 15512,
+   "ppid": 14332,
+   "name": "filmcraft.exe",
+   "ws_mb": 749.7,
+   "peak_ws_mb": 811.4,
+   "cpu_s": 44.88
+  }
+ ],
+ "sequence": {
+  "audio": [
+   {
+    "enabled": true,
+    "id": 3,
+    "items": [
+     {
+      "clip": 7,
+      "duration": 2542700160000,
+      "durationFrames": 300,
+      "effects": [
+       {
+        "effect": "volume",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "bypass": {
+          "keyframes": 0,
+          "value": "Bool(false)"
+         },
+         "level": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       },
+       {
+        "effect": "channel_volume",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "bypass": {
+          "keyframes": 0,
+          "value": "Bool(false)"
+         },
+         "left": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "right": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       },
+       {
+        "effect": "panner",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "balance": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       }
+      ],
+      "enabled": true,
+      "end": 2542700160000,
+      "endFrame": 300,
+      "gainDb": 0,
+      "item": 6,
+      "label": "Caribbean",
+      "link": null,
+      "name": "xdcam_1080i.orig.475_300.a0.wav",
+      "reverse": false,
+      "sourceIn": 0,
+      "sourceOut": 2542700160000,
+      "speed": 1,
+      "start": 0,
+      "startFrame": 0
+     }
+    ],
+    "label": null,
+    "locked": false,
+    "muted": false,
+    "name": "Audio 1",
+    "solo": false,
+    "syncLock": true,
+    "transitions": []
+   },
+   {
+    "enabled": true,
+    "id": 9,
+    "items": [
+     {
+      "clip": 10,
+      "duration": 2542700160000,
+      "durationFrames": 300,
+      "effects": [
+       {
+        "effect": "volume",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "bypass": {
+          "keyframes": 0,
+          "value": "Bool(false)"
+         },
+         "level": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       },
+       {
+        "effect": "channel_volume",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "bypass": {
+          "keyframes": 0,
+          "value": "Bool(false)"
+         },
+         "left": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "right": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       },
+       {
+        "effect": "panner",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "balance": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       }
+      ],
+      "enabled": true,
+      "end": 2542700160000,
+      "endFrame": 300,
+      "gainDb": 0,
+      "item": 8,
+      "label": "Caribbean",
+      "link": null,
+      "name": "xdcam_1080i.orig.475_300.a1.wav",
+      "reverse": false,
+      "sourceIn": 0,
+      "sourceOut": 2542700160000,
+      "speed": 1,
+      "start": 0,
+      "startFrame": 0
+     }
+    ],
+    "label": null,
+    "locked": false,
+    "muted": false,
+    "name": "Audio 2",
+    "solo": false,
+    "syncLock": true,
+    "transitions": []
+   }
+  ],
+  "duration": 2542700160000,
+  "durationFrames": 300,
+  "gapSelection": null,
+  "id": 4,
+  "in": null,
+  "markers": [],
+  "name": "xdcam_1080i.orig.475_300.y4m",
+  "out": null,
+  "playhead": null,
+  "selection": [
+   10
+  ],
+  "settings": {
+   "audio_master": "Stereo",
+   "color": {
+    "auto_tone_map": true,
+    "wide_gamut": false,
+    "working": "Rec709"
+   },
+   "drop_frame": false,
+   "frame_rate": {
+    "den": 1001,
+    "num": 30000
+   },
+   "height": 1080,
+   "max_bit_depth": false,
+   "max_render_quality": false,
+   "par": [
+    1,
+    1
+   ],
+   "preset": "1920x1080 29.97",
+   "preview_codec": "ProRes 422",
+   "sample_rate": 48000,
+   "width": 1920,
+   "working_space": "Rec. 709"
+  },
+  "split": {
+   "audioIn": null,
+   "audioOut": null,
+   "videoIn": null,
+   "videoOut": null
+  },
+  "transitionSelection": [],
+  "video": [
+   {
+    "enabled": true,
+    "id": 2,
+    "items": [
+     {
+      "clip": 5,
+      "duration": 2542700160000,
+      "durationFrames": 300,
+      "effects": [
+       {
+        "effect": "motion",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "anchor": {
+          "keyframes": 0,
+          "value": "Vec2(Vec2 { x: 960.0, y: 540.0 })"
+         },
+         "anti_flicker": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "position": {
+          "keyframes": 0,
+          "value": "Vec2(Vec2 { x: 960.0, y: 540.0 })"
+         },
+         "rotation": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "scale": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         },
+         "scale_width": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         },
+         "uniform_scale": {
+          "keyframes": 0,
+          "value": "Bool(true)"
+         }
+        }
+       },
+       {
+        "effect": "opacity",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "blend": {
+          "keyframes": 0,
+          "value": "Choice(0)"
+         },
+         "opacity": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         }
+        }
+       },
+       {
+        "effect": "time_remap",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "speed": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         }
+        }
+       }
+      ],
+      "enabled": true,
+      "end": 2542700160000,
+      "endFrame": 300,
+      "gainDb": 0,
+      "item": 1,
+      "label": "Violet",
+      "link": null,
+      "name": "xdcam_1080i.orig.475_300.y4m",
+      "reverse": false,
+      "sourceIn": 0,
+      "sourceOut": 2542700160000,
+      "speed": 1,
+      "start": 0,
+      "startFrame": 0
+     }
+    ],
+    "label": null,
+    "locked": false,
+    "muted": false,
+    "name": "Video 1",
+    "solo": false,
+    "syncLock": true,
+    "transitions": []
+   }
+  ]
+ },
+ "resources_end": [
+  {
+   "pid": 15512,
+   "ppid": 14332,
+   "name": "filmcraft.exe",
+   "ws_mb": 749.7,
+   "peak_ws_mb": 811.4,
+   "cpu_s": 44.88
+  }
+ ],
+ "final_perf": {
+  "decode": {
+   "cacheBudgetMB": 1073.741824,
+   "cacheHitRate": 0,
+   "cacheHits": 0,
+   "cacheMB": 0,
+   "cacheMisses": 0,
+   "decodeMs": 0,
+   "decodeMsPerSample": 0,
+   "draftFrames": 0,
+   "evicted": 0,
+   "framesDecoded": 0,
+   "h264Threads": 8,
+   "hardware": {
+    "backend": "Media Foundation",
+    "declined": 0,
+    "enabled": true,
+    "fallbacks": 0,
+    "frames": 0,
+    "sessions": 0,
+    "softwareFrames": 0
+   },
+   "liveDecoders": 0,
+   "planePoolMB": 331.8032,
+   "planesReused": 0,
+   "requests": 0,
+   "samplesDecoded": 0,
+   "samplesSkipped": 0,
+   "seeks": 0
+  },
+  "export": {
+   "hardware": {
+    "declined": 0,
+    "frames": 0,
+    "sessions": 0
+   },
+   "stages": {
+    "audioMs": 0,
+    "convertMs": 0,
+    "encodeMs": 0,
+    "finishMs": 0,
+    "loudnessMs": 0,
+    "muxMs": 0,
+    "renderMs": 0,
+    "setupMs": 0,
+    "waitMs": 0
+   }
+  },
+  "frames": {
+   "cache": {
+    "imageMB": 131.84216,
+    "images": 119,
+    "planMB": 0,
+    "plans": 0
+   },
+   "cancelled": 96,
+   "decodeMs": {
+    "mean": 12.606557209302315,
+    "p50": 9.437999725341797,
+    "p95": 35.72560119628906
+   },
+   "failedJobs": 0,
+   "jobMsMean": 248.13353069767442,
+   "jobs": 215,
+   "prefetchJobs": 199,
+   "previewJobs": 0,
+   "queued": 0,
+   "renderCostMs": 270.4371705727162,
+   "renderMs": {
+    "mean": 235.5269734883721,
+    "p50": 206.20489501953125,
+    "p95": 483.64471435546875
+   },
+   "requestHitRate": 0.9218791237793613,
+   "workers": 6
+  },
+  "gpu": null,
+  "jobs": {
+   "running": 0,
+   "total": 0
+  },
+  "media": {
+   "openSources": 3
+  },
+  "monitor": {
+   "frame": 248,
+   "playheadFrame": 248,
+   "projectRevision": 9,
+   "revision": 9
+  },
+  "playback": {
+   "audio": {
+    "callbacks": 813,
+    "minLeadMs": 0,
+    "missingFrames": 10400,
+    "underruns": 23
+   },
+   "draftDecode": false,
+   "dropRate": 0.7028112449799196,
+   "dropped": 175,
+   "playing": false,
+   "resolution": "1/2",
+   "shown": 74,
+   "speed": 1
+  },
+  "process": {
+   "cpuS": 44.875
+  },
+  "ui": {
+   "fps": 25.20033836364746,
+   "frameMs": 39.68200686711976
+  }
+ },
+ "gui_log_tail": "2026-10-28T03:52:13.469Z INFO  [main] filmcraft: FilmCraft 0.13.0 (windows x86_64)\n2026-10-28T03:52:13.476Z INFO  [main] filmcraft: log file C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\work\\fcdata\\gui2_y4m_xdcam_sec\\Local\\filmcraft-data\\Logs\\filmcraft.log\n2026-10-28T03:52:13.478Z INFO  [main] filmcraft: hardware decoding: Available(\"Media Foundation\")\n2026-10-28T03:52:13.480Z INFO  [main] filmcraft::graphics: graphics mode dx12 chosen with --graphics\n2026-10-28T03:52:13.489Z INFO  [nvenc-hevc-probe] filmcraft_platform::nvenc: no hardware HEVC encoder: the NVIDIA driver's NVENC (8.1) is older than 12.1\n2026-10-28T03:52:18.877Z ERROR [main] wgpu::backend::wgpu_core: Shader translation error for stage ShaderStages(COMPUTE): FXC D3DCompile error (지정되지 않은 오류입니다. (0x80004005)): internal error: compilation aborted unexpectedly\n\u0000\n2026-10-28T03:52:18.877Z ERROR [main] wgpu::backend::wgpu_core: Please report it to https://github.com/gfx-rs/wgpu\n2026-10-28T03:52:18.877Z ERROR [main] filmcraft_ui_egui::app::gpu: GPU error, switching to the CPU compositor: Validation Error\n\nCaused by:\n  In Device::create_compute_pipeline, label = 'fx'\n    Internal error: FXC D3DCompile error (지정되지 않은 오류입니다. (0x80004005)): internal error: compilation aborted unexpectedly\n\u0000\n2026-10-28T03:52:19.162Z ERROR [main] filmcraft_ui_egui::app::gpu: GPU compositor failed to initialise; compositing on the CPU\nfilmcraft: control server listening on 127.0.0.1:47390\n",
+ "sources_unchanged": {
+  "xdcam_1080i.orig.475_300.y4m": true,
+  "xdcam_1080i.orig.475_300.a0.wav": true,
+  "xdcam_1080i.orig.475_300.a1.wav": true
+ }
+}

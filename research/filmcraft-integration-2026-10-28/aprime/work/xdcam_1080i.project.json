@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "project_name": "aprime_xdcam_1080i",
+  "created_at": "2026-10-28T02:19:21.026Z",
+  "updated_at": "2026-10-28T02:19:21.027Z",
+  "sources": [
+    {
+      "id": "src1",
+      "path": "D:\\[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+      "sha256": "7453b274094481bbab97d99e3fdfe62ae67eb6bbe84bb1fc0c9490f8266b0d6c",
+      "size": 277638764,
+      "mtime_ms": 1793009185089,
+      "metadata": {
+        "container": "mxf",
+        "duration": 41.708333,
+        "timecode": "00:00:00;00",
+        "has_video": true,
+        "has_audio": true,
+        "fps_num": 30000,
+        "fps_den": 1001,
+        "vfr": false,
+        "field_order": "tt",
+        "width": 1920,
+        "height": 1080,
+        "pix_fmt": "yuv422p",
+        "color_transfer": "bt709",
+        "hdr": false,
+        "sample_rate": 48000,
+        "audio_channels": [
+          1,
+          1
+        ],
+        "video_frames": 1250
+      },
+      "warnings": [
+        {
+          "code": "COLOR_METADATA_MISSING",
+          "message": "색공간 메타데이터가 없습니다. 임의로 Rec.709로 가정하지 않습니다."
+        }
+      ],
+      "rel_path": "D:/[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF"
+    }
+  ],
+  "clips": [
+    {
+      "id": "clip1",
+      "source_id": "src1",
+      "filters": [
+        {
+          "id": "audio_restore",
+          "enabled": false,
+          "params": {
+            "algorithm": "nrs-spectral-attenuation-2",
+            "strength": 0,
+            "highpass_hz": 0,
+            "notch_hz": 0,
+            "notch_harmonics": 0,
+            "eq": [],
+            "noise_profile": null,
+            "wet": 100,
+            "attack_ms": 50,
+            "release_ms": 300
+          }
+        },
+        {
+          "id": "masked_exposure",
+          "enabled": false,
+          "params": {
+            "algorithm": "nrs-masked-exposure-3",
+            "ev": 0,
+            "shadows": 0,
+            "midtones": 0,
+            "contrast": 0,
+            "saturation": 0,
+            "feather": 0,
+            "expand": 0,
+            "mix": 100,
+            "shading": 50,
+            "highlight": 50,
+            "assume_transfer": null
+          },
+          "mask_id": null
+        },
+        {
+          "id": "video_denoise",
+          "enabled": false,
+          "params": {
+            "algorithm": "nrs-temporal-spatial-2",
+            "strength": 0,
+            "chroma": 0,
+            "spatial": 0,
+            "temporal_radius": 0,
+            "mix": 100
+          }
+        },
+        {
+          "id": "white_balance",
+          "enabled": true,
+          "params": {
+            "algorithm": "nrs-white-balance-3",
+            "temperature": 20,
+            "tint": 0,
+            "assume_color": "bt709",
+            "regions": []
+          }
+        },
+        {
+          "id": "stabilize",
+          "enabled": false,
+          "params": {
+            "algorithm": "nrs-stabilize-4",
+            "mode": "smooth",
+            "smoothing": 1.5,
+            "max_crop": 8,
+            "headroom_protect": false,
+            "auto_intent": true,
+            "exclude_ranges": [],
+            "analysis": null
+          }
+        }
+      ],
+      "in_frame": 0,
+      "out_frame_exclusive": 1250
+    }
+  ],
+  "masks": [],
+  "export": {
+    "preset_id": null
+  },
+  "history": [
+    {
+      "at": "2026-10-28T02:19:21.026Z",
+      "action": "create"
+    },
+    {
+      "at": "2026-10-28T02:19:21.026Z",
+      "action": "add_source",
+      "source_id": "src1",
+      "sha256": "7453b274094481bbab97d99e3fdfe62ae67eb6bbe84bb1fc0c9490f8266b0d6c"
+    },
+    {
+      "at": "2026-10-28T02:19:21.027Z",
+      "action": "save"
+    }
+  ]
+}

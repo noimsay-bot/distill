@@ -1,0 +1,141 @@
+{
+ "source": "E:\\CONTENTS\\VIDEO\\0155D5.MXF",
+ "frames": 315,
+ "chain_lossless_ms": 112218,
+ "display": {
+  "w1280": {
+   "width": 1280,
+   "height": 960,
+   "scaled": true
+  },
+  "w640": {
+   "width": 640,
+   "height": 480,
+   "scaled": true
+  }
+ },
+ "field_order": "tt",
+ "sar": "4:3",
+ "stab_params": {
+  "algorithm": "nrs-stabilize-4",
+  "mode": "smooth",
+  "smoothing": 3,
+  "max_crop": 12,
+  "headroom_protect": false,
+  "auto_intent": true,
+  "exclude_ranges": [],
+  "vertical": 100
+ },
+ "sharp_mean": {
+  "orig_1280": 8.505,
+  "old_orig_1280": 9.809,
+  "corr_1280": 7.554,
+  "corr_640": 12.024,
+  "orig_640": 12.985
+ },
+ "sharp_ratio": {
+  "corr1280_vs_orig1280": {
+   "mean": 0.889,
+   "p5": 0.836
+  },
+  "corr640_vs_orig1280_as_shown": {
+   "mean": 1.414
+  },
+  "orig640_vs_orig1280": 1.527
+ },
+ "ghost_mean": {
+  "orig_1280": 0.023,
+  "old_orig_1280": 0.021,
+  "corr_1280": 0.024,
+  "corr_640": 0.021,
+  "orig_640": 0.021
+ },
+ "ghost_p95": {
+  "orig_1280": 0.045,
+  "old_orig_1280": 0.044,
+  "corr_1280": 0.039,
+  "corr_640": 0.041,
+  "orig_640": 0.041
+ },
+ "ghost_corr_minus_orig": {
+  "mean": 0.001,
+  "p95": 0.011,
+  "frames_over_0_1": 0
+ },
+ "recorded_motion": {
+  "speed_px_per_field_mean": 2.302,
+  "speed_p95": 6.574,
+  "corr_speed_vs_orig_sharp": -0.78,
+  "corr_speed_vs_corr_sharp": -0.642,
+  "corr_speed_vs_old_display_ghost": -0.018,
+  "corr_speed_vs_new_display_ghost": 0.005
+ },
+ "worst_ghost_frames": [
+  {
+   "n": 85,
+   "excess": 0.022,
+   "orig": 0.018,
+   "corr": 0.04,
+   "lag": 32,
+   "speed": 5.997
+  },
+  {
+   "n": 67,
+   "excess": 0.018,
+   "orig": 0.023,
+   "corr": 0.041,
+   "lag": 22,
+   "speed": 4.789
+  },
+  {
+   "n": 69,
+   "excess": 0.016,
+   "orig": 0.026,
+   "corr": 0.042,
+   "lag": 22,
+   "speed": 4.039
+  },
+  {
+   "n": 68,
+   "excess": 0.015,
+   "orig": 0.023,
+   "corr": 0.038,
+   "lag": 22,
+   "speed": 5.117
+  },
+  {
+   "n": 70,
+   "excess": 0.014,
+   "orig": 0.025,
+   "corr": 0.039,
+   "lag": 22,
+   "speed": 2.79
+  },
+  {
+   "n": 79,
+   "excess": 0.014,
+   "orig": 0.029,
+   "corr": 0.043,
+   "lag": 32,
+   "speed": 8.191
+  },
+  {
+   "n": 66,
+   "excess": 0.013,
+   "orig": 0.022,
+   "corr": 0.035,
+   "lag": 22,
+   "speed": 3.927
+  },
+  {
+   "n": 72,
+   "excess": 0.013,
+   "orig": 0.022,
+   "corr": 0.035,
+   "lag": 22,
+   "speed": 3.23
+  }
+ ],
+ "source_sha_before": "b44bf73ec3bac18e3c6704d946d7d5fd7b3b42139057aa0f8017f4bc8eb776f7",
+ "source_sha_unchanged": true
+}

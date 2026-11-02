@@ -1,0 +1,34 @@
+{
+ "mp4_720p": {
+  "file": "C:/Users/Jnote/Downloads/얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4",
+  "sha256": "37870b5c418415e17dcbbb9d0c3a30d6ab1b3388e3173654b41d59bd49ce9f80",
+  "project": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\work\\mp4_720p.project.json",
+  "frames": 15752,
+  "color_space": "bt709",
+  "assume709": false
+ },
+ "xdcam_1080i": {
+  "file": "D:/[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+  "sha256": "7453b274094481bbab97d99e3fdfe62ae67eb6bbe84bb1fc0c9490f8266b0d6c",
+  "project": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\work\\xdcam_1080i.project.json",
+  "frames": 1250,
+  "color_space": null,
+  "assume709": true
+ },
+ "synth_avci": {
+  "file": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\media\\synth_avci_1080i_422p10.mxf",
+  "sha256": "3bd95ab86f5a283bf803a6e8928c253e146917af9125486d9eaea692eedb04f9",
+  "project": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\work\\synth_avci.project.json",
+  "frames": 120,
+  "color_space": "bt709",
+  "assume709": true
+ },
+ "avsync_720p": {
+  "file": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\media\\avsync_720p_flash_beep.mov",
+  "sha256": "c620345eaef5ad567a28415265ef4d8d6133e31a568659b3d4cf8502a2de691c",
+  "project": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\work\\avsync_720p.project.json",
+  "frames": 300,
+  "color_space": "bt709",
+  "assume709": true
+ }
+}

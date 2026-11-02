@@ -1,0 +1,162 @@
+{
+ "mode": "none",
+ "workers": 0,
+ "cpus": 8,
+ "cpu_model": "Intel(R) Core(TM) i7-4720HQ CPU @ 2.60GHz",
+ "nrs_threads": null,
+ "setup_ms": 3884,
+ "render_wait_ms": 26043,
+ "finished": true,
+ "ok": true,
+ "error": null,
+ "test_budget_ms_estimate": 44392,
+ "polls": 176,
+ "state_request_max_ms": 60,
+ "longest_unchanged_ms": 4256,
+ "timings_ms": {
+  "source_hash_before": 483,
+  "validate_quick": 511,
+  "inspect": 1,
+  "setup": 556,
+  "audio_removed": 1,
+  "encode": 20198,
+  "verify_output": 4194,
+  "wait_source_hash": 0,
+  "hash_after": 37,
+  "video_detail": {
+   "decode_wait_ms": 949,
+   "worker_wait_ms": 15616,
+   "encoder_wait_ms": 2880,
+   "assemble_ms": 1,
+   "assembled_mb": 13.2,
+   "frame_mb": 0.2
+  }
+ },
+ "frames": {
+  "decoded": 60,
+  "output": 60
+ },
+ "source_sha_unchanged": true,
+ "trace": [
+  {
+   "t_ms": 20,
+   "phase": null,
+   "stage": "reuse_check",
+   "progress": 0
+  },
+  {
+   "t_ms": 1099,
+   "phase": null,
+   "stage": "inspect",
+   "progress": 0
+  },
+  {
+   "t_ms": 1691,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0
+  },
+  {
+   "t_ms": 4670,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0.0167
+  },
+  {
+   "t_ms": 5154,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0.0333
+  },
+  {
+   "t_ms": 7607,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0.1
+  },
+  {
+   "t_ms": 7715,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0.15
+  },
+  {
+   "t_ms": 8263,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0.2
+  },
+  {
+   "t_ms": 10136,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0.25
+  },
+  {
+   "t_ms": 10474,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0.3
+  },
+  {
+   "t_ms": 12271,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0.4
+  },
+  {
+   "t_ms": 14251,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0.5
+  },
+  {
+   "t_ms": 16095,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0.6
+  },
+  {
+   "t_ms": 17238,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0.7
+  },
+  {
+   "t_ms": 18978,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0.7833
+  },
+  {
+   "t_ms": 19279,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0.8
+  },
+  {
+   "t_ms": 20534,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0.9
+  },
+  {
+   "t_ms": 21479,
+   "phase": null,
+   "stage": "encode",
+   "progress": 0.99
+  },
+  {
+   "t_ms": 21787,
+   "phase": null,
+   "stage": "verify",
+   "progress": 0.99
+  },
+  {
+   "t_ms": 26043,
+   "phase": null,
+   "stage": "hash_after",
+   "progress": 1
+  }
+ ]
+}

@@ -83,7 +83,7 @@ function setTab(t, { persist = true } = {}) {
   if (t === 'expo') requestAnimationFrame(drawHisto);
   if (t === 'stab') updateStabPlan();
 }
-$('tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) setTab(b.dataset.t); };
+$('tabs').onclick = (e) => { const b = e.target.closest('button'); if (b?.dataset.t) setTab(b.dataset.t); }; // '효과 컨트롤' 묶음 탭(gtab)은 layout.js가
 $('fxTabs').onclick = (e) => { const b = e.target.closest('button'); if (b) setTab(b.dataset.t); };
 
 // 작업 흐름(머리줄): 가져오기(편집 화면 + 빈을 넓게) / 편집(컷편집) / 복구(원본 | 복구 비교) / 내보내기(출력 작업 화면)
@@ -109,6 +109,7 @@ window.setMode = (m) => {
   else if (mode === 'restore') setTab(window.Layout?.tab('prop') || 'info');
   else setTab('info', { persist: false }); // 편집 화면의 속성 탭은 하나뿐 — 복구 화면에서 고른 탭은 그대로 기억
   if (mode === 'restore') setTab(window.Layout?.tab('fx') || 'audio');
+  if (mode === 'restore') schedulePv(); // 보정 미리보기 영상(D-094)
   if (mode === 'restore' && !S.project) status($('fxStatus'), '복구할 클립을 여세요: 편집 타임라인에서 클립을 고르고 "복구", 또는 빈 → "불러온 파일" → "파일 불러오기…".', 'err');
   window.Layout?.apply();
   window.dispatchEvent(new CustomEvent('modechange', { detail: mode }));
@@ -278,6 +279,8 @@ function apply(v, { meta = true } = {}) {
   renderLoudness();
   drawTimeline();
   renderXRestore();
+  syncPvSource();
+  schedulePv();
 }
 // 렌더 단계 이름(서버 job.stage)
 const STAGE_LABEL = { reuse_check: '같은 설정의 기존 결과 확인', reused: '기존 결과 재사용', inspect: '원본 검사', audio: '음성 디코드·처리', encode: '영상 처리·인코드', verify: '출력 검증(프레임·PTS·음성)', wait_source_hash: '원본 SHA-256 확인 대기', finalize: '최종 경로로 이동', hash_after: '원본·출력 사후 해시' };
@@ -308,6 +311,7 @@ async function guarded(el, fn) {
 async function afterOpen() {
   await loadFrameTimes();
   T.t = 0;
+  T.zoom = 1; T.scroll = 0;
   T.in = 0;
   T.out = Math.min(duration(), 10);
   updateWork();
@@ -361,6 +365,7 @@ function removeItem(i) {
   });
 }
 async function opened(v) {
+  T.sel = false; // 새로 연 클립은 고르지 않은 상태로
   stopVideoOnly();
   stop();
   clearPreview();
@@ -712,16 +717,20 @@ $('pRecorder').addEventListener('pointerdown', (e) => { if (!e.target.closest('#
 // - 아직이면 원본 영상을 원래 소리로 바로 틀고, 미리듣기가 준비되는 순간 같은 위치에서 A/B 오디오로 넘긴다.
 let pvBuilding = null, vplay = false;
 const inPreview = (t) => S.preview && buffers && t >= S.preview.start && t < S.preview.end - 0.05;
-function ensurePreview() {
-  if (buffers || !S.project || !source()?.metadata.has_audio) return Promise.resolve();
-  return (pvBuilding ??= makePreview(true).finally(() => { pvBuilding = null; }));
+// 재생 위치 t가 지금 미리듣기 밖이면 다시 만든다 — 예전엔 처음 만든 구간(기본 0~10초)만 있어서, 다른 위치에서 재생하면
+// 계속 원본 영상 소리만 나와 원본/복구를 눌러도 같게 들렸다. t가 작업 구간 밖이면 작업 구간을 t부터 10초로 옮긴다(타임라인에 보임)
+function ensurePreview(t = T.t) {
+  if (inPreview(t) || !S.project || !source()?.metadata.has_audio) return Promise.resolve();
+  if (pvBuilding) return pvBuilding;
+  if (!(t >= T.in && t < T.out)) { T.in = t; T.out = Math.min(duration(), t + 10); updateWork(); }
+  return (pvBuilding = makePreview(!buffers).finally(() => { pvBuilding = null; }));
 }
 async function togglePlay() {
   if (playing || vplay) { stopVideoOnly(); return stop(); }
   if (!S.project) return;
   ctx?.resume(); // 누른 순간(사용자 조작) 깨워 둔다 — 미리듣기를 백그라운드에서 만들면 장치가 잠든 채로 생긴다
-  if (inPreview(T.t) || (buffers && !hasVideo())) { if (!inPreview(T.t)) offset = 0; else offset = T.t - S.preview.start; return play(); }
-  if (!hasVideo()) { await ensurePreview(); if (buffers) play(); return; }
+  if (inPreview(T.t)) { offset = T.t - S.preview.start; return play(); }
+  if (!hasVideo()) { await ensurePreview(T.t); if (buffers) { offset = inPreview(T.t) ? T.t - S.preview.start : 0; play(); } return; }
   // 원본 영상 + 원래 소리로 바로 재생
   vplay = true;
   liveVideo(true);
@@ -730,10 +739,16 @@ async function togglePlay() {
   srcVideo.play().catch(() => {});
   $('playBtn').textContent = '❚❚ 정지';
   vtick();
-  await ensurePreview();
+  await ensurePreview(T.t);
   // 미리듣기 준비됨 → 지금 위치가 그 구간 안이면 A/B 오디오로 이어 받는다
   if (vplay && ctx.state !== 'running') await ctx.resume(); // 넘기기 전에 오디오 장치를 깨워 둔다(위치는 깨어난 뒤에 잡는다)
-  if (vplay && inPreview(srcVideo.currentTime)) {
+  // 만드는 동안 영상이 구간 끝을 지났으면 구간 처음으로 돌아가 A/B로 듣는다(그대로 두면 끝까지 원본 소리만 나온다)
+  if (vplay && buffers && S.preview && srcVideo.currentTime >= S.preview.end - 0.05 && S.preview.start >= T.in - 0.05) {
+    vplay = false;
+    offset = 0;
+    srcVideo.muted = true;
+    play();
+  } else if (vplay && inPreview(srcVideo.currentTime)) {
     vplay = false;
     offset = srcVideo.currentTime - S.preview.start;
     srcVideo.muted = true;
@@ -756,6 +771,7 @@ function stopVideoOnly() {
   vplay = false;
   cancelAnimationFrame(raf);
   srcVideo.pause();
+  pvVideo.pause();
   srcVideo.muted = true;
   $('playBtn').textContent = '▶ 재생';
   T.t = srcVideo.currentTime;
@@ -765,9 +781,7 @@ $('playBtn').onclick = togglePlay;
 $('loopBtn').onclick = () => setLoop(!loopOn);
 $('loopBtn').classList.toggle('on', loopOn);
 
-// 화면: 원본 영상(<video>)을 바로 보여 주고, 레코더는 그 영상을 그대로 비춘다(live).
-// 4K 처리 프레임은 만드는 데 1~2초 걸리므로 준비되면 그 그림으로 바꾼다(정지 상태에서만).
-// 영상 효과가 켜져 있으면 live 동안 '원본 영상' 표시를 띄운다 — 보정 영상은 실시간으로 만들 수 없다.
+// 원본 영상과 미리 처리한 보정 영상을 함께 재생한다. 정지하면 같은 위치의 정지 미리보기로 바꾼다.
 const srcVideo = $('srcVideo');
 function prepareVideo() {
   if (!hasVideo()) return;
@@ -777,24 +791,102 @@ function prepareVideo() {
 function liveVideo(on) {
   $('viewer').classList.toggle('playing', on);
   $('pviewer').classList.toggle('playing', on);
-  $('recLive').style.display = on && effectsOn() ? '' : 'none';
+  if (!on) { setRecLive(''); pvVideo.pause(); }
   if (on) { $('viewerEmpty').style.display = 'none'; $('pviewerEmpty').style.display = 'none'; }
 }
 const effectsOn = () => S.project?.clips[0].filters.some((f) => f.enabled && f.id !== 'audio_restore');
 function drawRec() {
   const c = $('recVideo');
   if (srcVideo.readyState < 2) return;
-  // 화면에 보이는 크기로만 그린다(4K 캔버스는 매 화면 33MB를 합성해 재생이 버벅인다). 크기 계산은 가끔만.
-  if (!drawRec.w || ++drawRec.n % 30 === 0) {
-    const box = $('pviewer'), dpr = devicePixelRatio || 1;
-    const k = Math.min(1, (box.clientWidth * dpr) / srcVideo.videoWidth, (box.clientHeight * dpr) / srcVideo.videoHeight) || 1;
-    drawRec.w = Math.max(2, Math.round(srcVideo.videoWidth * k)); drawRec.h = Math.max(2, Math.round(srcVideo.videoHeight * k));
+  const usePv = effectsOn();
+  // 보정 영상을 저해상도 카메라 프록시(예: 640×360)에 다시 줄이지 않는다.
+  // 서버가 이미 표시 크기로 만든 영상을 그 크기 그대로 받고, 화면 맞춤은 CSS에서 한 번만 한다.
+  const image = usePv && pvVideo.readyState >= 2 ? pvVideo : srcVideo;
+  const box = $('pviewer'), dpr = devicePixelRatio || 1;
+  const k = image === pvVideo ? 1 : Math.min(1, (box.clientWidth * dpr) / image.videoWidth, (box.clientHeight * dpr) / image.videoHeight) || 1;
+  const w = Math.max(2, Math.round(image.videoWidth * k)), h = Math.max(2, Math.round(image.videoHeight * k));
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const g = c.getContext('2d');
+  if (!usePv) { setRecLive(''); g.drawImage(srcVideo, 0, 0, c.width, c.height); }
+  else {
+    // 원본을 보정본처럼 보이지 않는다: 보정 미리보기 영상이 그 시각을 덮을 때만 그 영상, 아니면 검은 화면 + 이유
+    const msg = pvFollow(srcVideo.currentTime);
+    setRecLive(msg);
+    if (!msg && pvVideo.readyState >= 2) g.drawImage(pvVideo, 0, 0, c.width, c.height);
+    else if (msg) { g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); }
   }
-  if (c.width !== drawRec.w || c.height !== drawRec.h) { c.width = drawRec.w; c.height = drawRec.h; }
-  c.getContext('2d').drawImage(srcVideo, 0, 0, c.width, c.height);
   if (!$('viewer').style.aspectRatio) setViewerAr(`${srcVideo.videoWidth} / ${srcVideo.videoHeight}`);
 }
-drawRec.n = 0;
+// ---------------------------------------------------------------- 재생용 보정 미리보기 영상(D-094)
+// 영상 효과는 프레임마다 계산이 무거워(4K 1~2초/장) 재생하면서 만들 수 없다. 작업 구간(I~O, 최대 15초)을 렌더와 같은 효과 체인으로
+// 미리 처리한 표시용 영상(서버 /api/restore/pv-build)을 원본과 같은 시각으로 함께 재생한다. 정지하면 예전처럼 그 프레임을 원래 크기로 계산해 보인다.
+// 효과·마스크·작업 구간이 바뀌면 다시 만든다(만드는 동안은 진행률만 — 원본을 대신 보이지 않는다)
+const pvVideo = $('pvVideo');
+let pvSig = null, pvVidTimer = null, pvWatch = null;
+function setRecLive(text) {
+  const b = $('recLive');
+  if (b.textContent !== text) b.textContent = text;
+  b.style.display = text ? '' : 'none';
+}
+const pvReady = () => S.pv?.status === 'ready' && pvVideo.dataset.k === S.pv.key;
+// 원본 시각 t에 맞춰 보정 영상을 따라가게 하고, 보일 수 없으면 그 이유(문구)를 돌려준다
+function pvFollow(t) {
+  const pv = S.pv;
+  if (!pv) return '보정 영상 준비 중 — 효과를 바꾸면 작업 구간(I~O)을 보정한 영상을 만듭니다';
+  if (pv.status === 'building') return `보정 영상 만드는 중 ${Math.round((pv.progress || 0) * 100)}% — 끝나면 재생 중에도 복구 결과가 보입니다`;
+  if (pv.status === 'failed') return `보정 영상을 만들지 못했습니다: ${pv.error?.message || ''}`;
+  if (!pvReady()) return '보정 영상 불러오는 중…';
+  const t0 = frameTime(pv.start_frame), dur = (pv.count * pv.fps_den) / pv.fps_num, rel = t - t0;
+  if (rel < -0.001 || rel >= dur) { if (!pvVideo.paused) pvVideo.pause(); return '작업 구간(I~O) 밖 — 보정 영상은 작업 구간만 만듭니다(최대 15초). I / O로 구간을 옮기세요'; }
+  // 원본 재생 위치를 따라간다: 멈춰 있거나 크게 어긋나면 그 시각으로, 조금 어긋나면 재생 속도(±10%)로 서서히(위치를 자주 옮기면 끊긴다)
+  const drift = pvVideo.currentTime - rel;
+  if (!pvVideo.seeking && (srcVideo.paused ? Math.abs(drift) > 0.5 / (pv.fps_num / pv.fps_den) : Math.abs(drift) > 0.3)) { pvVideo.currentTime = Math.max(0, rel + 0.001); pvVideo.playbackRate = srcVideo.playbackRate; }
+  else pvVideo.playbackRate = srcVideo.playbackRate * (Math.abs(drift) < 0.03 ? 1 : Math.min(1.1, Math.max(0.9, 1 - drift * 2)));
+  if (!srcVideo.paused && pvVideo.paused) pvVideo.play().catch(() => {});
+  if (srcVideo.paused && !pvVideo.paused) pvVideo.pause();
+  return '';
+}
+pvVideo.addEventListener('seeked', drawRec);
+pvVideo.addEventListener('loadeddata', drawRec);
+function syncPvSource() {
+  if (S.pv?.status === 'ready' && pvVideo.dataset.k !== S.pv.key) { pvVideo.dataset.k = S.pv.key; pvVideo.src = `/api/restore/pv-video?k=${S.pv.key}`; }
+  if (!S.pv && pvVideo.dataset.k) { pvVideo.removeAttribute('src'); pvVideo.dataset.k = ''; pvVideo.load(); }
+}
+function schedulePv() {
+  if (mode !== 'restore' || !S.project || !hasVideo() || !effectsOn()) { pvSig = null; clearTimeout(pvVidTimer); return; }
+  const total = S.project.clips[0].out_frame_exclusive || totalFrames();
+  const a = Math.min(Math.max(0, frameAtTime(T.in)), Math.max(0, total - 1));
+  const b = Math.min(total, frameAtTime(T.out) + 1);
+  // 표시 폭: 화면 칸(기기 픽셀)을 320 단위로 올림 — 창을 조금 바꿀 때마다 다시 만들지 않게
+  const width = Math.ceil((($('pviewer').clientWidth || 960) * (devicePixelRatio || 1)) / 320) * 320;
+  const clip = S.project.clips[0];
+  const sig = JSON.stringify([srcKey(), source()?.sha256, clip.filters.filter((f) => f.id !== 'audio_restore'), S.project.masks, a, b, width]);
+  if (sig === pvSig) return;
+  pvSig = sig;
+  clearTimeout(pvVidTimer);
+  // 값을 끌며 바꾸는 동안 매번 만들지 않게 잠깐 기다렸다가
+  pvVidTimer = setTimeout(async () => {
+    try { S.pv = (await api('/api/restore/pv-build', { start_frame: a, end_frame: b, max_width: width })).pv; }
+    catch (e) { S.pv = { status: 'failed', error: { message: e.message } }; pvSig = null; }
+    watchPv();
+    drawRec();
+  }, 700);
+}
+function watchPv() {
+  if (pvWatch || S.pv?.status !== 'building') return;
+  pvWatch = (async () => {
+    try {
+      while (S.pv?.status === 'building') {
+        await new Promise((r) => setTimeout(r, 500));
+        const v = await api('/api/restore/state?light=1').catch(() => null);
+        if (!v) continue;
+        S.pv = v.pv;
+        syncPvSource();
+        if ($('pviewer').classList.contains('playing')) drawRec(); // 재생·프레임 이동 화면이면 진행률·완성 영상을 바로 반영
+      }
+    } finally { pvWatch = null; }
+  })();
+}
 srcVideo.addEventListener('seeked', drawRec);
 srcVideo.addEventListener('loadeddata', drawRec);
 // 프레임 이동·파일 전환: 영상으로 먼저 보여 주고 처리 프레임은 뒤따른다
@@ -827,6 +919,7 @@ function syncVideo() {
 }
 function stopVideo() {
   srcVideo.pause();
+  pvVideo.pause();
   srcVideo.playbackRate = 1;
   if (!hasVideo() || !S.preview) return;
   T.t = S.preview.start + offset;
@@ -1000,6 +1093,7 @@ let F = { frame: 0, view: 'processed', drag: null, building: null, mtype: 'ellip
 const maskFamily = (t) => (t === 'wand' ? 'polygon' : t);
 const maskObj = () => maskById(F.target);
 function shapeAt(mask, n) {
+  if (mask.id === 'face1' && expoFilter()?.params.region_mode === 'fixed') n = expoFilter().params.region_frame ?? expoFilter().params.reference_frame ?? 0;
   const ks = [...mask.keyframes].sort((a, b) => a.frame - b.frame);
   if (n <= ks[0].frame) return ks[0];
   if (n >= ks.at(-1).frame) return ks.at(-1);
@@ -1154,6 +1248,11 @@ function renderExpoPanel() {
   const ex = expoFilter(), dn = fxOf('video_denoise'), wb = fxOf('white_balance'), stab = fxOf('stabilize');
   $('eEnabled').checked = ex.enabled;
   $('eAlgo').value = ex.params.algorithm || 'nrs-masked-exposure-2'; // 값이 없으면 예전 프로젝트(v2)
+  $('eFixed').checked = ex.params.region_mode === 'fixed';
+  $('eAdaptation').value = ex.params.adaptation_sec ?? 1.5;
+  $('eAdaptation').disabled = !$('eFixed').checked;
+  $('eSetReference').disabled = !$('eFixed').checked;
+  $('eReference').textContent = $('eFixed').checked ? `기준 ${ex.params.reference_frame || 0}프레임` : '기존 방식';
   $('assumeBox').style.display = !v0.color_transfer || v0.color_transfer === 'unknown' ? '' : 'none';
   $('eAssume').checked = ex.params.assume_transfer === 'bt709';
   fillParams('e', EPARAMS, ex.params);
@@ -1163,7 +1262,7 @@ function renderExpoPanel() {
   $('dRadius').value = String(dn.params.temporal_radius || 0);
   $('sEnabled').checked = !!stab?.enabled;
   // 흔들림 v2(D-077)
-  const sp = stab?.params || {}, v2 = sp.algorithm === 'nrs-stabilize-2' || sp.algorithm === 'nrs-stabilize-3';
+  const sp = stab?.params || {}, v2 = ['nrs-stabilize-2', 'nrs-stabilize-3', 'nrs-stabilize-4'].includes(sp.algorithm);
   $('sAlgo').value = sp.algorithm || 'nrs-stabilize-1';
   document.querySelectorAll('.v2only').forEach((e) => (e.style.display = v2 ? '' : 'none'));
   $('sHeadroom').checked = sp.headroom_protect !== false;
@@ -1533,13 +1632,16 @@ async function updateStabPlan() {
     }
     $('stabSummary').textContent = `필요 크롭 ${plan.crop_pct}%(확대 ×${(plan.zoom || 1).toFixed(3)}) · ${plan.units === 'field' ? '필드별' : '프레임별'} 분석 · 장면 구간 ${plan.segments}개`;
     const x = plan.excluded, hr = plan.headroom, fr = (rs) => rs.map(([a, b]) => `${a}~${b}`).join(', ');
-    setHtml($('sPlanInfo'), !['nrs-stabilize-2', 'nrs-stabilize-3'].includes(plan.algorithm) ? '' : [
+    setHtml($('sPlanInfo'), !['nrs-stabilize-2', 'nrs-stabilize-3', 'nrs-stabilize-4'].includes(plan.algorithm) ? '' : [
       x && `보정 제외 — 자동(의도한 동작): ${x.auto.length ? fr(x.auto) : '없음'} · 수동: ${x.manual.length ? fr(x.manual) : '없음'}${x.long_fail.length ? ` · 분석 실패(보정 해제): ${fr(x.long_fail)}` : ''}${x.bridged_fail.length ? ` · 짧은 분석 실패 이어 붙임: ${fr(x.bridged_fail)}` : ''}`,
       hr && (hr.protect ? `헤드룸 보호: 검출 ${hr.auto} · 직접 지정 ${hr.manual} · 확인 불가 ${hr.unknown}${hr.absent ? ` · 사람 없음 확인 ${hr.absent}` : ''}${plan.units === 'field' ? '(필드)' : '(프레임)'}${hr.original_cut ? ` · <b>원본부터 머리가 잘린 곳 ${hr.original_cut}</b>(더 자르지 않음)` : ''} · <b>헤드룸 때문에 보정을 줄인 곳 ${hr.limited}</b>${hr.violations ? ` · <span style="color:#f1867b">지킬 수 없는 곳 ${hr.violations} — 최대 크롭을 낮추세요</span>` : ''}${hr.worst_margin_px != null ? ` · 머리 위 여유(원본 대비 최악) ${hr.worst_margin_px >= -1e-6 ? '줄지 않음' : `<span style="color:#f1867b">${hr.worst_margin_px}px</span>${plan.algorithm === 'nrs-stabilize-2' ? ' — v2는 높이 0.2%까지 허용, v3로 바꾸면 자르지 않음' : ''}`}` : ''}${hr.unknown ? ' · 확인 불가 구간은 위 가장자리를 자르지 않아 세로 보정이 거의 없습니다' : ''}${plan.heads_error ? ` · 얼굴 검출 실패: ${esc(plan.heads_error)}` : ''}` : '<span style="color:#f1867b">헤드룸 보호 꺼짐</span>'),
     ].filter(Boolean).map((t) => `<div>${t}</div>`).join(''));
   } catch (e) { if (seq === stabPlanSeq) $('stabSummary').textContent = e.message; }
 }
-$('eEnabled').onchange = () => sendFx('masked_exposure', { enabled: $('eEnabled').checked });
+$('eEnabled').onchange = () => sendFx('masked_exposure', { enabled: $('eEnabled').checked, ...($('eEnabled').checked && expoFilter().params.region_mode == null && { params: { region_mode: 'fixed', region_frame: F.frame, reference_frame: F.frame, adaptation_sec: 1.5 } }) });
+$('eFixed').onchange = () => sendFx('masked_exposure', { params: { region_mode: $('eFixed').checked ? 'fixed' : 'dynamic', region_frame: F.frame, reference_frame: F.frame, adaptation_sec: Number($('eAdaptation').value) || 1.5 } });
+$('eSetReference').onclick = () => sendFx('masked_exposure', { params: { region_frame: expoFilter().params.region_frame ?? expoFilter().params.reference_frame ?? F.frame, reference_frame: F.frame } });
+$('eAdaptation').onchange = () => sendFx('masked_exposure', { params: { adaptation_sec: Number($('eAdaptation').value) } });
 $('eAlgo').onchange = () => sendFx('masked_exposure', { params: { algorithm: $('eAlgo').value } });
 $('eAssume').onchange = () => sendFx('masked_exposure', { params: { assume_transfer: $('eAssume').checked ? 'bt709' : null } });
 $('dEnabled').onchange = () => sendFx('video_denoise', { enabled: $('dEnabled').checked });
@@ -1547,7 +1649,7 @@ $('dAlgo').onchange = () => sendFx('video_denoise', { params: { algorithm: $('dA
 $('dRadius').onchange = () => sendFx('video_denoise', { params: { temporal_radius: Number($('dRadius').value) } });
 $('sEnabled').onchange = () => sendFx('stabilize', { enabled: $('sEnabled').checked });
 $('sAlgo').onchange = () => sendFx('stabilize', { params: { algorithm: $('sAlgo').value } });
-$('sHeadroom').onchange = () => { if (!$('sHeadroom').checked && !confirm('헤드룸 보호를 끄면 머리 위가 잘릴 수 있습니다. 끌까요?')) { $('sHeadroom').checked = true; return; } sendFx('stabilize', { params: { headroom_protect: $('sHeadroom').checked } }); };
+$('sHeadroom').onchange = () => { sendFx('stabilize', { params: { headroom_protect: $('sHeadroom').checked } }); };
 $('sAbsent').onchange = () => sendFx('stabilize', { params: { heads_absent: $('sAbsent').checked } });
 $('sAutoIntent').onchange = () => sendFx('stabilize', { params: { auto_intent: $('sAutoIntent').checked } });
 $('sExAdd').onclick = () => {
@@ -1561,7 +1663,7 @@ $('sExBox').onclick = (e) => { const i = e.target.dataset.sx; if (i === undefine
 $('stabPresetSmooth').onclick = async () => {
   const stab = S.project?.clips[0].filters.find((x) => x.id === 'stabilize');
   const ready = !!stab?.params.analysis;
-  await sendFx('stabilize', { params: { algorithm: 'nrs-stabilize-3', mode: 'smooth', smoothing: 3, vertical: 100, max_crop: 12 }, ...(ready ? { enabled: true } : {}) });
+  await sendFx('stabilize', { params: { algorithm: 'nrs-stabilize-4', mode: 'smooth', smoothing: 3, vertical: 100, max_crop: 12 }, ...(ready ? { enabled: true } : {}) });
   if (!ready) status($('fxStatus'), '프리셋 값을 넣었습니다. 흔들림 분석을 먼저 실행한 뒤 "흔들림 보정 사용"을 켜세요.');
 };
 $('sMode').onchange = () => sendFx('stabilize', { params: { mode: $('sMode').value } });
@@ -1727,7 +1829,7 @@ function setTarget(id) {
 $('mTarget').onclick = (e) => { const id = e.target.dataset.id; if (id) setTarget(id); };
 async function sendMask(body) {
   try {
-    apply(await api('/api/restore/mask', { id: F.target, ...body }), { meta: false });
+    apply(await api('/api/restore/mask', { id: F.target, ...body, reference_frame: F.frame }), { meta: false });
     loadFrame(F.frame);
   } catch (e) {
     status($('frStatus'), e.message, 'err');
@@ -1973,13 +2075,14 @@ function drawScopes() {
 }
 
 // ---------------------------------------------------------------- 타임라인 (FilmCraft식: 눈금자 · V1 · A1 · 재생 헤드)
-const T = { t: 0, in: 0, out: 10, thumbs: [] };
+const T = { t: 0, in: 0, out: 10, thumbs: [], sel: false, zoom: 1, scroll: 0 }; // 표시 배율·이동은 원본/작업 구간과 별개
 function updateWork() {
   const d = duration();
   T.in = Math.max(0, Math.min(T.in, d));
   T.out = Math.max(T.in + 0.25, Math.min(T.out, d || T.in + 0.25));
   $('workInfo').textContent = S.project ? `${tcOf(T.in)} ~ ${tcOf(T.out)} (${(T.out - T.in).toFixed(1)}초)` : '—';
   drawTimeline();
+  schedulePv();
 }
 function loadThumbs() {
   T.thumbs = (S.overview?.thumbs || []).map((th) => {
@@ -2013,16 +2116,18 @@ function drawTimeline() {
   const heads = rows.map((r) => `<div style="height:${r.h / dpr}px" class="${r.k === 'ruler' ? '' : 'on'}">${r.k === 'ruler' ? '' : r.k}</div>`).join('');
   if (heads !== tlHeadsHtml) $('tlHeads').innerHTML = tlHeadsHtml = heads; // 같으면 DOM을 건드리지 않는다(레이아웃 재계산 방지)
   const d = duration();
-  if (!S.project || !d) { g.fillStyle = '#6e6e6e'; g.font = `${12 * dpr}px Inter, sans-serif`; g.fillText('파일을 열면 클립이 표시됩니다.', 12 * dpr, H / 2); return; }
-  const x = (t) => (t / d) * W;
+  TimelineView.sync('tl', T, d);
+  if (!S.project || !d) { g.fillStyle = '#9aa5b3'; g.font = `${13 * dpr}px "Malgun Gothic", sans-serif`; g.fillText('파일을 열면 클립이 표시됩니다.', 12 * dpr, H / 2); return; }
+  const span = TimelineView.span(d, T.zoom);
+  const x = (t) => TimelineView.toX(t, W, T, d);
   // 눈금자
   const ruler = rows[0];
   g.fillStyle = '#1d1d1d'; g.fillRect(0, 0, W, ruler.h);
   const fps = fpsOf() || 30;
   const steps = [1 / fps, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800];
-  const step = steps.find((s) => (s / d) * W >= 70 * dpr) || 3600;
-  g.strokeStyle = '#8d8d8d'; g.fillStyle = '#b0b0b0'; g.font = `${10 * dpr}px "JetBrains Mono", monospace`; g.lineWidth = 1;
-  for (let t = 0; t <= d + 1e-9; t += step) {
+  const step = steps.find((s) => (s / span) * W >= 85 * dpr) || 3600;
+  g.strokeStyle = '#9aa5b3'; g.fillStyle = '#bdc5d0'; g.font = `${12 * dpr}px Consolas, monospace`; g.lineWidth = 1;
+  for (let t = Math.floor(T.scroll / step) * step; t <= Math.min(d, T.scroll + span) + 1e-9; t += step) {
     const xx = Math.round(x(t)) + 0.5;
     g.beginPath(); g.moveTo(xx, ruler.h - 8 * dpr); g.lineTo(xx, ruler.h); g.stroke();
     g.fillText(tcOf(t), xx + 3 * dpr, 11 * dpr);
@@ -2039,16 +2144,14 @@ function drawTimeline() {
       // 썸네일
       const n = T.thumbs.length;
       if (n) {
-        const slot = W / n;
-        T.thumbs.forEach((th, i) => {
-          if (!th.img.complete || !th.img.naturalWidth) return;
-          const ih = hh - 14 * dpr, iw = (th.img.naturalWidth / th.img.naturalHeight) * ih;
-          g.save(); g.beginPath(); g.rect(i * slot, top + 12 * dpr, slot, ih); g.clip();
-          g.drawImage(th.img, i * slot + (slot - iw) / 2, top + 12 * dpr, iw, ih);
-          g.restore();
-        });
+        const ih = Math.max(1, hh - 14 * dpr), iw = Math.max(40 * dpr, ih * 16 / 9);
+        for (let left = 0; left < W; left += iw) {
+          const t = TimelineView.toTime(left + iw / 2, W, T, d);
+          const th = T.thumbs.reduce((a, b) => Math.abs((a.time ?? 0) - t) <= Math.abs((b.time ?? 0) - t) ? a : b);
+          if (th.img.complete && th.img.naturalWidth) g.drawImage(th.img, left, top + 12 * dpr, iw, ih);
+        }
       }
-      g.fillStyle = '#e6e6e6'; g.font = `${10 * dpr}px Inter, sans-serif`;
+      g.fillStyle = '#e6e6e6'; g.font = `${12 * dpr}px "Malgun Gothic", sans-serif`;
       g.fillText(source().path.split(/[\\/]/).pop(), 4 * dpr, top + 9 * dpr);
       // 마스크 키프레임(◆)
       const masks = S.project.masks || [];
@@ -2067,7 +2170,7 @@ function drawTimeline() {
       if (pk) {
         g.fillStyle = '#a6e08e';
         for (let px = 0; px < W; px++) {
-          const p = pk[Math.floor((px / W) * pk.length)];
+          const p = pk[Math.floor(TimelineView.toTime(px, W, T, d) / d * pk.length)];
           if (!p) continue;
           const y1 = mid - p[1] * (hh / 2), y2 = mid - p[0] * (hh / 2);
           g.fillRect(px, y1, 1, Math.max(1, y2 - y1));
@@ -2078,10 +2181,17 @@ function drawTimeline() {
       g.fillStyle = '#e34850';
       for (const b of ap?.bypass_ranges || []) g.fillRect(x(b.start_sec), top + hh - 4 * dpr, Math.max(2, x(b.end_sec) - x(b.start_sec)), 4 * dpr);
       if (S.preview) { g.strokeStyle = '#f0f04f'; g.lineWidth = 1 * dpr; g.strokeRect(x(S.preview.start), top + 1, x(S.preview.end) - x(S.preview.start), hh - 2); }
-      g.fillStyle = '#e6e6e6'; g.font = `${10 * dpr}px Inter, sans-serif`;
+      g.fillStyle = '#e6e6e6'; g.font = `${12 * dpr}px "Malgun Gothic", sans-serif`;
       const on = audioFilter()?.enabled && selectedChannels().includes(r.ch);
       g.fillText(`CH${r.ch + 1}${on ? ' · 음성 복구 ●' : ''}`, 4 * dpr, top + 10 * dpr);
     }
+  }
+  // 고른 클립: 클립 줄 전체에 노란 테두리(편집 타임라인과 같은 색)
+  if (T.sel && rows.length > 1) {
+    const y0 = rows[1].y, y1 = rows[rows.length - 1].y + rows[rows.length - 1].h;
+    const lw = 3 * dpr;
+    g.strokeStyle = '#f0f04f'; g.lineWidth = lw;
+    g.strokeRect(lw / 2, y0 + lw / 2, W - lw, y1 - y0 - lw);
   }
   // 재생 헤드를 빼고 그린 그림을 보관 — 재생 중에는 이것을 복사하고 헤드만 그린다
   tlStatic.width = W; tlStatic.height = H;
@@ -2093,7 +2203,7 @@ const tlStatic = document.createElement('canvas');
 let tlStaticOk = false, tlHeadsHtml = '';
 function drawTlHead(g, W, H, dpr) {
   const d = duration();
-  const px = Math.round((T.t / d) * W) + 0.5;
+  const px = Math.round(TimelineView.toX(T.t, W, T, d)) + 0.5;
   g.strokeStyle = '#5895ec'; g.lineWidth = 1 * dpr;
   g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H); g.stroke();
   g.fillStyle = '#5895ec';
@@ -2104,6 +2214,8 @@ function drawTlHead(g, W, H, dpr) {
 // 재생 중 매 화면: 보관한 타임라인을 복사하고 헤드만 다시 그린다(파형·썸네일·눈금을 매번 그리지 않음)
 function drawTimelineHead() {
   const c = $('tlCanvas');
+  const span = TimelineView.span(duration(), T.zoom);
+  if ((playing || vplay) && (T.t < T.scroll || T.t > T.scroll + span)) { T.scroll = T.t; TimelineView.normalize(T, duration()); return drawTimeline(); }
   if (!tlStaticOk || !S.project || !duration() || c.width !== tlStatic.width || c.height !== tlStatic.height) return drawTimeline();
   const g = c.getContext('2d'), dpr = devicePixelRatio || 1;
   g.clearRect(0, 0, c.width, c.height);
@@ -2121,17 +2233,29 @@ function setPlayhead(t) {
 $('tlBox').addEventListener('pointerdown', (e) => {
   if (!S.project) return;
   const c = $('tlCanvas'), r = c.getBoundingClientRect();
-  const tAt = (cx) => Math.min(1, Math.max(0, (cx - r.left) / r.width)) * duration();
+  const tAt = (cx) => Math.min(duration(), Math.max(0, TimelineView.toTime(cx - r.left, r.width, T, duration())));
   // 마스크 키프레임 클릭 → 그 프레임으로 이동하고 그 마스크를 편집 대상으로
   for (const m of S.project.masks || []) for (const k of m.keyframes) {
-    if (Math.abs((frameTime(k.frame) / duration()) * r.width - (e.clientX - r.left)) < 5 && e.clientY - r.top > 24) { setTarget(m.id); loadFrame(k.frame); return; }
+    if (Math.abs(TimelineView.toX(frameTime(k.frame), r.width, T, duration()) - (e.clientX - r.left)) < 5 && e.clientY - r.top > 24) { setTarget(m.id); loadFrame(k.frame); return; }
   }
+  // 눈금자(시간 표시 줄)·재생 헤드 머리: 그 자리로 이동하고 끌면 따라간다. 클립 줄: 클립을 고르고 그 자리로(편집 타임라인과 같음)
+  const onClip = e.clientY - r.top > 24;
+  if (onClip && !T.sel) { T.sel = true; drawTimeline(); }
   setPlayhead(tAt(e.clientX));
   const mv = (ev) => setPlayhead(tAt(ev.clientX));
   const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
   addEventListener('pointermove', mv);
   addEventListener('pointerup', up);
 });
+TimelineView.bind('tl', T, duration, drawTimeline, () => Math.max(0, Math.min(1, (T.t - T.scroll) / (TimelineView.span(duration(), T.zoom) || 1))));
+$('tlBox').addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (!S.project) return;
+  const r = $('tlBox').getBoundingClientRect(), d = duration();
+  if (e.shiftKey) { T.scroll += e.deltaY / r.width * TimelineView.span(d, T.zoom); TimelineView.normalize(T, d); }
+  else TimelineView.zoomAt(T, d, T.zoom * (e.deltaY < 0 ? 1.25 : 0.8), Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)));
+  drawTimeline();
+}, { passive: false });
 
 // ---------------------------------------------------------------- 키보드 (복구 모드)
 document.addEventListener('keydown', (e) => {
@@ -2146,7 +2270,8 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'o' && S.project) setWorkOut();
   else if (e.key === 'ArrowLeft' && hasVideo()) { e.preventDefault(); loadFrame(F.frame - 1); }
   else if (e.key === 'ArrowRight' && hasVideo()) { e.preventDefault(); loadFrame(F.frame + 1); }
-  else if (e.key === 'Escape') { F.building = null; F.pick = null; renderExpoPanel(); }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && T.sel && S.workspace) { e.preventDefault(); T.sel = false; drawTimeline(); removeItem(S.workspace.active); }
+  else if (e.key === 'Escape') { F.building = null; F.pick = null; renderExpoPanel(); if (T.sel) { T.sel = false; drawTimeline(); } }
 });
 
 // ---------------------------------------------------------------- 렌더

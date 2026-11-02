@@ -15,7 +15,7 @@ import { warpFrame } from './stabilize.mjs';
 import { EngineError } from './tools.mjs';
 import { chainPipeline, chainWarnings, comboSummary, decodeFrames, displaySize, matteImage, previewSetup, processChainFrame } from './video_render.mjs';
 
-export const PREVIEW_CACHE_VERSION = 1;
+export const PREVIEW_CACHE_VERSION = 2;
 const LOOKAHEAD = 2; // 새로 디코드할 때 앞쪽으로 더 읽어 두는 프레임 수(다음 프레임·노이즈 이웃)
 const MAX_SKIP = 48; // 세션의 다음 위치보다 이만큼 안쪽 앞이면 이어 읽는다(넘으면 새로 찾기)
 const SESSION_IDLE_MS = 15000;
@@ -132,7 +132,7 @@ export function createFramePreview({ budgetBytes = 512 * 1048576, reuse = true }
     const io = {
       frames: async (start, count) => ({ frames: await getFrames(ctx, start, count), f }),
       decode: async (m) => { const [buf] = await getFrames(ctx, m, 1); if (!buf) throw new EngineError('DECODE_FAILED', `프레임 ${m}을 읽지 못했습니다.`, 5); return { buf, f }; },
-      memo: { key: fk, get: (k) => cache.get(k, 'anchor'), set: (k, a) => cache.set(k, a, ANCHOR_BYTES, 'anchor') },
+      memo: { key: fk, get: (k) => cache.get(k, 'anchor'), set: (k, a) => cache.set(k, a, a.fixedMask ? a.fixedMask.a.byteLength + a.base.B.byteLength + (a.times?.length || 0) * 8 + a.curve.length * 32 + 1024 : ANCHOR_BYTES, 'anchor') },
     };
     const { chain, frames, center, stats, active, orig } = await previewSetup(project, n, { info, signal, mark, io });
     const out = active ? processChainFrame(chain, frames, center, n, stats) : orig;
@@ -156,13 +156,17 @@ export function createFramePreview({ budgetBytes = 512 * 1048576, reuse = true }
       hm = cache.get(`raster|${hmKey}`, 'mask');
       if (!hm) { hm = rasterizeMask(em.type, maskShapeAt(em, n), f.width, f.height, { feather: ex.params.feather || 0, expand: ex.params.expand || 0 }); cache.set(`raster|${hmKey}`, hm, hm.a.byteLength + 64, 'mask'); }
     }
+    if (chain.steps.exposure?.fixed) {
+      hm = chain.steps.exposure.fixed.fixedMask;
+      hmKey = sha1(JSON.stringify([em, ex.params, 'fixed']));
+    }
     const ohKey = `${fk(n)}|hist|${hmKey}`;
     let oh = cache.get(ohKey, 'hist');
     if (!oh) { oh = lumaHistogram(orig, f, hm); cache.set(ohKey, oh, 1024, 'hist'); }
     const histogram = { orig: oh, processed: active ? lumaHistogram(out, f, hm) : oh, scope: hm ? 'mask' : 'frame' };
     const images = { orig: origPng, processed: active ? p : origPng };
     if (g) images.orig_geom = g;
-    if (matte) images.matte = matteImage(project, clip, n, f, orig, matte);
+    if (matte) images.matte = matteImage(project, clip, n, f, orig, matte, matte === 'face1' ? chain.steps.exposure?.fixed?.fixedMask : null);
     mark('histogram');
     const meta = {
       frame: n, total_frames: total, width: f.width, height: f.height,

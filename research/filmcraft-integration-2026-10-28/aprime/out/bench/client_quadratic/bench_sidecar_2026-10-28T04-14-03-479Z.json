@@ -1,0 +1,3936 @@
+{
+ "script": "bench_sidecar.mjs",
+ "reps": 5,
+ "sets": [
+  "mp4_720p orig",
+  "xdcam_1080i orig",
+  "synth_avci orig",
+  "avsync_720p orig",
+  "avsync_720p restored"
+ ],
+ "node": "v24.22.0",
+ "summary": {
+  "mp4_720p orig": {
+   "n": 5,
+   "steps": {
+    "open": {
+     "median": 2089,
+     "p25": 2038,
+     "p75": 2235,
+     "min": 2026,
+     "max": 2240,
+     "n": 5
+    },
+    "first_start": {
+     "median": 296.9,
+     "p25": 292,
+     "p75": 297.3,
+     "min": 244,
+     "max": 303.3,
+     "n": 5
+    },
+    "seek_mid": {
+     "median": 425.8,
+     "p25": 420.2,
+     "p75": 439.4,
+     "min": 350.5,
+     "max": 440.1,
+     "n": 5
+    },
+    "seek_end": {
+     "median": 380.9,
+     "p25": 362.2,
+     "p75": 386.7,
+     "min": 323.6,
+     "max": 399.7,
+     "n": 5
+    },
+    "mid_again": {
+     "median": 12.8,
+     "p25": 12.3,
+     "p75": 13.4,
+     "min": 10.5,
+     "max": 45.7,
+     "n": 5
+    },
+    "mid_plus1": {
+     "median": 17.9,
+     "p25": 17.7,
+     "p75": 20.4,
+     "min": 13.6,
+     "max": 34.4,
+     "n": 5
+    },
+    "sequential": {
+     "median": 2212,
+     "p25": 1963,
+     "p75": 2279,
+     "min": 1755,
+     "max": 5082,
+     "n": 5
+    },
+    "audio_1s": {
+     "median": 16.6,
+     "p25": 14.3,
+     "p75": 19.2,
+     "min": 13.2,
+     "max": 19.4,
+     "n": 5
+    },
+    "cancel_reconnect": {
+     "median": 7.9,
+     "p25": 7.1,
+     "p75": 8.9,
+     "min": 6.4,
+     "max": 11.1,
+     "n": 5
+    },
+    "after_cancel_near": {
+     "median": 254,
+     "p25": 242.5,
+     "p75": 315.9,
+     "min": 230.5,
+     "max": 355.6,
+     "n": 5
+    }
+   }
+  },
+  "xdcam_1080i orig": {
+   "n": 5,
+   "steps": {
+    "open": {
+     "median": 1095,
+     "p25": 852,
+     "p75": 1095,
+     "min": 831,
+     "max": 1172,
+     "n": 5
+    },
+    "first_start": {
+     "median": 306.5,
+     "p25": 288.7,
+     "p75": 360.1,
+     "min": 280.2,
+     "max": 363,
+     "n": 5
+    },
+    "seek_mid": {
+     "median": 333.5,
+     "p25": 326.2,
+     "p75": 358,
+     "min": 299.8,
+     "max": 382.5,
+     "n": 5
+    },
+    "seek_end": {
+     "median": 231.8,
+     "p25": 217.6,
+     "p75": 255.2,
+     "min": 215.6,
+     "max": 270.5,
+     "n": 5
+    },
+    "mid_again": {
+     "median": 55.7,
+     "p25": 54.8,
+     "p75": 57.6,
+     "min": 50,
+     "max": 66.6,
+     "n": 5
+    },
+    "mid_plus1": {
+     "median": 57,
+     "p25": 52.8,
+     "p75": 63.4,
+     "min": 46.8,
+     "max": 64.6,
+     "n": 5
+    },
+    "sequential": {
+     "median": 7526,
+     "p25": 7430,
+     "p75": 7660,
+     "min": 7333,
+     "max": 8265,
+     "n": 5
+    },
+    "audio_1s": {
+     "median": 13.6,
+     "p25": 10.6,
+     "p75": 14.3,
+     "min": 10.3,
+     "max": 17,
+     "n": 5
+    },
+    "cancel_reconnect": {
+     "median": 6.8,
+     "p25": 6.3,
+     "p75": 8.1,
+     "min": 6.1,
+     "max": 13.8,
+     "n": 5
+    },
+    "after_cancel_near": {
+     "median": 206.5,
+     "p25": 186.8,
+     "p75": 222.8,
+     "min": 183.7,
+     "max": 304.8,
+     "n": 5
+    }
+   }
+  },
+  "synth_avci orig": {
+   "n": 5,
+   "steps": {
+    "open": {
+     "median": 1393,
+     "p25": 1100,
+     "p75": 1411,
+     "min": 1084,
+     "max": 1433,
+     "n": 5
+    },
+    "first_start": {
+     "median": 538.4,
+     "p25": 505.9,
+     "p75": 569.6,
+     "min": 489.7,
+     "max": 572.6,
+     "n": 5
+    },
+    "seek_mid": {
+     "median": 533.7,
+     "p25": 530,
+     "p75": 556.8,
+     "min": 460.6,
+     "max": 567.4,
+     "n": 5
+    },
+    "seek_end": {
+     "median": 433.4,
+     "p25": 408.8,
+     "p75": 450.2,
+     "min": 329.1,
+     "max": 465.2,
+     "n": 5
+    },
+    "mid_again": {
+     "median": 136.6,
+     "p25": 132.1,
+     "p75": 137.2,
+     "min": 131.6,
+     "max": 137.7,
+     "n": 5
+    },
+    "mid_plus1": {
+     "median": 130.1,
+     "p25": 127,
+     "p75": 132.3,
+     "min": 110.4,
+     "max": 132.6,
+     "n": 5
+    },
+    "sequential": {
+     "median": 15810,
+     "p25": 15106,
+     "p75": 16428,
+     "min": 14954,
+     "max": 19549,
+     "n": 5
+    },
+    "audio_1s": {
+     "median": 8.9,
+     "p25": 8,
+     "p75": 9.8,
+     "min": 7.1,
+     "max": 10.2,
+     "n": 5
+    },
+    "cancel_reconnect": {
+     "median": 8.5,
+     "p25": 7.6,
+     "p75": 9.1,
+     "min": 7.2,
+     "max": 9.8,
+     "n": 5
+    },
+    "after_cancel_near": {
+     "median": 113.7,
+     "p25": 109.9,
+     "p75": 136.8,
+     "min": 98.6,
+     "max": 147.5,
+     "n": 5
+    }
+   }
+  },
+  "avsync_720p orig": {
+   "n": 5,
+   "steps": {
+    "open": {
+     "median": 641,
+     "p25": 618,
+     "p75": 763,
+     "min": 609,
+     "max": 800,
+     "n": 5
+    },
+    "first_start": {
+     "median": 224.1,
+     "p25": 192,
+     "p75": 251.9,
+     "min": 190.6,
+     "max": 283.3,
+     "n": 5
+    },
+    "seek_mid": {
+     "median": 251.6,
+     "p25": 217.9,
+     "p75": 257.3,
+     "min": 202.9,
+     "max": 291.4,
+     "n": 5
+    },
+    "seek_end": {
+     "median": 244.2,
+     "p25": 188.8,
+     "p75": 244.8,
+     "min": 180.7,
+     "max": 283.9,
+     "n": 5
+    },
+    "mid_again": {
+     "median": 15.5,
+     "p25": 14.7,
+     "p75": 21.2,
+     "min": 13.5,
+     "max": 21.6,
+     "n": 5
+    },
+    "mid_plus1": {
+     "median": 15.1,
+     "p25": 11.7,
+     "p75": 15.5,
+     "min": 10.2,
+     "max": 19.1,
+     "n": 5
+    },
+    "sequential": {
+     "median": 1931,
+     "p25": 1928,
+     "p75": 2169,
+     "min": 1747,
+     "max": 2432,
+     "n": 5
+    },
+    "audio_1s": {
+     "median": 11.6,
+     "p25": 9.1,
+     "p75": 11.7,
+     "min": 8.7,
+     "max": 14.9,
+     "n": 5
+    },
+    "cancel_reconnect": {
+     "median": 6.6,
+     "p25": 5.5,
+     "p75": 6.9,
+     "min": 5.2,
+     "max": 9.6,
+     "n": 5
+    },
+    "after_cancel_near": {
+     "median": 12.3,
+     "p25": 10.6,
+     "p75": 12.4,
+     "min": 10.1,
+     "max": 14.1,
+     "n": 5
+    }
+   }
+  },
+  "avsync_720p restored": {
+   "n": 5,
+   "steps": {
+    "open": {
+     "median": 739,
+     "p25": 685,
+     "p75": 765,
+     "min": 601,
+     "max": 811,
+     "n": 5
+    },
+    "first_start": {
+     "median": 434.7,
+     "p25": 386.1,
+     "p75": 469.2,
+     "min": 359.2,
+     "max": 485,
+     "n": 5
+    },
+    "seek_mid": {
+     "median": 386,
+     "p25": 374.3,
+     "p75": 414.5,
+     "min": 352.9,
+     "max": 446.6,
+     "n": 5
+    },
+    "seek_end": {
+     "median": 320.9,
+     "p25": 282.8,
+     "p75": 417.2,
+     "min": 272,
+     "max": 447,
+     "n": 5
+    },
+    "mid_again": {
+     "median": 15.2,
+     "p25": 10.5,
+     "p75": 15.4,
+     "min": 8.9,
+     "max": 19.4,
+     "n": 5
+    },
+    "mid_plus1": {
+     "median": 101.1,
+     "p25": 84.3,
+     "p75": 113.7,
+     "min": 82.1,
+     "max": 115.8,
+     "n": 5
+    },
+    "sequential": {
+     "median": 2617,
+     "p25": 2477,
+     "p75": 2668,
+     "min": 2281,
+     "max": 2747,
+     "n": 5
+    },
+    "audio_1s": {
+     "median": 8.3,
+     "p25": 6.8,
+     "p75": 9.8,
+     "min": 6.5,
+     "max": 10.7,
+     "n": 5
+    },
+    "cancel_reconnect": {
+     "median": 7.9,
+     "p25": 7.9,
+     "p75": 9,
+     "min": 7.5,
+     "max": 9.3,
+     "n": 5
+    },
+    "after_cancel_near": {
+     "median": 172.8,
+     "p25": 146.5,
+     "p75": 185.3,
+     "min": 144.1,
+     "max": 225.8,
+     "n": 5
+    }
+   }
+  }
+ },
+ "runs": [
+  {
+   "rep": 0,
+   "set": "mp4_720p orig",
+   "wall_ms": 10660,
+   "code": 0,
+   "result": {
+    "label": "mp4_720p",
+    "mode": "orig",
+    "frames": 15755,
+    "info": {
+     "pix_fmt": "yuv420p",
+     "field_order": "progressive",
+     "par": [
+      1,
+      1
+     ],
+     "tc": null,
+     "audio": 1
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 2026
+     },
+     {
+      "name": "first_start",
+      "ms": 292,
+      "server": {
+       "decode": 249.4
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 420.2,
+      "server": {
+       "decode": 363.7
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 386.7,
+      "bytes": 0,
+      "ok": false
+     },
+     {
+      "name": "mid_again",
+      "ms": 45.7,
+      "server": {
+       "decode": 0.1
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 34.4,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 5082,
+      "frames": 120,
+      "fps": 23.6
+     },
+     {
+      "name": "audio_1s",
+      "ms": 19.4,
+      "bytes": 352800
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 7.1
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 254,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 131,
+      "frame_requests": 127,
+      "frames_decoded": 136,
+      "decode_spawns": 5,
+      "session_reuse": 12,
+      "frame_cache_hits": 110,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 1,
+      "audio_requests": 1,
+      "bytes_sent": 173170610,
+      "decode_ms": 1493,
+      "process_ms": 0
+     },
+     "rss_mb": 341
+    },
+    "procs": [
+     {
+      "pid": 7084,
+      "ppid": 22640,
+      "name": "node.exe",
+      "ws_mb": 340.9,
+      "peak_ws_mb": 380.1,
+      "cpu_s": 1
+     },
+     {
+      "pid": 19104,
+      "ppid": 7084,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 0,
+   "set": "xdcam_1080i orig",
+   "wall_ms": 12726,
+   "code": 0,
+   "result": {
+    "label": "xdcam_1080i",
+    "mode": "orig",
+    "frames": 1250,
+    "info": {
+     "pix_fmt": "yuv422p",
+     "field_order": "tt",
+     "par": [
+      1,
+      1
+     ],
+     "tc": "00:00:00;00",
+     "audio": 2
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 1095
+     },
+     {
+      "name": "first_start",
+      "ms": 360.1,
+      "server": {
+       "decode": 280.3
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 382.5,
+      "server": {
+       "decode": 307.6
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 270.5,
+      "server": {
+       "decode": 212.3
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 66.6,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 63.4,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 8265,
+      "frames": 120,
+      "fps": 14.5
+     },
+     {
+      "name": "audio_1s",
+      "ms": 10.3,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 6.3
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 183.7,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 131,
+      "frame_requests": 127,
+      "frames_decoded": 137,
+      "decode_spawns": 5,
+      "session_reuse": 12,
+      "frame_cache_hits": 110,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 1,
+      "audio_requests": 1,
+      "bytes_sent": 522757154,
+      "decode_ms": 1883,
+      "process_ms": 0
+     },
+     "rss_mb": 624
+    },
+    "procs": [
+     {
+      "pid": 18524,
+      "ppid": 848,
+      "name": "node.exe",
+      "ws_mb": 624.4,
+      "peak_ws_mb": 647,
+      "cpu_s": 1.08
+     },
+     {
+      "pid": 17304,
+      "ppid": 18524,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 0,
+   "set": "synth_avci orig",
+   "wall_ms": 20894,
+   "code": 0,
+   "result": {
+    "label": "synth_avci",
+    "mode": "orig",
+    "frames": 120,
+    "info": {
+     "pix_fmt": "yuv422p10le",
+     "field_order": "tt",
+     "par": [
+      4,
+      3
+     ],
+     "tc": "01:00:00:00",
+     "audio": 2
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 1393
+     },
+     {
+      "name": "first_start",
+      "ms": 572.6,
+      "server": {
+       "decode": 427.8
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 533.7,
+      "server": {
+       "decode": 408.3
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 450.2,
+      "server": {
+       "decode": 316.1
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 137.2,
+      "server": {
+       "decode": 0.1
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 127,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 14954,
+      "frames": 118,
+      "fps": 7.9
+     },
+     {
+      "name": "audio_1s",
+      "ms": 10.2,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 9.1
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 147.5,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 129,
+      "frame_requests": 125,
+      "frames_decoded": 130,
+      "decode_spawns": 4,
+      "session_reuse": 11,
+      "frame_cache_hits": 110,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 0,
+      "audio_requests": 1,
+      "bytes_sent": 777809798,
+      "decode_ms": 2360,
+      "process_ms": 0
+     },
+     "rss_mb": 780
+    },
+    "procs": [
+     {
+      "pid": 5184,
+      "ppid": 18800,
+      "name": "node.exe",
+      "ws_mb": 779.9,
+      "peak_ws_mb": 833.8,
+      "cpu_s": 1.61
+     },
+     {
+      "pid": 9048,
+      "ppid": 5184,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 0,
+   "set": "avsync_720p orig",
+   "wall_ms": 5220,
+   "code": 0,
+   "result": {
+    "label": "avsync_720p",
+    "mode": "orig",
+    "frames": 300,
+    "info": {
+     "pix_fmt": "yuv420p",
+     "field_order": "progressive",
+     "par": [
+      1,
+      1
+     ],
+     "tc": null,
+     "audio": 1
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 609
+     },
+     {
+      "name": "first_start",
+      "ms": 190.6,
+      "server": {
+       "decode": 180.2
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 202.9,
+      "server": {
+       "decode": 189.8
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 180.7,
+      "server": {
+       "decode": 170.2
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 15.5,
+      "server": {
+       "decode": 0.1
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 10.2,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 1747,
+      "frames": 120,
+      "fps": 68.7
+     },
+     {
+      "name": "audio_1s",
+      "ms": 11.7,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 5.2
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 10.1,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 131,
+      "frame_requests": 127,
+      "frames_decoded": 136,
+      "decode_spawns": 4,
+      "session_reuse": 12,
+      "frame_cache_hits": 111,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 0,
+      "audio_requests": 1,
+      "bytes_sent": 175774747,
+      "decode_ms": 915,
+      "process_ms": 0
+     },
+     "rss_mb": 249
+    },
+    "procs": [
+     {
+      "pid": 21628,
+      "ppid": 8272,
+      "name": "node.exe",
+      "ws_mb": 248.9,
+      "peak_ws_mb": 291.6,
+      "cpu_s": 0.52
+     },
+     {
+      "pid": 21252,
+      "ppid": 21628,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     },
+     {
+      "pid": 9792,
+      "ppid": 21628,
+      "name": "ffmpeg.exe",
+      "ws_mb": 75.5,
+      "peak_ws_mb": 75.5,
+      "cpu_s": 0.16
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 0,
+   "set": "avsync_720p restored",
+   "wall_ms": 6963,
+   "code": 0,
+   "result": {
+    "label": "avsync_720p",
+    "mode": "restored",
+    "frames": 300,
+    "info": {
+     "pix_fmt": "yuv420p",
+     "field_order": "progressive",
+     "par": [
+      1,
+      1
+     ],
+     "tc": null,
+     "audio": 1
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 739
+     },
+     {
+      "name": "first_start",
+      "ms": 469.2,
+      "server": {
+       "setup": 244.1,
+       "process": 209.2
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 414.5,
+      "server": {
+       "setup": 239,
+       "process": 163.8
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 417.2,
+      "server": {
+       "setup": 221.4,
+       "process": 183.7
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 15.4,
+      "server": {},
+      "cached": true,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 101.1,
+      "server": {
+       "setup": 0.6,
+       "process": 91.2
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 2281,
+      "frames": 24,
+      "fps": 10.5
+     },
+     {
+      "name": "audio_1s",
+      "ms": 10.7,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 9
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 172.8,
+      "server": {},
+      "cached": true,
+      "bytes": 1382400,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 35,
+      "frame_requests": 31,
+      "frames_decoded": 38,
+      "decode_spawns": 5,
+      "session_reuse": 1,
+      "frame_cache_hits": 23,
+      "result_cache_hits": 2,
+      "processed": 28,
+      "cancelled": 1,
+      "audio_requests": 1,
+      "bytes_sent": 41669179,
+      "decode_ms": 829,
+      "process_ms": 2443
+     },
+     "rss_mb": 159
+    },
+    "procs": [
+     {
+      "pid": 23140,
+      "ppid": 18624,
+      "name": "node.exe",
+      "ws_mb": 159.4,
+      "peak_ws_mb": 159.4,
+      "cpu_s": 2.38
+     },
+     {
+      "pid": 9656,
+      "ppid": 23140,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "avsync_720p restored",
+   "wall_ms": 7104,
+   "code": 0,
+   "result": {
+    "label": "avsync_720p",
+    "mode": "restored",
+    "frames": 300,
+    "info": {
+     "pix_fmt": "yuv420p",
+     "field_order": "progressive",
+     "par": [
+      1,
+      1
+     ],
+     "tc": null,
+     "audio": 1
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 765
+     },
+     {
+      "name": "first_start",
+      "ms": 485,
+      "server": {
+       "setup": 243.6,
+       "process": 226.2
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 446.6,
+      "server": {
+       "setup": 264.1,
+       "process": 167.9
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 447,
+      "server": {
+       "setup": 233.3,
+       "process": 201.4
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 19.4,
+      "server": {},
+      "cached": true,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 115.8,
+      "server": {
+       "setup": 0.7,
+       "process": 102.7
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 2477,
+      "frames": 24,
+      "fps": 9.7
+     },
+     {
+      "name": "audio_1s",
+      "ms": 6.8,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 7.9
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 146.5,
+      "server": {},
+      "cached": true,
+      "bytes": 1382400,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 35,
+      "frame_requests": 31,
+      "frames_decoded": 38,
+      "decode_spawns": 5,
+      "session_reuse": 1,
+      "frame_cache_hits": 23,
+      "result_cache_hits": 2,
+      "processed": 28,
+      "cancelled": 1,
+      "audio_requests": 1,
+      "bytes_sent": 41669194,
+      "decode_ms": 863,
+      "process_ms": 2694
+     },
+     "rss_mb": 159
+    },
+    "procs": [
+     {
+      "pid": 5964,
+      "ppid": 2972,
+      "name": "node.exe",
+      "ws_mb": 159.4,
+      "peak_ws_mb": 159.4,
+      "cpu_s": 2.31
+     },
+     {
+      "pid": 20708,
+      "ppid": 5964,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "avsync_720p orig",
+   "wall_ms": 6706,
+   "code": 0,
+   "result": {
+    "label": "avsync_720p",
+    "mode": "orig",
+    "frames": 300,
+    "info": {
+     "pix_fmt": "yuv420p",
+     "field_order": "progressive",
+     "par": [
+      1,
+      1
+     ],
+     "tc": null,
+     "audio": 1
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 800
+     },
+     {
+      "name": "first_start",
+      "ms": 283.3,
+      "server": {
+       "decode": 263.5
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 291.4,
+      "server": {
+       "decode": 276.8
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 283.9,
+      "server": {
+       "decode": 266.9
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 21.2,
+      "server": {
+       "decode": 0.1
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 19.1,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 2432,
+      "frames": 120,
+      "fps": 49.3
+     },
+     {
+      "name": "audio_1s",
+      "ms": 14.9,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 9.6
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 12.3,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 131,
+      "frame_requests": 127,
+      "frames_decoded": 136,
+      "decode_spawns": 4,
+      "session_reuse": 12,
+      "frame_cache_hits": 111,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 0,
+      "audio_requests": 1,
+      "bytes_sent": 175774843,
+      "decode_ms": 1323,
+      "process_ms": 0
+     },
+     "rss_mb": 252
+    },
+    "procs": [
+     {
+      "pid": 12620,
+      "ppid": 20092,
+      "name": "node.exe",
+      "ws_mb": 252.1,
+      "peak_ws_mb": 282.7,
+      "cpu_s": 0.72
+     },
+     {
+      "pid": 16564,
+      "ppid": 12620,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     },
+     {
+      "pid": 22008,
+      "ppid": 12620,
+      "name": "ffmpeg.exe",
+      "ws_mb": 75.4,
+      "peak_ws_mb": 75.4,
+      "cpu_s": 0.66
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "synth_avci orig",
+   "wall_ms": 20389,
+   "code": 0,
+   "result": {
+    "label": "synth_avci",
+    "mode": "orig",
+    "frames": 120,
+    "info": {
+     "pix_fmt": "yuv422p10le",
+     "field_order": "tt",
+     "par": [
+      4,
+      3
+     ],
+     "tc": "01:00:00:00",
+     "audio": 2
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 1433
+     },
+     {
+      "name": "first_start",
+      "ms": 489.7,
+      "server": {
+       "decode": 382.5
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 460.6,
+      "server": {
+       "decode": 355.6
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 329.1,
+      "server": {
+       "decode": 229.5
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 132.1,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 110.4,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 15106,
+      "frames": 118,
+      "fps": 7.8
+     },
+     {
+      "name": "audio_1s",
+      "ms": 8,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 7.6
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 109.9,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 129,
+      "frame_requests": 125,
+      "frames_decoded": 130,
+      "decode_spawns": 4,
+      "session_reuse": 11,
+      "frame_cache_hits": 110,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 0,
+      "audio_requests": 1,
+      "bytes_sent": 777809775,
+      "decode_ms": 2184,
+      "process_ms": 0
+     },
+     "rss_mb": 781
+    },
+    "procs": [
+     {
+      "pid": 18848,
+      "ppid": 21640,
+      "name": "node.exe",
+      "ws_mb": 780.7,
+      "peak_ws_mb": 822,
+      "cpu_s": 1.2
+     },
+     {
+      "pid": 12020,
+      "ppid": 18848,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "xdcam_1080i orig",
+   "wall_ms": 11741,
+   "code": 0,
+   "result": {
+    "label": "xdcam_1080i",
+    "mode": "orig",
+    "frames": 1250,
+    "info": {
+     "pix_fmt": "yuv422p",
+     "field_order": "tt",
+     "par": [
+      1,
+      1
+     ],
+     "tc": "00:00:00;00",
+     "audio": 2
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 831
+     },
+     {
+      "name": "first_start",
+      "ms": 280.2,
+      "server": {
+       "decode": 225.4
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 299.8,
+      "server": {
+       "decode": 245.7
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 231.8,
+      "server": {
+       "decode": 172.3
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 50,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 52.8,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 7526,
+      "frames": 120,
+      "fps": 15.9
+     },
+     {
+      "name": "audio_1s",
+      "ms": 14.3,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 6.8
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 222.8,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 131,
+      "frame_requests": 127,
+      "frames_decoded": 137,
+      "decode_spawns": 5,
+      "session_reuse": 12,
+      "frame_cache_hits": 110,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 1,
+      "audio_requests": 1,
+      "bytes_sent": 522757111,
+      "decode_ms": 1632,
+      "process_ms": 0
+     },
+     "rss_mb": 625
+    },
+    "procs": [
+     {
+      "pid": 23288,
+      "ppid": 20600,
+      "name": "node.exe",
+      "ws_mb": 625.1,
+      "peak_ws_mb": 647.5,
+      "cpu_s": 1.08
+     },
+     {
+      "pid": 21392,
+      "ppid": 23288,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "mp4_720p orig",
+   "wall_ms": 8493,
+   "code": 0,
+   "result": {
+    "label": "mp4_720p",
+    "mode": "orig",
+    "frames": 15755,
+    "info": {
+     "pix_fmt": "yuv420p",
+     "field_order": "progressive",
+     "par": [
+      1,
+      1
+     ],
+     "tc": null,
+     "audio": 1
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 2235
+     },
+     {
+      "name": "first_start",
+      "ms": 296.9,
+      "server": {
+       "decode": 276.1
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 440.1,
+      "server": {
+       "decode": 423.4
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 362.2,
+      "bytes": 0,
+      "ok": false
+     },
+     {
+      "name": "mid_again",
+      "ms": 12.8,
+      "server": {
+       "decode": 0.1
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 20.4,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 2279,
+      "frames": 120,
+      "fps": 52.6
+     },
+     {
+      "name": "audio_1s",
+      "ms": 19.2,
+      "bytes": 352800
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 11.1
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 355.6,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 131,
+      "frame_requests": 127,
+      "frames_decoded": 136,
+      "decode_spawns": 5,
+      "session_reuse": 12,
+      "frame_cache_hits": 110,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 1,
+      "audio_requests": 1,
+      "bytes_sent": 173170664,
+      "decode_ms": 1529,
+      "process_ms": 0
+     },
+     "rss_mb": 347
+    },
+    "procs": [
+     {
+      "pid": 3192,
+      "ppid": 18000,
+      "name": "node.exe",
+      "ws_mb": 346.5,
+      "peak_ws_mb": 387.6,
+      "cpu_s": 1.19
+     },
+     {
+      "pid": 23104,
+      "ppid": 3192,
+      "name": "conhost.exe",
+      "ws_mb": 11.1,
+      "peak_ws_mb": 11.1,
+      "cpu_s": 0.03
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "mp4_720p orig",
+   "wall_ms": 7435,
+   "code": 0,
+   "result": {
+    "label": "mp4_720p",
+    "mode": "orig",
+    "frames": 15755,
+    "info": {
+     "pix_fmt": "yuv420p",
+     "field_order": "progressive",
+     "par": [
+      1,
+      1
+     ],
+     "tc": null,
+     "audio": 1
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 2240
+     },
+     {
+      "name": "first_start",
+      "ms": 244,
+      "server": {
+       "decode": 226.7
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 350.5,
+      "server": {
+       "decode": 336.4
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 323.6,
+      "bytes": 0,
+      "ok": false
+     },
+     {
+      "name": "mid_again",
+      "ms": 10.5,
+      "server": {
+       "decode": 0.1
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 13.6,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 1755,
+      "frames": 120,
+      "fps": 68.4
+     },
+     {
+      "name": "audio_1s",
+      "ms": 16.6,
+      "bytes": 352800
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 6.4
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 230.5,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 131,
+      "frame_requests": 127,
+      "frames_decoded": 136,
+      "decode_spawns": 5,
+      "session_reuse": 12,
+      "frame_cache_hits": 110,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 1,
+      "audio_requests": 1,
+      "bytes_sent": 173170583,
+      "decode_ms": 1266,
+      "process_ms": 0
+     },
+     "rss_mb": 345
+    },
+    "procs": [
+     {
+      "pid": 22540,
+      "ppid": 11164,
+      "name": "node.exe",
+      "ws_mb": 344.5,
+      "peak_ws_mb": 376.4,
+      "cpu_s": 0.86
+     },
+     {
+      "pid": 12668,
+      "ppid": 22540,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "xdcam_1080i orig",
+   "wall_ms": 12354,
+   "code": 0,
+   "result": {
+    "label": "xdcam_1080i",
+    "mode": "orig",
+    "frames": 1250,
+    "info": {
+     "pix_fmt": "yuv422p",
+     "field_order": "tt",
+     "par": [
+      1,
+      1
+     ],
+     "tc": "00:00:00;00",
+     "audio": 2
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 1095
+     },
+     {
+      "name": "first_start",
+      "ms": 363,
+      "server": {
+       "decode": 284.5
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 358,
+      "server": {
+       "decode": 302.6
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 255.2,
+      "server": {
+       "decode": 201.5
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 57.6,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 64.6,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 7333,
+      "frames": 120,
+      "fps": 16.4
+     },
+     {
+      "name": "audio_1s",
+      "ms": 17,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 13.8
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 304.8,
+      "server": {
+       "decode": 0.1
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 131,
+      "frame_requests": 127,
+      "frames_decoded": 137,
+      "decode_spawns": 5,
+      "session_reuse": 12,
+      "frame_cache_hits": 110,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 1,
+      "audio_requests": 1,
+      "bytes_sent": 522757111,
+      "decode_ms": 1707,
+      "process_ms": 0
+     },
+     "rss_mb": 629
+    },
+    "procs": [
+     {
+      "pid": 6892,
+      "ppid": 8504,
+      "name": "node.exe",
+      "ws_mb": 629.2,
+      "peak_ws_mb": 651.7,
+      "cpu_s": 1.3
+     },
+     {
+      "pid": 18104,
+      "ppid": 6892,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.05
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "synth_avci orig",
+   "wall_ms": 25137,
+   "code": 0,
+   "result": {
+    "label": "synth_avci",
+    "mode": "orig",
+    "frames": 120,
+    "info": {
+     "pix_fmt": "yuv422p10le",
+     "field_order": "tt",
+     "par": [
+      4,
+      3
+     ],
+     "tc": "01:00:00:00",
+     "audio": 2
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 1411
+     },
+     {
+      "name": "first_start",
+      "ms": 569.6,
+      "server": {
+       "decode": 422.5
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 567.4,
+      "server": {
+       "decode": 429.5
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 433.4,
+      "server": {
+       "decode": 292.4
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 136.6,
+      "server": {
+       "decode": 0.1
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 130.1,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 19549,
+      "frames": 118,
+      "fps": 6
+     },
+     {
+      "name": "audio_1s",
+      "ms": 9.8,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 7.2
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 98.6,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 129,
+      "frame_requests": 125,
+      "frames_decoded": 130,
+      "decode_spawns": 4,
+      "session_reuse": 11,
+      "frame_cache_hits": 110,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 0,
+      "audio_requests": 1,
+      "bytes_sent": 777809827,
+      "decode_ms": 2733,
+      "process_ms": 0
+     },
+     "rss_mb": 780
+    },
+    "procs": [
+     {
+      "pid": 10976,
+      "ppid": 18988,
+      "name": "node.exe",
+      "ws_mb": 780.3,
+      "peak_ws_mb": 827.6,
+      "cpu_s": 2.33
+     },
+     {
+      "pid": 4136,
+      "ppid": 10976,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "avsync_720p orig",
+   "wall_ms": 5576,
+   "code": 0,
+   "result": {
+    "label": "avsync_720p",
+    "mode": "orig",
+    "frames": 300,
+    "info": {
+     "pix_fmt": "yuv420p",
+     "field_order": "progressive",
+     "par": [
+      1,
+      1
+     ],
+     "tc": null,
+     "audio": 1
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 618
+     },
+     {
+      "name": "first_start",
+      "ms": 224.1,
+      "server": {
+       "decode": 210.5
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 217.9,
+      "server": {
+       "decode": 206.8
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 188.8,
+      "server": {
+       "decode": 176.8
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 14.7,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 11.7,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 1928,
+      "frames": 120,
+      "fps": 62.2
+     },
+     {
+      "name": "audio_1s",
+      "ms": 11.6,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 6.6
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 12.4,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 131,
+      "frame_requests": 127,
+      "frames_decoded": 136,
+      "decode_spawns": 4,
+      "session_reuse": 12,
+      "frame_cache_hits": 111,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 0,
+      "audio_requests": 1,
+      "bytes_sent": 175774787,
+      "decode_ms": 945,
+      "process_ms": 0
+     },
+     "rss_mb": 252
+    },
+    "procs": [
+     {
+      "pid": 11696,
+      "ppid": 19856,
+      "name": "node.exe",
+      "ws_mb": 252.2,
+      "peak_ws_mb": 282.7,
+      "cpu_s": 0.5
+     },
+     {
+      "pid": 22620,
+      "ppid": 11696,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     },
+     {
+      "pid": 19976,
+      "ppid": 11696,
+      "name": "ffmpeg.exe",
+      "ws_mb": 75.5,
+      "peak_ws_mb": 75.5,
+      "cpu_s": 0.19
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "avsync_720p restored",
+   "wall_ms": 7141,
+   "code": 0,
+   "result": {
+    "label": "avsync_720p",
+    "mode": "restored",
+    "frames": 300,
+    "info": {
+     "pix_fmt": "yuv420p",
+     "field_order": "progressive",
+     "par": [
+      1,
+      1
+     ],
+     "tc": null,
+     "audio": 1
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 685
+     },
+     {
+      "name": "first_start",
+      "ms": 359.2,
+      "server": {
+       "setup": 193.1,
+       "process": 156
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 374.3,
+      "server": {
+       "setup": 205.9,
+       "process": 158
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 272,
+      "server": {
+       "setup": 163.9,
+       "process": 98.4
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 15.2,
+      "server": {},
+      "cached": true,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 113.7,
+      "server": {
+       "setup": 0.4,
+       "process": 103.5
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 2668,
+      "frames": 24,
+      "fps": 9
+     },
+     {
+      "name": "audio_1s",
+      "ms": 8.3,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 7.9
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 185.3,
+      "server": {},
+      "cached": true,
+      "bytes": 1382400,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 35,
+      "frame_requests": 31,
+      "frames_decoded": 38,
+      "decode_spawns": 5,
+      "session_reuse": 1,
+      "frame_cache_hits": 23,
+      "result_cache_hits": 2,
+      "processed": 28,
+      "cancelled": 1,
+      "audio_requests": 1,
+      "bytes_sent": 41669178,
+      "decode_ms": 707,
+      "process_ms": 2718
+     },
+     "rss_mb": 162
+    },
+    "procs": [
+     {
+      "pid": 23304,
+      "ppid": 16652,
+      "name": "node.exe",
+      "ws_mb": 162.4,
+      "peak_ws_mb": 162.4,
+      "cpu_s": 2.58
+     },
+     {
+      "pid": 14640,
+      "ppid": 23304,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 3,
+   "set": "avsync_720p restored",
+   "wall_ms": 7092,
+   "code": 0,
+   "result": {
+    "label": "avsync_720p",
+    "mode": "restored",
+    "frames": 300,
+    "info": {
+     "pix_fmt": "yuv420p",
+     "field_order": "progressive",
+     "par": [
+      1,
+      1
+     ],
+     "tc": null,
+     "audio": 1
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 811
+     },
+     {
+      "name": "first_start",
+      "ms": 434.7,
+      "server": {
+       "setup": 223.1,
+       "process": 199.1
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 386,
+      "server": {
+       "setup": 225.4,
+       "process": 151.6
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 320.9,
+      "server": {
+       "setup": 163.9,
+       "process": 148
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 8.9,
+      "server": {},
+      "cached": true,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 84.3,
+      "server": {
+       "setup": 0.4,
+       "process": 68.2
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 2617,
+      "frames": 24,
+      "fps": 9.2
+     },
+     {
+      "name": "audio_1s",
+      "ms": 6.5,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 7.5
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 144.1,
+      "server": {},
+      "cached": true,
+      "bytes": 1382400,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 35,
+      "frame_requests": 31,
+      "frames_decoded": 38,
+      "decode_spawns": 5,
+      "session_reuse": 1,
+      "frame_cache_hits": 23,
+      "result_cache_hits": 2,
+      "processed": 28,
+      "cancelled": 1,
+      "audio_requests": 1,
+      "bytes_sent": 41669186,
+      "decode_ms": 739,
+      "process_ms": 2722
+     },
+     "rss_mb": 159
+    },
+    "procs": [
+     {
+      "pid": 20536,
+      "ppid": 22068,
+      "name": "node.exe",
+      "ws_mb": 158.9,
+      "peak_ws_mb": 158.9,
+      "cpu_s": 2.27
+     },
+     {
+      "pid": 16332,
+      "ppid": 20536,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 3,
+   "set": "avsync_720p orig",
+   "wall_ms": 5599,
+   "code": 0,
+   "result": {
+    "label": "avsync_720p",
+    "mode": "orig",
+    "frames": 300,
+    "info": {
+     "pix_fmt": "yuv420p",
+     "field_order": "progressive",
+     "par": [
+      1,
+      1
+     ],
+     "tc": null,
+     "audio": 1
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 763
+     },
+     {
+      "name": "first_start",
+      "ms": 251.9,
+      "server": {
+       "decode": 219.8
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 251.6,
+      "server": {
+       "decode": 237.3
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 244.2,
+      "server": {
+       "decode": 229.8
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 13.5,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 15.1,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 1931,
+      "frames": 120,
+      "fps": 62.1
+     },
+     {
+      "name": "audio_1s",
+      "ms": 8.7,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 5.5
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 14.1,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 131,
+      "frame_requests": 127,
+      "frames_decoded": 136,
+      "decode_spawns": 4,
+      "session_reuse": 12,
+      "frame_cache_hits": 111,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 0,
+      "audio_requests": 1,
+      "bytes_sent": 175774769,
+      "decode_ms": 1113,
+      "process_ms": 0
+     },
+     "rss_mb": 251
+    },
+    "procs": [
+     {
+      "pid": 15276,
+      "ppid": 3784,
+      "name": "node.exe",
+      "ws_mb": 251.4,
+      "peak_ws_mb": 279.8,
+      "cpu_s": 0.45
+     },
+     {
+      "pid": 3788,
+      "ppid": 15276,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     },
+     {
+      "pid": 18852,
+      "ppid": 15276,
+      "name": "ffmpeg.exe",
+      "ws_mb": 76.8,
+      "peak_ws_mb": 76.8,
+      "cpu_s": 0.23
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 3,
+   "set": "synth_avci orig",
+   "wall_ms": 21887,
+   "code": 0,
+   "result": {
+    "label": "synth_avci",
+    "mode": "orig",
+    "frames": 120,
+    "info": {
+     "pix_fmt": "yuv422p10le",
+     "field_order": "tt",
+     "par": [
+      4,
+      3
+     ],
+     "tc": "01:00:00:00",
+     "audio": 2
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 1084
+     },
+     {
+      "name": "first_start",
+      "ms": 538.4,
+      "server": {
+       "decode": 386.7
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 530,
+      "server": {
+       "decode": 405.7
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 408.8,
+      "server": {
+       "decode": 281.3
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 131.6,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 132.6,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 16428,
+      "frames": 118,
+      "fps": 7.2
+     },
+     {
+      "name": "audio_1s",
+      "ms": 8.9,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 9.8
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 136.8,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 129,
+      "frame_requests": 125,
+      "frames_decoded": 130,
+      "decode_spawns": 4,
+      "session_reuse": 11,
+      "frame_cache_hits": 110,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 0,
+      "audio_requests": 1,
+      "bytes_sent": 777809810,
+      "decode_ms": 2578,
+      "process_ms": 0
+     },
+     "rss_mb": 793
+    },
+    "procs": [
+     {
+      "pid": 2524,
+      "ppid": 21932,
+      "name": "node.exe",
+      "ws_mb": 792.6,
+      "peak_ws_mb": 833.4,
+      "cpu_s": 1.75
+     },
+     {
+      "pid": 22612,
+      "ppid": 2524,
+      "name": "conhost.exe",
+      "ws_mb": 10.9,
+      "peak_ws_mb": 10.9,
+      "cpu_s": 0.02
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 3,
+   "set": "xdcam_1080i orig",
+   "wall_ms": 11418,
+   "code": 0,
+   "result": {
+    "label": "xdcam_1080i",
+    "mode": "orig",
+    "frames": 1250,
+    "info": {
+     "pix_fmt": "yuv422p",
+     "field_order": "tt",
+     "par": [
+      1,
+      1
+     ],
+     "tc": "00:00:00;00",
+     "audio": 2
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 852
+     },
+     {
+      "name": "first_start",
+      "ms": 288.7,
+      "server": {
+       "decode": 227.4
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 326.2,
+      "server": {
+       "decode": 263.8
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 215.6,
+      "server": {
+       "decode": 170.5
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 54.8,
+      "server": {
+       "decode": 0.1
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 46.8,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 7430,
+      "frames": 120,
+      "fps": 16.2
+     },
+     {
+      "name": "audio_1s",
+      "ms": 10.6,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 6.1
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 186.8,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 131,
+      "frame_requests": 127,
+      "frames_decoded": 137,
+      "decode_spawns": 5,
+      "session_reuse": 12,
+      "frame_cache_hits": 110,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 1,
+      "audio_requests": 1,
+      "bytes_sent": 522757110,
+      "decode_ms": 1585,
+      "process_ms": 0
+     },
+     "rss_mb": 628
+    },
+    "procs": [
+     {
+      "pid": 7172,
+      "ppid": 21988,
+      "name": "node.exe",
+      "ws_mb": 628.3,
+      "peak_ws_mb": 651.4,
+      "cpu_s": 1.16
+     },
+     {
+      "pid": 15392,
+      "ppid": 7172,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 3,
+   "set": "mp4_720p orig",
+   "wall_ms": 7389,
+   "code": 0,
+   "result": {
+    "label": "mp4_720p",
+    "mode": "orig",
+    "frames": 15755,
+    "info": {
+     "pix_fmt": "yuv420p",
+     "field_order": "progressive",
+     "par": [
+      1,
+      1
+     ],
+     "tc": null,
+     "audio": 1
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 2089
+     },
+     {
+      "name": "first_start",
+      "ms": 297.3,
+      "server": {
+       "decode": 276.4
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 425.8,
+      "server": {
+       "decode": 407.8
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 380.9,
+      "bytes": 0,
+      "ok": false
+     },
+     {
+      "name": "mid_again",
+      "ms": 12.3,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 17.9,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 1963,
+      "frames": 120,
+      "fps": 61.1
+     },
+     {
+      "name": "audio_1s",
+      "ms": 13.2,
+      "bytes": 352800
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 7.9
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 242.5,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 131,
+      "frame_requests": 127,
+      "frames_decoded": 136,
+      "decode_spawns": 5,
+      "session_reuse": 12,
+      "frame_cache_hits": 110,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 1,
+      "audio_requests": 1,
+      "bytes_sent": 173170589,
+      "decode_ms": 1504,
+      "process_ms": 0
+     },
+     "rss_mb": 348
+    },
+    "procs": [
+     {
+      "pid": 20600,
+      "ppid": 23312,
+      "name": "node.exe",
+      "ws_mb": 348.3,
+      "peak_ws_mb": 392.8,
+      "cpu_s": 0.81
+     },
+     {
+      "pid": 17196,
+      "ppid": 20600,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 4,
+   "set": "mp4_720p orig",
+   "wall_ms": 8160,
+   "code": 0,
+   "result": {
+    "label": "mp4_720p",
+    "mode": "orig",
+    "frames": 15755,
+    "info": {
+     "pix_fmt": "yuv420p",
+     "field_order": "progressive",
+     "par": [
+      1,
+      1
+     ],
+     "tc": null,
+     "audio": 1
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 2038
+     },
+     {
+      "name": "first_start",
+      "ms": 303.3,
+      "server": {
+       "decode": 281.5
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 439.4,
+      "server": {
+       "decode": 421.2
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 399.7,
+      "bytes": 0,
+      "ok": false
+     },
+     {
+      "name": "mid_again",
+      "ms": 13.4,
+      "server": {
+       "decode": 0.1
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 17.7,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 2212,
+      "frames": 120,
+      "fps": 54.2
+     },
+     {
+      "name": "audio_1s",
+      "ms": 14.3,
+      "bytes": 352800
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 8.9
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 315.9,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 131,
+      "frame_requests": 127,
+      "frames_decoded": 136,
+      "decode_spawns": 5,
+      "session_reuse": 12,
+      "frame_cache_hits": 110,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 1,
+      "audio_requests": 1,
+      "bytes_sent": 173170631,
+      "decode_ms": 1570,
+      "process_ms": 0
+     },
+     "rss_mb": 342
+    },
+    "procs": [
+     {
+      "pid": 23304,
+      "ppid": 16656,
+      "name": "node.exe",
+      "ws_mb": 342.3,
+      "peak_ws_mb": 379.1,
+      "cpu_s": 0.98
+     },
+     {
+      "pid": 22692,
+      "ppid": 23304,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 4,
+   "set": "xdcam_1080i orig",
+   "wall_ms": 12231,
+   "code": 0,
+   "result": {
+    "label": "xdcam_1080i",
+    "mode": "orig",
+    "frames": 1250,
+    "info": {
+     "pix_fmt": "yuv422p",
+     "field_order": "tt",
+     "par": [
+      1,
+      1
+     ],
+     "tc": "00:00:00;00",
+     "audio": 2
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 1172
+     },
+     {
+      "name": "first_start",
+      "ms": 306.5,
+      "server": {
+       "decode": 241.9
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 333.5,
+      "server": {
+       "decode": 283.6
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 217.6,
+      "server": {
+       "decode": 169.6
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 55.7,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 57,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 7660,
+      "frames": 120,
+      "fps": 15.7
+     },
+     {
+      "name": "audio_1s",
+      "ms": 13.6,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 8.1
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 206.5,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 4147200,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 131,
+      "frame_requests": 127,
+      "frames_decoded": 137,
+      "decode_spawns": 5,
+      "session_reuse": 12,
+      "frame_cache_hits": 110,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 1,
+      "audio_requests": 1,
+      "bytes_sent": 522757124,
+      "decode_ms": 1657,
+      "process_ms": 0
+     },
+     "rss_mb": 625
+    },
+    "procs": [
+     {
+      "pid": 18896,
+      "ppid": 19728,
+      "name": "node.exe",
+      "ws_mb": 624.9,
+      "peak_ws_mb": 650.3,
+      "cpu_s": 1.13
+     },
+     {
+      "pid": 9724,
+      "ppid": 18896,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 4,
+   "set": "synth_avci orig",
+   "wall_ms": 20931,
+   "code": 0,
+   "result": {
+    "label": "synth_avci",
+    "mode": "orig",
+    "frames": 120,
+    "info": {
+     "pix_fmt": "yuv422p10le",
+     "field_order": "tt",
+     "par": [
+      4,
+      3
+     ],
+     "tc": "01:00:00:00",
+     "audio": 2
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 1100
+     },
+     {
+      "name": "first_start",
+      "ms": 505.9,
+      "server": {
+       "decode": 372.2
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 556.8,
+      "server": {
+       "decode": 425.9
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 465.2,
+      "server": {
+       "decode": 332.5
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 137.7,
+      "server": {
+       "decode": 0.1
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 132.3,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 15810,
+      "frames": 118,
+      "fps": 7.5
+     },
+     {
+      "name": "audio_1s",
+      "ms": 7.1,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 8.5
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 113.7,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 6220800,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 129,
+      "frame_requests": 125,
+      "frames_decoded": 130,
+      "decode_spawns": 4,
+      "session_reuse": 11,
+      "frame_cache_hits": 110,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 0,
+      "audio_requests": 1,
+      "bytes_sent": 777809797,
+      "decode_ms": 2469,
+      "process_ms": 0
+     },
+     "rss_mb": 780
+    },
+    "procs": [
+     {
+      "pid": 15680,
+      "ppid": 17012,
+      "name": "node.exe",
+      "ws_mb": 779.7,
+      "peak_ws_mb": 827.1,
+      "cpu_s": 1.36
+     },
+     {
+      "pid": 17260,
+      "ppid": 15680,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 4,
+   "set": "avsync_720p orig",
+   "wall_ms": 5812,
+   "code": 0,
+   "result": {
+    "label": "avsync_720p",
+    "mode": "orig",
+    "frames": 300,
+    "info": {
+     "pix_fmt": "yuv420p",
+     "field_order": "progressive",
+     "par": [
+      1,
+      1
+     ],
+     "tc": null,
+     "audio": 1
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 641
+     },
+     {
+      "name": "first_start",
+      "ms": 192,
+      "server": {
+       "decode": 181.3
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 257.3,
+      "server": {
+       "decode": 244.8
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 244.8,
+      "server": {
+       "decode": 230.2
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 21.6,
+      "server": {
+       "decode": 0.1
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 15.5,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 2169,
+      "frames": 120,
+      "fps": 55.3
+     },
+     {
+      "name": "audio_1s",
+      "ms": 9.1,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 6.9
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 10.6,
+      "server": {
+       "decode": 0
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 131,
+      "frame_requests": 127,
+      "frames_decoded": 136,
+      "decode_spawns": 4,
+      "session_reuse": 12,
+      "frame_cache_hits": 111,
+      "result_cache_hits": 0,
+      "processed": 0,
+      "cancelled": 0,
+      "audio_requests": 1,
+      "bytes_sent": 175774787,
+      "decode_ms": 1125,
+      "process_ms": 0
+     },
+     "rss_mb": 249
+    },
+    "procs": [
+     {
+      "pid": 23128,
+      "ppid": 22636,
+      "name": "node.exe",
+      "ws_mb": 248.8,
+      "peak_ws_mb": 293.5,
+      "cpu_s": 0.55
+     },
+     {
+      "pid": 16024,
+      "ppid": 23128,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     },
+     {
+      "pid": 19264,
+      "ppid": 23128,
+      "name": "ffmpeg.exe",
+      "ws_mb": 76.8,
+      "peak_ws_mb": 76.8,
+      "cpu_s": 0.34
+     }
+    ]
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 4,
+   "set": "avsync_720p restored",
+   "wall_ms": 7120,
+   "code": 0,
+   "result": {
+    "label": "avsync_720p",
+    "mode": "restored",
+    "frames": 300,
+    "info": {
+     "pix_fmt": "yuv420p",
+     "field_order": "progressive",
+     "par": [
+      1,
+      1
+     ],
+     "tc": null,
+     "audio": 1
+    },
+    "steps": [
+     {
+      "name": "open",
+      "ms": 601
+     },
+     {
+      "name": "first_start",
+      "ms": 386.1,
+      "server": {
+       "setup": 196.5,
+       "process": 164.8
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_mid",
+      "ms": 352.9,
+      "server": {
+       "setup": 189.3,
+       "process": 150.5
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "seek_end",
+      "ms": 282.8,
+      "server": {
+       "setup": 166.9,
+       "process": 105.6
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_again",
+      "ms": 10.5,
+      "server": {},
+      "cached": true,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "mid_plus1",
+      "ms": 82.1,
+      "server": {
+       "setup": 0.7,
+       "process": 72
+      },
+      "cached": false,
+      "bytes": 1382400,
+      "ok": true
+     },
+     {
+      "name": "sequential",
+      "ms": 2747,
+      "frames": 24,
+      "fps": 8.7
+     },
+     {
+      "name": "audio_1s",
+      "ms": 9.8,
+      "bytes": 192000
+     },
+     {
+      "name": "cancel_reconnect",
+      "ms": 9.3
+     },
+     {
+      "name": "after_cancel_near",
+      "ms": 225.8,
+      "server": {},
+      "cached": true,
+      "bytes": 1382400,
+      "ok": true
+     }
+    ],
+    "sidecar": {
+     "counters": {
+      "requests": 35,
+      "frame_requests": 31,
+      "frames_decoded": 38,
+      "decode_spawns": 5,
+      "session_reuse": 1,
+      "frame_cache_hits": 23,
+      "result_cache_hits": 2,
+      "processed": 28,
+      "cancelled": 1,
+      "audio_requests": 1,
+      "bytes_sent": 41669194,
+      "decode_ms": 707,
+      "process_ms": 2722
+     },
+     "rss_mb": 155
+    },
+    "procs": [
+     {
+      "pid": 22844,
+      "ppid": 18524,
+      "name": "node.exe",
+      "ws_mb": 155.3,
+      "peak_ws_mb": 157.1,
+      "cpu_s": 2.31
+     },
+     {
+      "pid": 13640,
+      "ppid": 22844,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     }
+    ]
+   },
+   "stderr": ""
+  }
+ ]
+}

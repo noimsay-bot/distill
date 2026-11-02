@@ -1,0 +1,321 @@
+{
+ "at": "2026-10-30T04:01:54.697Z",
+ "total": 27,
+ "cpu_fallback": 27,
+ "fxc_error": 27,
+ "update_attempted": 6,
+ "update_none_in_full_log": 21,
+ "update_unknown": 0,
+ "full_logs_found": 27,
+ "rows": [
+  {
+   "file": "fc_native_avsync.2026-10-28T03-45-17-764Z.json",
+   "tag": "fc_native_avsync",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "fc_native_avsync.2026-10-28T03-59-46-425Z.json",
+   "tag": "fc_native_avsync",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "fc_native_avsync.2026-10-28T04-00-33-290Z.json",
+   "tag": "fc_native_avsync",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "fc_native_mp4.2026-10-28T03-46-22-676Z.json",
+   "tag": "fc_native_mp4",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "fc_native_mp4.2026-10-28T03-59-12-398Z.json",
+   "tag": "fc_native_mp4",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "fc_native_mp4.2026-10-28T04-01-20-986Z.json",
+   "tag": "fc_native_mp4",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "fc_native_synth.2026-10-28T03-49-02-389Z.json",
+   "tag": "fc_native_synth",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "fc_native_synth.2026-10-28T03-57-20-380Z.json",
+   "tag": "fc_native_synth",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "fc_native_synth.2026-10-28T04-03-06-566Z.json",
+   "tag": "fc_native_synth",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "attempted",
+   "update_lines": [
+    "2026-10-28T04:03:13.851Z WARN  [main] craft_update::updater: FilmCraft update check failed: GitHub's request limit was reached"
+   ]
+  },
+  {
+   "file": "fc_native_xdcam.2026-10-28T03-46-57-822Z.json",
+   "tag": "fc_native_xdcam",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "fc_native_xdcam.2026-10-28T03-57-52-152Z.json",
+   "tag": "fc_native_xdcam",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "fc_native_xdcam.2026-10-28T04-01-54-920Z.json",
+   "tag": "fc_native_xdcam",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "y4m_avsync_orig.2026-10-28T03-49-34-711Z.json",
+   "tag": "y4m_avsync_orig",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "y4m_avsync_orig.2026-10-28T03-56-30-528Z.json",
+   "tag": "y4m_avsync_orig",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "y4m_avsync_orig.2026-10-28T04-03-37-083Z.json",
+   "tag": "y4m_avsync_orig",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "attempted",
+   "update_lines": [
+    "2026-10-28T04:03:47.897Z WARN  [main] craft_update::updater: FilmCraft update check failed: GitHub's request limit was reached"
+   ]
+  },
+  {
+   "file": "y4m_avsync_restored.2026-10-28T03-50-30-154Z.json",
+   "tag": "y4m_avsync_restored",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "y4m_avsync_restored.2026-10-28T03-55-39-393Z.json",
+   "tag": "y4m_avsync_restored",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "y4m_avsync_restored.2026-10-28T04-04-25-314Z.json",
+   "tag": "y4m_avsync_restored",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "attempted",
+   "update_lines": [
+    "2026-10-28T04:04:33.735Z WARN  [main] craft_update::updater: FilmCraft update check failed: GitHub's request limit was reached"
+   ]
+  },
+  {
+   "file": "y4m_mp4_sec.2026-10-28T03-51-25-041Z.json",
+   "tag": "y4m_mp4_sec",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "y4m_mp4_sec.2026-10-28T03-55-00-851Z.json",
+   "tag": "y4m_mp4_sec",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "y4m_mp4_sec.2026-10-28T04-05-11-648Z.json",
+   "tag": "y4m_mp4_sec",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "attempted",
+   "update_lines": [
+    "2026-10-28T04:05:21.101Z WARN  [main] craft_update::updater: FilmCraft update check failed: GitHub's request limit was reached"
+   ]
+  },
+  {
+   "file": "y4m_synth.2026-10-28T03-52-52-351Z.json",
+   "tag": "y4m_synth",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "y4m_synth.2026-10-28T03-53-34-008Z.json",
+   "tag": "y4m_synth",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "y4m_synth.2026-10-28T04-06-32-676Z.json",
+   "tag": "y4m_synth",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "attempted",
+   "update_lines": [
+    "2026-10-28T04:06:46.624Z WARN  [main] craft_update::updater: FilmCraft update check failed: GitHub's request limit was reached"
+   ]
+  },
+  {
+   "file": "y4m_xdcam_sec.2026-10-28T03-52-03-359Z.json",
+   "tag": "y4m_xdcam_sec",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "y4m_xdcam_sec.2026-10-28T03-54-14-175Z.json",
+   "tag": "y4m_xdcam_sec",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "none_in_full_log",
+   "update_lines": []
+  },
+  {
+   "file": "y4m_xdcam_sec.2026-10-28T04-05-47-018Z.json",
+   "tag": "y4m_xdcam_sec",
+   "graphics": "dx12",
+   "log_source": "full_log",
+   "compositor": "cpu_fallback",
+   "gpu_stats_null": true,
+   "fxc_error": true,
+   "update_check": "attempted",
+   "update_lines": [
+    "2026-10-28T04:06:00.096Z WARN  [main] craft_update::updater: FilmCraft update check failed: GitHub's request limit was reached"
+   ]
+  }
+ ]
+}

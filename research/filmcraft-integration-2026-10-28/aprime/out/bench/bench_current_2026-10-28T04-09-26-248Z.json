@@ -1,0 +1,5043 @@
+{
+ "script": "bench_current.mjs",
+ "reps": 5,
+ "sets": [
+  "mp4_720p 960",
+  "xdcam_1080i 960",
+  "synth_avci 960",
+  "avsync_720p 960"
+ ],
+ "node": "v24.22.0",
+ "summary": {
+  "mp4_720p 960": {
+   "n": 5,
+   "steps": {
+    "off_start_first": {
+     "median": 735.7,
+     "p25": 712.8,
+     "p75": 833,
+     "min": 649,
+     "max": 1103.8,
+     "n": 5
+    },
+    "off_mid_seek": {
+     "median": 383.1,
+     "p25": 379.5,
+     "p75": 443.1,
+     "min": 379.4,
+     "max": 507,
+     "n": 5
+    },
+    "off_end_seek": {
+     "median": 339.2,
+     "p25": 325.2,
+     "p75": 395.2,
+     "min": 296.9,
+     "max": 484.3,
+     "n": 5
+    },
+    "off_mid_repeat": {
+     "median": 1.9,
+     "p25": 1.2,
+     "p75": 2.1,
+     "min": 1.2,
+     "max": 2.2,
+     "n": 5
+    },
+    "on_mid_first": {
+     "median": 366.6,
+     "p25": 271.4,
+     "p75": 395.4,
+     "min": 260.4,
+     "max": 458.7,
+     "n": 5
+    },
+    "on_mid_repeat": {
+     "median": 3.2,
+     "p25": 2.5,
+     "p75": 3.4,
+     "min": 2.3,
+     "max": 3.9,
+     "n": 5
+    },
+    "on_mid_value_change": {
+     "median": 356.3,
+     "p25": 302.8,
+     "p75": 415.4,
+     "min": 257.2,
+     "max": 418.5,
+     "n": 5
+    },
+    "on_mid_plus1": {
+     "median": 310.7,
+     "p25": 292.6,
+     "p75": 369.1,
+     "min": 285.5,
+     "max": 436.5,
+     "n": 5
+    },
+    "cancel_settle": {
+     "median": 3.6,
+     "p25": 3.4,
+     "p75": 5,
+     "min": 3,
+     "max": 5.2,
+     "n": 5
+    }
+   }
+  },
+  "xdcam_1080i 960": {
+   "n": 5,
+   "steps": {
+    "off_start_first": {
+     "median": 805.5,
+     "p25": 629.6,
+     "p75": 823.9,
+     "min": 627.1,
+     "max": 936.9,
+     "n": 5
+    },
+    "off_mid_seek": {
+     "median": 316.7,
+     "p25": 250,
+     "p75": 334.7,
+     "min": 245.9,
+     "max": 355,
+     "n": 5
+    },
+    "off_end_seek": {
+     "median": 294.7,
+     "p25": 213.4,
+     "p75": 308.4,
+     "min": 208.1,
+     "max": 315.2,
+     "n": 5
+    },
+    "off_mid_repeat": {
+     "median": 1.6,
+     "p25": 1.4,
+     "p75": 1.7,
+     "min": 1,
+     "max": 2.2,
+     "n": 5
+    },
+    "on_mid_first": {
+     "median": 639.1,
+     "p25": 474.1,
+     "p75": 693.5,
+     "min": 469.5,
+     "max": 857.4,
+     "n": 5
+    },
+    "on_mid_repeat": {
+     "median": 2.3,
+     "p25": 2.1,
+     "p75": 2.6,
+     "min": 1.9,
+     "max": 3,
+     "n": 5
+    },
+    "on_mid_value_change": {
+     "median": 726.2,
+     "p25": 672.8,
+     "p75": 743.1,
+     "min": 529.4,
+     "max": 857.8,
+     "n": 5
+    },
+    "on_mid_plus1": {
+     "median": 689.4,
+     "p25": 570.9,
+     "p75": 757.3,
+     "min": 532.5,
+     "max": 836.1,
+     "n": 5
+    },
+    "cancel_settle": {
+     "median": 4.7,
+     "p25": 3.3,
+     "p75": 5.2,
+     "min": 3.2,
+     "max": 5.8,
+     "n": 5
+    }
+   }
+  },
+  "synth_avci 960": {
+   "n": 5,
+   "steps": {
+    "off_start_first": {
+     "median": 1054.2,
+     "p25": 1047.7,
+     "p75": 1094.6,
+     "min": 815.8,
+     "max": 1265.1,
+     "n": 5
+    },
+    "off_mid_seek": {
+     "median": 442.5,
+     "p25": 405.9,
+     "p75": 478.7,
+     "min": 347.2,
+     "max": 501.7,
+     "n": 5
+    },
+    "off_end_seek": {
+     "median": 384.1,
+     "p25": 362.4,
+     "p75": 399.7,
+     "min": 285,
+     "max": 410.5,
+     "n": 5
+    },
+    "off_mid_repeat": {
+     "median": 1.2,
+     "p25": 1.2,
+     "p75": 1.3,
+     "min": 1,
+     "max": 1.7,
+     "n": 5
+    },
+    "on_mid_first": {
+     "median": 619.5,
+     "p25": 574.5,
+     "p75": 659.6,
+     "min": 514.8,
+     "max": 672.6,
+     "n": 5
+    },
+    "on_mid_repeat": {
+     "median": 1.5,
+     "p25": 1.5,
+     "p75": 2,
+     "min": 1.5,
+     "max": 2,
+     "n": 5
+    },
+    "on_mid_value_change": {
+     "median": 559,
+     "p25": 533.5,
+     "p75": 680.6,
+     "min": 533.1,
+     "max": 686.7,
+     "n": 5
+    },
+    "on_mid_plus1": {
+     "median": 669,
+     "p25": 572.2,
+     "p75": 739.4,
+     "min": 504.1,
+     "max": 749.8,
+     "n": 5
+    },
+    "cancel_settle": {
+     "median": 5.9,
+     "p25": 4.1,
+     "p75": 7.7,
+     "min": 3.6,
+     "max": 10.6,
+     "n": 5
+    }
+   }
+  },
+  "avsync_720p 960": {
+   "n": 5,
+   "steps": {
+    "off_start_first": {
+     "median": 766.2,
+     "p25": 581,
+     "p75": 815.8,
+     "min": 554.9,
+     "max": 864.9,
+     "n": 5
+    },
+    "off_mid_seek": {
+     "median": 243,
+     "p25": 237.7,
+     "p75": 274,
+     "min": 220.8,
+     "max": 374.2,
+     "n": 5
+    },
+    "off_end_seek": {
+     "median": 244.9,
+     "p25": 211.5,
+     "p75": 251.5,
+     "min": 178.8,
+     "max": 366.6,
+     "n": 5
+    },
+    "off_mid_repeat": {
+     "median": 0.9,
+     "p25": 0.8,
+     "p75": 0.9,
+     "min": 0.8,
+     "max": 1.6,
+     "n": 5
+    },
+    "on_mid_first": {
+     "median": 242.4,
+     "p25": 195,
+     "p75": 270.5,
+     "min": 166.2,
+     "max": 291.5,
+     "n": 5
+    },
+    "on_mid_repeat": {
+     "median": 1,
+     "p25": 0.9,
+     "p75": 1,
+     "min": 0.8,
+     "max": 1,
+     "n": 5
+    },
+    "on_mid_value_change": {
+     "median": 239.7,
+     "p25": 200.1,
+     "p75": 268.5,
+     "min": 179.2,
+     "max": 271.8,
+     "n": 5
+    },
+    "on_mid_plus1": {
+     "median": 150.6,
+     "p25": 147.1,
+     "p75": 168.3,
+     "min": 119,
+     "max": 219.6,
+     "n": 5
+    },
+    "cancel_settle": {
+     "median": 3.4,
+     "p25": 3.2,
+     "p75": 3.6,
+     "min": 2.7,
+     "max": 3.6,
+     "n": 5
+    }
+   }
+  }
+ },
+ "runs": [
+  {
+   "rep": 0,
+   "set": "mp4_720p 960",
+   "wall_ms": 7142,
+   "code": 0,
+   "result": {
+    "label": "mp4_720p",
+    "maxWidth": 960,
+    "inspect_ms": 1102.2,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 1103.8,
+      "worker": {
+       "setup": 303,
+       "decode": 365,
+       "process": 0,
+       "png": 235,
+       "histogram": 10
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 7876,
+      "on": false,
+      "ms": 507,
+      "worker": {
+       "setup": 1,
+       "decode": 430,
+       "process": 0,
+       "png": 66,
+       "histogram": 9
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 15751,
+      "on": false,
+      "ms": 484.3,
+      "worker": {
+       "setup": 1,
+       "decode": 451,
+       "process": 0,
+       "png": 19,
+       "histogram": 11
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 7876,
+      "on": false,
+      "ms": 2.2,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 7876,
+      "on": true,
+      "ms": 458.7,
+      "worker": {
+       "setup": 2,
+       "decode": 0,
+       "process": 398,
+       "png": 50,
+       "histogram": 5
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 7876,
+      "on": true,
+      "ms": 3.2,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 7876,
+      "on": true,
+      "ms": 415.4,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 357,
+       "png": 46,
+       "histogram": 8
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 7877,
+      "on": true,
+      "ms": 436.5,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 338,
+       "png": 78,
+       "histogram": 17
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 5.2,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 9676800,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 16.6,
+       "peak_mb": 16.6,
+       "bytes": 17407419,
+       "peak_bytes": 17407419,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 5.7
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 9.2
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 1.7
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 21716,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 137.8,
+      "peak_ws_mb": 145.6,
+      "cpu_s": 1.3
+     },
+     {
+      "pid": 11664,
+      "ppid": 21716,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     },
+     {
+      "pid": 17476,
+      "ppid": 21716,
+      "name": "ffmpeg.exe",
+      "ws_mb": 21.2,
+      "peak_ws_mb": 23.9,
+      "cpu_s": 0.28
+     },
+     {
+      "pid": 22784,
+      "ppid": 21716,
+      "name": "powershell.exe",
+      "ws_mb": 73.5,
+      "peak_ws_mb": 73.5,
+      "cpu_s": 0.7
+     }
+    ],
+    "cpu_s": 1.09,
+    "max_rss_mb": 146,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 0,
+   "set": "xdcam_1080i 960",
+   "wall_ms": 7640,
+   "code": 0,
+   "result": {
+    "label": "xdcam_1080i",
+    "maxWidth": 960,
+    "inspect_ms": 623.2,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 936.9,
+      "worker": {
+       "setup": 224,
+       "decode": 234,
+       "process": 0,
+       "png": 231,
+       "histogram": 13
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 625,
+      "on": false,
+      "ms": 355,
+      "worker": {
+       "setup": 1,
+       "decode": 271,
+       "process": 0,
+       "png": 66,
+       "histogram": 16
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 1249,
+      "on": false,
+      "ms": 294.7,
+      "worker": {
+       "setup": 2,
+       "decode": 226,
+       "process": 0,
+       "png": 51,
+       "histogram": 13
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 625,
+      "on": false,
+      "ms": 1.7,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 625,
+      "on": true,
+      "ms": 857.4,
+      "worker": {
+       "setup": 2,
+       "decode": 0,
+       "process": 784,
+       "png": 56,
+       "histogram": 13
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 625,
+      "on": true,
+      "ms": 3,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 625,
+      "on": true,
+      "ms": 857.8,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 757,
+       "png": 76,
+       "histogram": 22
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 626,
+      "on": true,
+      "ms": 836.1,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 697,
+       "png": 100,
+       "histogram": 36
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 4.7,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 29030400,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 43.6,
+       "peak_mb": 43.6,
+       "bytes": 45732912,
+       "peak_bytes": 45732912,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 13.7
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 27.7
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 2.3
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 18472,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 138.1,
+      "peak_ws_mb": 146.6,
+      "cpu_s": 2.16
+     },
+     {
+      "pid": 22692,
+      "ppid": 18472,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.03
+     },
+     {
+      "pid": 15948,
+      "ppid": 18472,
+      "name": "ffmpeg.exe",
+      "ws_mb": 23.3,
+      "peak_ws_mb": 31.8,
+      "cpu_s": 0.34
+     },
+     {
+      "pid": 6200,
+      "ppid": 18472,
+      "name": "powershell.exe",
+      "ws_mb": 73.4,
+      "peak_ws_mb": 73.4,
+      "cpu_s": 1.66
+     }
+    ],
+    "cpu_s": 1.97,
+    "max_rss_mb": 147,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 0,
+   "set": "synth_avci 960",
+   "wall_ms": 7369,
+   "code": 0,
+   "result": {
+    "label": "synth_avci",
+    "maxWidth": 960,
+    "inspect_ms": 620.1,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 1265.1,
+      "worker": {
+       "setup": 409,
+       "decode": 421,
+       "process": 0,
+       "png": 260,
+       "histogram": 10
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 60,
+      "on": false,
+      "ms": 501.7,
+      "worker": {
+       "setup": 1,
+       "decode": 422,
+       "process": 0,
+       "png": 68,
+       "histogram": 10
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 119,
+      "on": false,
+      "ms": 384.1,
+      "worker": {
+       "setup": 1,
+       "decode": 312,
+       "process": 0,
+       "png": 59,
+       "histogram": 10
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 60,
+      "on": false,
+      "ms": 1.7,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 60,
+      "on": true,
+      "ms": 672.6,
+      "worker": {
+       "setup": 2,
+       "decode": 0,
+       "process": 604,
+       "png": 55,
+       "histogram": 9
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 60,
+      "on": true,
+      "ms": 2,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 60,
+      "on": true,
+      "ms": 680.6,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 619,
+       "png": 49,
+       "histogram": 10
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 61,
+      "on": true,
+      "ms": 749.8,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 629,
+       "png": 99,
+       "histogram": 20
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 5.9,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 43545600,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 61.8,
+       "peak_mb": 61.8,
+       "bytes": 64779535,
+       "peak_bytes": 64779535,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 18.9
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 41.5
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 1.4
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 18704,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 152.4,
+      "peak_ws_mb": 157.3,
+      "cpu_s": 1.86
+     },
+     {
+      "pid": 9976,
+      "ppid": 18704,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.06
+     },
+     {
+      "pid": 18140,
+      "ppid": 18704,
+      "name": "ffmpeg.exe",
+      "ws_mb": 33.1,
+      "peak_ws_mb": 45.3,
+      "cpu_s": 0.36
+     },
+     {
+      "pid": 21748,
+      "ppid": 18704,
+      "name": "powershell.exe",
+      "ws_mb": 73.4,
+      "peak_ws_mb": 73.4,
+      "cpu_s": 1.05
+     }
+    ],
+    "cpu_s": 1.61,
+    "max_rss_mb": 157,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 0,
+   "set": "avsync_720p 960",
+   "wall_ms": 4606,
+   "code": 0,
+   "result": {
+    "label": "avsync_720p",
+    "maxWidth": 960,
+    "inspect_ms": 421.2,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 864.9,
+      "worker": {
+       "setup": 230,
+       "decode": 231,
+       "process": 0,
+       "png": 209,
+       "histogram": 7
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 150,
+      "on": false,
+      "ms": 374.2,
+      "worker": {
+       "setup": 1,
+       "decode": 337,
+       "process": 0,
+       "png": 24,
+       "histogram": 12
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 299,
+      "on": false,
+      "ms": 366.6,
+      "worker": {
+       "setup": 1,
+       "decode": 337,
+       "process": 0,
+       "png": 21,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 150,
+      "on": false,
+      "ms": 1.6,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 150,
+      "on": true,
+      "ms": 291.5,
+      "worker": {
+       "setup": 2,
+       "decode": 0,
+       "process": 265,
+       "png": 19,
+       "histogram": 4
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 150,
+      "on": true,
+      "ms": 0.9,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 150,
+      "on": true,
+      "ms": 271.8,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 250,
+       "png": 15,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 151,
+      "on": true,
+      "ms": 147.1,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 123,
+       "png": 16,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 3.6,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 9676800,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 13.3,
+       "peak_mb": 13.3,
+       "bytes": 13909048,
+       "peak_bytes": 13909048,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 4
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 9.2
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 20052,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 98.7,
+      "peak_ws_mb": 101.5,
+      "cpu_s": 0.86
+     },
+     {
+      "pid": 2548,
+      "ppid": 20052,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     },
+     {
+      "pid": 12732,
+      "ppid": 20052,
+      "name": "ffmpeg.exe",
+      "ws_mb": 20.7,
+      "peak_ws_mb": 23.3,
+      "cpu_s": 0.17
+     },
+     {
+      "pid": 17152,
+      "ppid": 20052,
+      "name": "powershell.exe",
+      "ws_mb": 73.3,
+      "peak_ws_mb": 73.3,
+      "cpu_s": 0.75
+     }
+    ],
+    "cpu_s": 0.75,
+    "max_rss_mb": 101,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "avsync_720p 960",
+   "wall_ms": 4103,
+   "code": 0,
+   "result": {
+    "label": "avsync_720p",
+    "maxWidth": 960,
+    "inspect_ms": 305.9,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 581,
+      "worker": {
+       "setup": 157,
+       "decode": 161,
+       "process": 0,
+       "png": 152,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 150,
+      "on": false,
+      "ms": 237.7,
+      "worker": {
+       "setup": 1,
+       "decode": 213,
+       "process": 0,
+       "png": 15,
+       "histogram": 8
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 299,
+      "on": false,
+      "ms": 211.5,
+      "worker": {
+       "setup": 1,
+       "decode": 192,
+       "process": 0,
+       "png": 15,
+       "histogram": 3
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 150,
+      "on": false,
+      "ms": 0.8,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 150,
+      "on": true,
+      "ms": 195,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 179,
+       "png": 10,
+       "histogram": 3
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 150,
+      "on": true,
+      "ms": 1,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 150,
+      "on": true,
+      "ms": 200.1,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 185,
+       "png": 10,
+       "histogram": 3
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 151,
+      "on": true,
+      "ms": 168.3,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 140,
+       "png": 20,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 3.6,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 9676800,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 13.3,
+       "peak_mb": 13.3,
+       "bytes": 13909048,
+       "peak_bytes": 13909048,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 4
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 9.2
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 4092,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 98.8,
+      "peak_ws_mb": 101.8,
+      "cpu_s": 0.64
+     },
+     {
+      "pid": 9340,
+      "ppid": 4092,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     },
+     {
+      "pid": 8300,
+      "ppid": 4092,
+      "name": "ffmpeg.exe",
+      "ws_mb": 20.7,
+      "peak_ws_mb": 23.3,
+      "cpu_s": 0.13
+     },
+     {
+      "pid": 18988,
+      "ppid": 4092,
+      "name": "powershell.exe",
+      "ws_mb": 73.5,
+      "peak_ws_mb": 73.5,
+      "cpu_s": 1.05
+     }
+    ],
+    "cpu_s": 0.55,
+    "max_rss_mb": 102,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "synth_avci 960",
+   "wall_ms": 6652,
+   "code": 0,
+   "result": {
+    "label": "synth_avci",
+    "maxWidth": 960,
+    "inspect_ms": 562.6,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 1054.2,
+      "worker": {
+       "setup": 300,
+       "decode": 358,
+       "process": 0,
+       "png": 226,
+       "histogram": 9
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 60,
+      "on": false,
+      "ms": 442.5,
+      "worker": {
+       "setup": 1,
+       "decode": 362,
+       "process": 0,
+       "png": 66,
+       "histogram": 13
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 119,
+      "on": false,
+      "ms": 399.7,
+      "worker": {
+       "setup": 1,
+       "decode": 330,
+       "process": 0,
+       "png": 59,
+       "histogram": 9
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 60,
+      "on": false,
+      "ms": 1.2,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 60,
+      "on": true,
+      "ms": 619.5,
+      "worker": {
+       "setup": 2,
+       "decode": 0,
+       "process": 550,
+       "png": 56,
+       "histogram": 9
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 60,
+      "on": true,
+      "ms": 1.5,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 60,
+      "on": true,
+      "ms": 533.5,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 473,
+       "png": 50,
+       "histogram": 8
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 61,
+      "on": true,
+      "ms": 669,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 561,
+       "png": 81,
+       "histogram": 25
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 7.7,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 43545600,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 61.8,
+       "peak_mb": 61.8,
+       "bytes": 64779535,
+       "peak_bytes": 64779535,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 18.9
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 41.5
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 1.4
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 15652,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 157,
+      "peak_ws_mb": 157,
+      "cpu_s": 1.86
+     },
+     {
+      "pid": 5516,
+      "ppid": 15652,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.03
+     },
+     {
+      "pid": 18156,
+      "ppid": 15652,
+      "name": "ffmpeg.exe",
+      "ws_mb": 33.4,
+      "peak_ws_mb": 45.3,
+      "cpu_s": 0.44
+     },
+     {
+      "pid": 23388,
+      "ppid": 15652,
+      "name": "powershell.exe",
+      "ws_mb": 73.4,
+      "peak_ws_mb": 73.4,
+      "cpu_s": 0.77
+     }
+    ],
+    "cpu_s": 1.75,
+    "max_rss_mb": 157,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "xdcam_1080i 960",
+   "wall_ms": 5743,
+   "code": 0,
+   "result": {
+    "label": "xdcam_1080i",
+    "maxWidth": 960,
+    "inspect_ms": 439.5,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 823.9,
+      "worker": {
+       "setup": 207,
+       "decode": 227,
+       "process": 0,
+       "png": 209,
+       "histogram": 10
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 625,
+      "on": false,
+      "ms": 316.7,
+      "worker": {
+       "setup": 1,
+       "decode": 246,
+       "process": 0,
+       "png": 58,
+       "histogram": 10
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 1249,
+      "on": false,
+      "ms": 308.4,
+      "worker": {
+       "setup": 1,
+       "decode": 229,
+       "process": 0,
+       "png": 62,
+       "histogram": 15
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 625,
+      "on": false,
+      "ms": 2.2,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 625,
+      "on": true,
+      "ms": 639.1,
+      "worker": {
+       "setup": 2,
+       "decode": 0,
+       "process": 580,
+       "png": 45,
+       "histogram": 10
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 625,
+      "on": true,
+      "ms": 2.6,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 625,
+      "on": true,
+      "ms": 743.1,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 689,
+       "png": 42,
+       "histogram": 9
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 626,
+      "on": true,
+      "ms": 570.9,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 488,
+       "png": 64,
+       "histogram": 17
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 3.2,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 29030400,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 43.6,
+       "peak_mb": 43.6,
+       "bytes": 45732912,
+       "peak_bytes": 45732912,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 13.7
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 27.7
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 2.3
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 20600,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 141.8,
+      "peak_ws_mb": 142.5,
+      "cpu_s": 1.72
+     },
+     {
+      "pid": 22340,
+      "ppid": 20600,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.03
+     },
+     {
+      "pid": 22068,
+      "ppid": 20600,
+      "name": "ffmpeg.exe",
+      "ws_mb": 23.3,
+      "peak_ws_mb": 31.8,
+      "cpu_s": 0.23
+     },
+     {
+      "pid": 21580,
+      "ppid": 20600,
+      "name": "powershell.exe",
+      "ws_mb": 73.8,
+      "peak_ws_mb": 73.8,
+      "cpu_s": 0.61
+     }
+    ],
+    "cpu_s": 1.58,
+    "max_rss_mb": 142,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 1,
+   "set": "mp4_720p 960",
+   "wall_ms": 5609,
+   "code": 0,
+   "result": {
+    "label": "mp4_720p",
+    "maxWidth": 960,
+    "inspect_ms": 686.9,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 735.7,
+      "worker": {
+       "setup": 220,
+       "decode": 206,
+       "process": 0,
+       "png": 169,
+       "histogram": 5
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 7876,
+      "on": false,
+      "ms": 383.1,
+      "worker": {
+       "setup": 1,
+       "decode": 340,
+       "process": 0,
+       "png": 34,
+       "histogram": 7
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 15751,
+      "on": false,
+      "ms": 339.2,
+      "worker": {
+       "setup": 1,
+       "decode": 316,
+       "process": 0,
+       "png": 16,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 7876,
+      "on": false,
+      "ms": 1.9,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 7876,
+      "on": true,
+      "ms": 395.4,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 331,
+       "png": 53,
+       "histogram": 7
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 7876,
+      "on": true,
+      "ms": 2.5,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 7876,
+      "on": true,
+      "ms": 418.5,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 367,
+       "png": 42,
+       "histogram": 7
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 7877,
+      "on": true,
+      "ms": 369.1,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 267,
+       "png": 81,
+       "histogram": 17
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 5,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 9676800,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 16.6,
+       "peak_mb": 16.6,
+       "bytes": 17407419,
+       "peak_bytes": 17407419,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 5.7
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 9.2
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 1.7
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 6712,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 118.4,
+      "peak_ws_mb": 125.4,
+      "cpu_s": 1.14
+     },
+     {
+      "pid": 3328,
+      "ppid": 6712,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.03
+     },
+     {
+      "pid": 15664,
+      "ppid": 6712,
+      "name": "ffmpeg.exe",
+      "ws_mb": 20.7,
+      "peak_ws_mb": 23.9,
+      "cpu_s": 0.27
+     },
+     {
+      "pid": 12900,
+      "ppid": 6712,
+      "name": "powershell.exe",
+      "ws_mb": 73.4,
+      "peak_ws_mb": 73.4,
+      "cpu_s": 0.89
+     }
+    ],
+    "cpu_s": 0.95,
+    "max_rss_mb": 125,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "mp4_720p 960",
+   "wall_ms": 4861,
+   "code": 0,
+   "result": {
+    "label": "mp4_720p",
+    "maxWidth": 960,
+    "inspect_ms": 792,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 712.8,
+      "worker": {
+       "setup": 189,
+       "decode": 213,
+       "process": 0,
+       "png": 167,
+       "histogram": 5
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 7876,
+      "on": false,
+      "ms": 379.5,
+      "worker": {
+       "setup": 1,
+       "decode": 336,
+       "process": 0,
+       "png": 35,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 15751,
+      "on": false,
+      "ms": 325.2,
+      "worker": {
+       "setup": 1,
+       "decode": 308,
+       "process": 0,
+       "png": 11,
+       "histogram": 5
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 7876,
+      "on": false,
+      "ms": 1.2,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 7876,
+      "on": true,
+      "ms": 271.4,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 234,
+       "png": 31,
+       "histogram": 4
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 7876,
+      "on": true,
+      "ms": 3.9,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 7876,
+      "on": true,
+      "ms": 257.2,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 210,
+       "png": 34,
+       "histogram": 7
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 7877,
+      "on": true,
+      "ms": 310.7,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 231,
+       "png": 60,
+       "histogram": 15
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 3.4,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 9676800,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 16.6,
+       "peak_mb": 16.6,
+       "bytes": 17407419,
+       "peak_bytes": 17407419,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 5.7
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 9.2
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 1.7
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 15912,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 117.4,
+      "peak_ws_mb": 124.6,
+      "cpu_s": 1.02
+     },
+     {
+      "pid": 22640,
+      "ppid": 15912,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     },
+     {
+      "pid": 21616,
+      "ppid": 15912,
+      "name": "ffmpeg.exe",
+      "ws_mb": 20.7,
+      "peak_ws_mb": 23.9,
+      "cpu_s": 0.19
+     },
+     {
+      "pid": 11948,
+      "ppid": 15912,
+      "name": "powershell.exe",
+      "ws_mb": 73.6,
+      "peak_ws_mb": 73.6,
+      "cpu_s": 0.7
+     }
+    ],
+    "cpu_s": 0.86,
+    "max_rss_mb": 125,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "xdcam_1080i 960",
+   "wall_ms": 6336,
+   "code": 0,
+   "result": {
+    "label": "xdcam_1080i",
+    "maxWidth": 960,
+    "inspect_ms": 402.3,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 805.5,
+      "worker": {
+       "setup": 208,
+       "decode": 228,
+       "process": 0,
+       "png": 204,
+       "histogram": 9
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 625,
+      "on": false,
+      "ms": 334.7,
+      "worker": {
+       "setup": 1,
+       "decode": 257,
+       "process": 0,
+       "png": 63,
+       "histogram": 11
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 1249,
+      "on": false,
+      "ms": 315.2,
+      "worker": {
+       "setup": 1,
+       "decode": 256,
+       "process": 0,
+       "png": 47,
+       "histogram": 10
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 625,
+      "on": false,
+      "ms": 1.6,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 625,
+      "on": true,
+      "ms": 693.5,
+      "worker": {
+       "setup": 2,
+       "decode": 0,
+       "process": 636,
+       "png": 44,
+       "histogram": 8
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 625,
+      "on": true,
+      "ms": 2.3,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 625,
+      "on": true,
+      "ms": 726.2,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 665,
+       "png": 47,
+       "histogram": 10
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 626,
+      "on": true,
+      "ms": 757.3,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 627,
+       "png": 100,
+       "histogram": 27
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 5.2,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 29030400,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 43.6,
+       "peak_mb": 43.6,
+       "bytes": 45732912,
+       "peak_bytes": 45732912,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 13.7
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 27.7
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 2.3
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 19056,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 142.3,
+      "peak_ws_mb": 143.1,
+      "cpu_s": 1.52
+     },
+     {
+      "pid": 22368,
+      "ppid": 19056,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.03
+     },
+     {
+      "pid": 21772,
+      "ppid": 19056,
+      "name": "ffmpeg.exe",
+      "ws_mb": 23.9,
+      "peak_ws_mb": 31.8,
+      "cpu_s": 0.25
+     },
+     {
+      "pid": 19164,
+      "ppid": 19056,
+      "name": "powershell.exe",
+      "ws_mb": 73.6,
+      "peak_ws_mb": 73.6,
+      "cpu_s": 0.94
+     }
+    ],
+    "cpu_s": 1.42,
+    "max_rss_mb": 143,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "synth_avci 960",
+   "wall_ms": 7010,
+   "code": 0,
+   "result": {
+    "label": "synth_avci",
+    "maxWidth": 960,
+    "inspect_ms": 565.3,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 1094.6,
+      "worker": {
+       "setup": 305,
+       "decode": 387,
+       "process": 0,
+       "png": 250,
+       "histogram": 11
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 60,
+      "on": false,
+      "ms": 478.7,
+      "worker": {
+       "setup": 1,
+       "decode": 405,
+       "process": 0,
+       "png": 62,
+       "histogram": 9
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 119,
+      "on": false,
+      "ms": 410.5,
+      "worker": {
+       "setup": 1,
+       "decode": 348,
+       "process": 0,
+       "png": 50,
+       "histogram": 11
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 60,
+      "on": false,
+      "ms": 1.3,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 60,
+      "on": true,
+      "ms": 659.6,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 599,
+       "png": 49,
+       "histogram": 9
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 60,
+      "on": true,
+      "ms": 1.5,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 60,
+      "on": true,
+      "ms": 686.7,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 622,
+       "png": 49,
+       "histogram": 13
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 61,
+      "on": true,
+      "ms": 739.4,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 612,
+       "png": 98,
+       "histogram": 26
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 10.6,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 43545600,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 61.8,
+       "peak_mb": 61.8,
+       "bytes": 64779535,
+       "peak_bytes": 64779535,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 18.9
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 41.5
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 1.4
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 23248,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 152.6,
+      "peak_ws_mb": 157.5,
+      "cpu_s": 1.69
+     },
+     {
+      "pid": 16564,
+      "ppid": 23248,
+      "name": "conhost.exe",
+      "ws_mb": 11.1,
+      "peak_ws_mb": 11.1,
+      "cpu_s": 0.03
+     },
+     {
+      "pid": 18080,
+      "ppid": 23248,
+      "name": "ffmpeg.exe",
+      "ws_mb": 33.1,
+      "peak_ws_mb": 45.3,
+      "cpu_s": 0.33
+     },
+     {
+      "pid": 6352,
+      "ppid": 23248,
+      "name": "powershell.exe",
+      "ws_mb": 73.4,
+      "peak_ws_mb": 73.4,
+      "cpu_s": 0.95
+     }
+    ],
+    "cpu_s": 1.55,
+    "max_rss_mb": 158,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 2,
+   "set": "avsync_720p 960",
+   "wall_ms": 4826,
+   "code": 0,
+   "result": {
+    "label": "avsync_720p",
+    "maxWidth": 960,
+    "inspect_ms": 401.2,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 815.8,
+      "worker": {
+       "setup": 208,
+       "decode": 227,
+       "process": 0,
+       "png": 225,
+       "histogram": 7
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 150,
+      "on": false,
+      "ms": 274,
+      "worker": {
+       "setup": 1,
+       "decode": 251,
+       "process": 0,
+       "png": 14,
+       "histogram": 8
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 299,
+      "on": false,
+      "ms": 251.5,
+      "worker": {
+       "setup": 1,
+       "decode": 231,
+       "process": 0,
+       "png": 14,
+       "histogram": 5
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 150,
+      "on": false,
+      "ms": 0.9,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 150,
+      "on": true,
+      "ms": 242.4,
+      "worker": {
+       "setup": 2,
+       "decode": 0,
+       "process": 221,
+       "png": 14,
+       "histogram": 4
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 150,
+      "on": true,
+      "ms": 1,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 150,
+      "on": true,
+      "ms": 268.5,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 249,
+       "png": 14,
+       "histogram": 4
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 151,
+      "on": true,
+      "ms": 219.6,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 181,
+       "png": 26,
+       "histogram": 11
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 3.4,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 9676800,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 13.3,
+       "peak_mb": 13.3,
+       "bytes": 13909048,
+       "peak_bytes": 13909048,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 4
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 9.2
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 18852,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 98.5,
+      "peak_ws_mb": 101.7,
+      "cpu_s": 0.86
+     },
+     {
+      "pid": 6496,
+      "ppid": 18852,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     },
+     {
+      "pid": 13692,
+      "ppid": 18852,
+      "name": "ffmpeg.exe",
+      "ws_mb": 20.7,
+      "peak_ws_mb": 23.3,
+      "cpu_s": 0.16
+     },
+     {
+      "pid": 13640,
+      "ppid": 18852,
+      "name": "powershell.exe",
+      "ws_mb": 73.4,
+      "peak_ws_mb": 73.4,
+      "cpu_s": 1.02
+     }
+    ],
+    "cpu_s": 0.75,
+    "max_rss_mb": 102,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 3,
+   "set": "avsync_720p 960",
+   "wall_ms": 4156,
+   "code": 0,
+   "result": {
+    "label": "avsync_720p",
+    "maxWidth": 960,
+    "inspect_ms": 383.8,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 766.2,
+      "worker": {
+       "setup": 192,
+       "decode": 231,
+       "process": 0,
+       "png": 194,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 150,
+      "on": false,
+      "ms": 243,
+      "worker": {
+       "setup": 1,
+       "decode": 222,
+       "process": 0,
+       "png": 13,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 299,
+      "on": false,
+      "ms": 244.9,
+      "worker": {
+       "setup": 1,
+       "decode": 219,
+       "process": 0,
+       "png": 18,
+       "histogram": 7
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 150,
+      "on": false,
+      "ms": 0.9,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 150,
+      "on": true,
+      "ms": 270.5,
+      "worker": {
+       "setup": 2,
+       "decode": 0,
+       "process": 250,
+       "png": 14,
+       "histogram": 4
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 150,
+      "on": true,
+      "ms": 1,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 150,
+      "on": true,
+      "ms": 239.7,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 222,
+       "png": 13,
+       "histogram": 3
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 151,
+      "on": true,
+      "ms": 150.6,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 125,
+       "png": 17,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 2.7,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 9676800,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 13.3,
+       "peak_mb": 13.3,
+       "bytes": 13909048,
+       "peak_bytes": 13909048,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 4
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 9.2
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 3500,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 98.6,
+      "peak_ws_mb": 101.6,
+      "cpu_s": 0.69
+     },
+     {
+      "pid": 23288,
+      "ppid": 3500,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     },
+     {
+      "pid": 20428,
+      "ppid": 3500,
+      "name": "ffmpeg.exe",
+      "ws_mb": 20.7,
+      "peak_ws_mb": 23.3,
+      "cpu_s": 0.13
+     },
+     {
+      "pid": 15516,
+      "ppid": 3500,
+      "name": "powershell.exe",
+      "ws_mb": 73.5,
+      "peak_ws_mb": 73.5,
+      "cpu_s": 0.66
+     }
+    ],
+    "cpu_s": 0.56,
+    "max_rss_mb": 102,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 3,
+   "set": "synth_avci 960",
+   "wall_ms": 5755,
+   "code": 0,
+   "result": {
+    "label": "synth_avci",
+    "maxWidth": 960,
+    "inspect_ms": 461.2,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 815.8,
+      "worker": {
+       "setup": 254,
+       "decode": 287,
+       "process": 0,
+       "png": 158,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 60,
+      "on": false,
+      "ms": 347.2,
+      "worker": {
+       "setup": 1,
+       "decode": 286,
+       "process": 0,
+       "png": 52,
+       "histogram": 7
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 119,
+      "on": false,
+      "ms": 285,
+      "worker": {
+       "setup": 1,
+       "decode": 236,
+       "process": 0,
+       "png": 41,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 60,
+      "on": false,
+      "ms": 1,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 60,
+      "on": true,
+      "ms": 574.5,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 509,
+       "png": 53,
+       "histogram": 9
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 60,
+      "on": true,
+      "ms": 2,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 60,
+      "on": true,
+      "ms": 559,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 505,
+       "png": 44,
+       "histogram": 7
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 61,
+      "on": true,
+      "ms": 572.2,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 468,
+       "png": 77,
+       "histogram": 24
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 4.1,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 43545600,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 61.8,
+       "peak_mb": 61.8,
+       "bytes": 64779535,
+       "peak_bytes": 64779535,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 18.9
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 41.5
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 1.4
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 21948,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 156.9,
+      "peak_ws_mb": 156.9,
+      "cpu_s": 1.33
+     },
+     {
+      "pid": 11640,
+      "ppid": 21948,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     },
+     {
+      "pid": 20644,
+      "ppid": 21948,
+      "name": "ffmpeg.exe",
+      "ws_mb": 33.1,
+      "peak_ws_mb": 45.3,
+      "cpu_s": 0.19
+     },
+     {
+      "pid": 21320,
+      "ppid": 21948,
+      "name": "powershell.exe",
+      "ws_mb": 73.3,
+      "peak_ws_mb": 73.3,
+      "cpu_s": 0.86
+     }
+    ],
+    "cpu_s": 1.24,
+    "max_rss_mb": 157,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 3,
+   "set": "xdcam_1080i 960",
+   "wall_ms": 4684,
+   "code": 0,
+   "result": {
+    "label": "xdcam_1080i",
+    "maxWidth": 960,
+    "inspect_ms": 350,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 627.1,
+      "worker": {
+       "setup": 153,
+       "decode": 186,
+       "process": 0,
+       "png": 157,
+       "histogram": 8
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 625,
+      "on": false,
+      "ms": 250,
+      "worker": {
+       "setup": 1,
+       "decode": 196,
+       "process": 0,
+       "png": 44,
+       "histogram": 8
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 1249,
+      "on": false,
+      "ms": 208.1,
+      "worker": {
+       "setup": 1,
+       "decode": 161,
+       "process": 0,
+       "png": 37,
+       "histogram": 8
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 625,
+      "on": false,
+      "ms": 1.4,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 625,
+      "on": true,
+      "ms": 469.5,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 425,
+       "png": 33,
+       "histogram": 7
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 625,
+      "on": true,
+      "ms": 2.1,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 625,
+      "on": true,
+      "ms": 529.4,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 485,
+       "png": 35,
+       "histogram": 7
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 626,
+      "on": true,
+      "ms": 532.5,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 451,
+       "png": 60,
+       "histogram": 20
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 3.3,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 29030400,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 43.6,
+       "peak_mb": 43.6,
+       "bytes": 45732912,
+       "peak_bytes": 45732912,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 13.7
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 27.7
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 2.3
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 22692,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 140.5,
+      "peak_ws_mb": 149.7,
+      "cpu_s": 1.17
+     },
+     {
+      "pid": 2172,
+      "ppid": 22692,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     },
+     {
+      "pid": 20040,
+      "ppid": 22692,
+      "name": "ffmpeg.exe",
+      "ws_mb": 23.3,
+      "peak_ws_mb": 31.8,
+      "cpu_s": 0.16
+     },
+     {
+      "pid": 20280,
+      "ppid": 22692,
+      "name": "powershell.exe",
+      "ws_mb": 73.5,
+      "peak_ws_mb": 73.5,
+      "cpu_s": 0.56
+     }
+    ],
+    "cpu_s": 0.98,
+    "max_rss_mb": 150,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 3,
+   "set": "mp4_720p 960",
+   "wall_ms": 4600,
+   "code": 0,
+   "result": {
+    "label": "mp4_720p",
+    "maxWidth": 960,
+    "inspect_ms": 602.5,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 649,
+      "worker": {
+       "setup": 180,
+       "decode": 193,
+       "process": 0,
+       "png": 173,
+       "histogram": 5
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 7876,
+      "on": false,
+      "ms": 379.4,
+      "worker": {
+       "setup": 1,
+       "decode": 334,
+       "process": 0,
+       "png": 38,
+       "histogram": 5
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 15751,
+      "on": false,
+      "ms": 296.9,
+      "worker": {
+       "setup": 1,
+       "decode": 280,
+       "process": 0,
+       "png": 10,
+       "histogram": 5
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 7876,
+      "on": false,
+      "ms": 1.2,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 7876,
+      "on": true,
+      "ms": 260.4,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 220,
+       "png": 33,
+       "histogram": 4
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 7876,
+      "on": true,
+      "ms": 3.4,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 7876,
+      "on": true,
+      "ms": 302.8,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 247,
+       "png": 40,
+       "histogram": 8
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 7877,
+      "on": true,
+      "ms": 292.6,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 213,
+       "png": 63,
+       "histogram": 12
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 3.6,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 9676800,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 16.6,
+       "peak_mb": 16.6,
+       "bytes": 17407419,
+       "peak_bytes": 17407419,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 5.7
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 9.2
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 1.7
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 8876,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 118.8,
+      "peak_ws_mb": 126.5,
+      "cpu_s": 0.73
+     },
+     {
+      "pid": 13944,
+      "ppid": 8876,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     },
+     {
+      "pid": 19144,
+      "ppid": 8876,
+      "name": "ffmpeg.exe",
+      "ws_mb": 20.7,
+      "peak_ws_mb": 23.9,
+      "cpu_s": 0.25
+     },
+     {
+      "pid": 12260,
+      "ppid": 8876,
+      "name": "powershell.exe",
+      "ws_mb": 73.4,
+      "peak_ws_mb": 73.4,
+      "cpu_s": 0.47
+     }
+    ],
+    "cpu_s": 0.67,
+    "max_rss_mb": 126,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 4,
+   "set": "mp4_720p 960",
+   "wall_ms": 5250,
+   "code": 0,
+   "result": {
+    "label": "mp4_720p",
+    "maxWidth": 960,
+    "inspect_ms": 763.1,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 833,
+      "worker": {
+       "setup": 230,
+       "decode": 264,
+       "process": 0,
+       "png": 206,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 7876,
+      "on": false,
+      "ms": 443.1,
+      "worker": {
+       "setup": 1,
+       "decode": 379,
+       "process": 0,
+       "png": 51,
+       "histogram": 11
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 15751,
+      "on": false,
+      "ms": 395.2,
+      "worker": {
+       "setup": 1,
+       "decode": 369,
+       "process": 0,
+       "png": 19,
+       "histogram": 5
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 7876,
+      "on": false,
+      "ms": 2.1,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 7876,
+      "on": true,
+      "ms": 366.6,
+      "worker": {
+       "setup": 2,
+       "decode": 0,
+       "process": 308,
+       "png": 49,
+       "histogram": 5
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 7876,
+      "on": true,
+      "ms": 2.3,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 7876,
+      "on": true,
+      "ms": 356.3,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 302,
+       "png": 45,
+       "histogram": 5
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 7877,
+      "on": true,
+      "ms": 285.5,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 221,
+       "png": 54,
+       "histogram": 8
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 3,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 9676800,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 16.6,
+       "peak_mb": 16.6,
+       "bytes": 17407419,
+       "peak_bytes": 17407419,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 5.7
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 9.2
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 1.7
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 22788,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 122.5,
+      "peak_ws_mb": 122.9,
+      "cpu_s": 1.02
+     },
+     {
+      "pid": 8796,
+      "ppid": 22788,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     },
+     {
+      "pid": 21520,
+      "ppid": 22788,
+      "name": "ffmpeg.exe",
+      "ws_mb": 21.3,
+      "peak_ws_mb": 23.9,
+      "cpu_s": 0.22
+     },
+     {
+      "pid": 20832,
+      "ppid": 22788,
+      "name": "powershell.exe",
+      "ws_mb": 73.3,
+      "peak_ws_mb": 73.3,
+      "cpu_s": 0.7
+     }
+    ],
+    "cpu_s": 0.92,
+    "max_rss_mb": 123,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 4,
+   "set": "xdcam_1080i 960",
+   "wall_ms": 5290,
+   "code": 0,
+   "result": {
+    "label": "xdcam_1080i",
+    "maxWidth": 960,
+    "inspect_ms": 298,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 629.6,
+      "worker": {
+       "setup": 162,
+       "decode": 191,
+       "process": 0,
+       "png": 161,
+       "histogram": 7
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 625,
+      "on": false,
+      "ms": 245.9,
+      "worker": {
+       "setup": 1,
+       "decode": 190,
+       "process": 0,
+       "png": 47,
+       "histogram": 8
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 1249,
+      "on": false,
+      "ms": 213.4,
+      "worker": {
+       "setup": 1,
+       "decode": 164,
+       "process": 0,
+       "png": 40,
+       "histogram": 8
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 625,
+      "on": false,
+      "ms": 1,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 625,
+      "on": true,
+      "ms": 474.1,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 429,
+       "png": 36,
+       "histogram": 7
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 625,
+      "on": true,
+      "ms": 1.9,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 625,
+      "on": true,
+      "ms": 672.8,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 614,
+       "png": 48,
+       "histogram": 9
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 626,
+      "on": true,
+      "ms": 689.4,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 583,
+       "png": 82,
+       "histogram": 22
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 5.8,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 29030400,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 43.6,
+       "peak_mb": 43.6,
+       "bytes": 45732912,
+       "peak_bytes": 45732912,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 13.7
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 27.7
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 2.3
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 21924,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 147.9,
+      "peak_ws_mb": 148.6,
+      "cpu_s": 1.45
+     },
+     {
+      "pid": 21092,
+      "ppid": 21924,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     },
+     {
+      "pid": 22216,
+      "ppid": 21924,
+      "name": "ffmpeg.exe",
+      "ws_mb": 23.3,
+      "peak_ws_mb": 31.8,
+      "cpu_s": 0.2
+     },
+     {
+      "pid": 19144,
+      "ppid": 21924,
+      "name": "powershell.exe",
+      "ws_mb": 73.5,
+      "peak_ws_mb": 73.5,
+      "cpu_s": 0.86
+     }
+    ],
+    "cpu_s": 1.38,
+    "max_rss_mb": 149,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 4,
+   "set": "synth_avci 960",
+   "wall_ms": 5853,
+   "code": 0,
+   "result": {
+    "label": "synth_avci",
+    "maxWidth": 960,
+    "inspect_ms": 528.2,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 1047.7,
+      "worker": {
+       "setup": 319,
+       "decode": 350,
+       "process": 0,
+       "png": 219,
+       "histogram": 11
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 60,
+      "on": false,
+      "ms": 405.9,
+      "worker": {
+       "setup": 1,
+       "decode": 334,
+       "process": 0,
+       "png": 60,
+       "histogram": 10
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 119,
+      "on": false,
+      "ms": 362.4,
+      "worker": {
+       "setup": 1,
+       "decode": 306,
+       "process": 0,
+       "png": 47,
+       "histogram": 8
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 60,
+      "on": false,
+      "ms": 1.2,
+      "worker": {
+       "result_cache": 1
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 60,
+      "on": true,
+      "ms": 514.8,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 459,
+       "png": 45,
+       "histogram": 7
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 60,
+      "on": true,
+      "ms": 1.5,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 60,
+      "on": true,
+      "ms": 533.1,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 476,
+       "png": 46,
+       "histogram": 9
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 61,
+      "on": true,
+      "ms": 504.1,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 402,
+       "png": 81,
+       "histogram": 18
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 3.6,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 43545600,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 61.8,
+       "peak_mb": 61.8,
+       "bytes": 64779535,
+       "peak_bytes": 64779535,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 18.9
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 41.5
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 1.4
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 19824,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 156.9,
+      "peak_ws_mb": 156.9,
+      "cpu_s": 1.52
+     },
+     {
+      "pid": 18800,
+      "ppid": 19824,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0.02
+     },
+     {
+      "pid": 19708,
+      "ppid": 19824,
+      "name": "ffmpeg.exe",
+      "ws_mb": 33.5,
+      "peak_ws_mb": 45,
+      "cpu_s": 0.34
+     },
+     {
+      "pid": 7196,
+      "ppid": 19824,
+      "name": "powershell.exe",
+      "ws_mb": 73.5,
+      "peak_ws_mb": 73.5,
+      "cpu_s": 0.83
+     }
+    ],
+    "cpu_s": 1.33,
+    "max_rss_mb": 157,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  },
+  {
+   "rep": 4,
+   "set": "avsync_720p 960",
+   "wall_ms": 3385,
+   "code": 0,
+   "result": {
+    "label": "avsync_720p",
+    "maxWidth": 960,
+    "inspect_ms": 286,
+    "steps": [
+     {
+      "name": "off_start_first",
+      "n": 0,
+      "on": false,
+      "ms": 554.9,
+      "worker": {
+       "setup": 149,
+       "decode": 166,
+       "process": 0,
+       "png": 139,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_mid_seek",
+      "n": 150,
+      "on": false,
+      "ms": 220.8,
+      "worker": {
+       "setup": 1,
+       "decode": 202,
+       "process": 0,
+       "png": 11,
+       "histogram": 5
+      },
+      "result_hit": false,
+      "frames_decoded": 3,
+      "applied": false
+     },
+     {
+      "name": "off_end_seek",
+      "n": 299,
+      "on": false,
+      "ms": 178.8,
+      "worker": {
+       "setup": 1,
+       "decode": 160,
+       "process": 0,
+       "png": 12,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 1,
+      "applied": false
+     },
+     {
+      "name": "off_mid_repeat",
+      "n": 150,
+      "on": false,
+      "ms": 0.8,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": false
+     },
+     {
+      "name": "on_mid_first",
+      "n": 150,
+      "on": true,
+      "ms": 166.2,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 152,
+       "png": 10,
+       "histogram": 3
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_repeat",
+      "n": 150,
+      "on": true,
+      "ms": 0.8,
+      "worker": {
+       "result_cache": 0
+      },
+      "result_hit": true,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_value_change",
+      "n": 150,
+      "on": true,
+      "ms": 179.2,
+      "worker": {
+       "setup": 0,
+       "decode": 0,
+       "process": 165,
+       "png": 10,
+       "histogram": 3
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "on_mid_plus1",
+      "n": 151,
+      "on": true,
+      "ms": 119,
+      "worker": {
+       "setup": 1,
+       "decode": 0,
+       "process": 94,
+       "png": 17,
+       "histogram": 6
+      },
+      "result_hit": false,
+      "frames_decoded": 0,
+      "applied": true
+     },
+     {
+      "name": "cancel_settle",
+      "ms": 3.2,
+      "code": "CANCELLED"
+     }
+    ],
+    "stats": {
+     "client": {
+      "sent": 9,
+      "superseded": 0,
+      "cancelled": 1,
+      "worker_restarts": 0,
+      "worker_failures": 0
+     },
+     "worker": {
+      "requests": 9,
+      "result_hits": 2,
+      "decode_spawns": 4,
+      "session_reuse": 0,
+      "frames_decoded": 7,
+      "frames_from_cache": 3,
+      "png_encodes": 7,
+      "png_spawns": 1,
+      "png_fallbacks": 0,
+      "bytes_copied": 9676800,
+      "scope_computes": 0,
+      "cancelled": 0,
+      "cache": {
+       "budget_mb": 978,
+       "mb": 13.3,
+       "peak_mb": 13.3,
+       "bytes": 13909048,
+       "peak_bytes": 13909048,
+       "entries": 21,
+       "evictions": 0,
+       "evicted_mb": 0,
+       "kinds": {
+        "result": {
+         "hits": 2,
+         "misses": 7,
+         "entries": 6,
+         "mb": 4
+        },
+        "frame": {
+         "hits": 3,
+         "misses": 4,
+         "entries": 7,
+         "mb": 9.2
+        },
+        "png": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        },
+        "hist": {
+         "hits": 2,
+         "misses": 4,
+         "entries": 4,
+         "mb": 0
+        }
+       }
+      },
+      "session": null
+     }
+    },
+    "procs": [
+     {
+      "pid": 20176,
+      "ppid": 23544,
+      "name": "node.exe",
+      "ws_mb": 98.4,
+      "peak_ws_mb": 101.5,
+      "cpu_s": 0.72
+     },
+     {
+      "pid": 9976,
+      "ppid": 20176,
+      "name": "conhost.exe",
+      "ws_mb": 11,
+      "peak_ws_mb": 11,
+      "cpu_s": 0
+     },
+     {
+      "pid": 20928,
+      "ppid": 20176,
+      "name": "ffmpeg.exe",
+      "ws_mb": 20.7,
+      "peak_ws_mb": 23.3,
+      "cpu_s": 0.09
+     },
+     {
+      "pid": 15620,
+      "ppid": 20176,
+      "name": "powershell.exe",
+      "ws_mb": 73.4,
+      "peak_ws_mb": 73.4,
+      "cpu_s": 0.61
+     }
+    ],
+    "cpu_s": 0.59,
+    "max_rss_mb": 101,
+    "note": "cpu_s·max_rss_mb는 이 Node 프로세스(작업자 스레드 포함)만. procs는 같은 시점 Win32_Process 스냅샷(이 프로세스와 직계 자식 ffmpeg를 따로)"
+   },
+   "stderr": ""
+  }
+ ]
+}

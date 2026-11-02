@@ -1,0 +1,75 @@
+{
+ "exe": "C:/Program Files/FilmCraft/filmcraft-cli.exe",
+ "started": "2026-10-28T02:09:12.241Z",
+ "sha_before": "3bd95ab86f5a283bf803a6e8928c253e146917af9125486d9eaea692eedb04f9",
+ "server": {
+  "name": "filmcraft",
+  "version": "0.6.0"
+ },
+ "open": {
+  "ok": true,
+  "r": {
+   "item": 1
+  }
+ },
+ "status_before": {
+  "ok": true,
+  "r": [
+   {
+    "identity": {
+     "fingerprint": "da2fe7702559df39",
+     "size": 6158393
+    },
+    "item": 1,
+    "name": "synth_avci_1080i_422p10.mxf",
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\media\\synth_avci_1080i_422p10.mxf",
+    "proxy": null,
+    "status": "online"
+   }
+  ]
+ },
+ "export": {
+  "ok": true,
+  "r": {
+   "depth": 16,
+   "height": 1080,
+   "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\r3\\export_filmcraft-cli.png",
+   "target": "source",
+   "time": 0,
+   "width": 1440
+  }
+ },
+ "status_after": {
+  "ok": true,
+  "r": [
+   {
+    "identity": {
+     "fingerprint": "da2fe7702559df39",
+     "size": 6158393
+    },
+    "item": 1,
+    "name": "synth_avci_1080i_422p10.mxf",
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\media\\synth_avci_1080i_422p10.mxf",
+    "proxy": null,
+    "status": "unreadable"
+   }
+  ]
+ },
+ "inspect": {
+  "ok": true,
+  "r": {
+   "end": 1017080064000,
+   "fps": 29.97002997002997,
+   "item": 1,
+   "markIn": null,
+   "markOut": null,
+   "markers": [],
+   "media": 1,
+   "playhead": 0,
+   "start": 0,
+   "subclip": null
+  }
+ },
+ "sha_after": "3bd95ab86f5a283bf803a6e8928c253e146917af9125486d9eaea692eedb04f9",
+ "source_unchanged": true
+}

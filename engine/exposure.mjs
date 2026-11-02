@@ -50,6 +50,10 @@ export const EXPOSURE_LIMITS = {
 };
 
 export function validateExposureParams(p) {
+  if (p.region_mode != null && !['fixed', 'dynamic'].includes(p.region_mode)) throw new EngineError('BAD_PARAM', '보정 영역 방식은 fixed 또는 dynamic이어야 합니다.', 2);
+  if (p.reference_frame != null && (!Number.isInteger(p.reference_frame) || p.reference_frame < 0)) throw new EngineError('BAD_PARAM', '기준 프레임은 0 이상의 정수여야 합니다.', 2);
+  if (p.region_frame != null && (!Number.isInteger(p.region_frame) || p.region_frame < 0)) throw new EngineError('BAD_PARAM', '영역 기준 프레임은 0 이상의 정수여야 합니다.', 2);
+  if (p.adaptation_sec != null && (!(p.adaptation_sec >= 0.25 && p.adaptation_sec <= 5) || !Number.isFinite(p.adaptation_sec))) throw new EngineError('BAD_PARAM', '노출 적응 시간은 0.25~5초여야 합니다.', 2);
   for (const [k, [lo, hi]] of Object.entries(EXPOSURE_LIMITS)) {
     const v = p[k];
     if (v == null) continue;
@@ -496,7 +500,7 @@ export function processFrame(buf, f, mask, params, stats, color = {}) {
   if (rl > 0 && p.ev > 0 && w && h) {
     const curve = TRANSFER_CURVES[color.transfer] || REC;
     // v3: 밑밝기는 분석 영상(원본 프레임, color.analysis)에서 — 마스크 선택·기준 밑밝기와 같은 기준. 노출은 buf(처리된 프레임)에 건다
-    const { B, bref } = relightBase(v3 && color.analysis ? color.analysis : buf, f, mask, color.transfer, v3 ? p.shading : null);
+    const { B, bref } = color.relightBase || relightBase(v3 && color.analysis ? color.analysis : buf, f, mask, color.transfer, v3 ? p.shading : null);
     if (bref != null) {
       const T = curve.inv(0.42);
       // 렌더는 미리 정한 기준(앞뒤 기준 프레임에서 시간 보간, D-069)을 쓴다 — 프레임마다 중앙값이 흔들려 밝기가 깜빡이지 않게

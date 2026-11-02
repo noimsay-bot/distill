@@ -1,0 +1,7 @@
+sandbox/
+state-*.json
+*.mkv
+*.mp4
+*.png
+*.wav
+*.raw

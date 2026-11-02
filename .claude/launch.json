@@ -4,21 +4,38 @@
     {
       "name": "app",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["app/server.mjs", "--no-open"],
+      "runtimeArgs": [
+        "app/server.mjs",
+        "--no-open"
+      ],
       "port": 4310
     },
     {
       "name": "app-test",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["app/server.mjs", "--no-open", "--port", "4330"],
-      "env": { "LOCALAPPDATA": "C:/Users/noims/AppData/Local/Temp/claude/C--Users-noims--claude-spares-spare-wgcQTw/6779ad36-5419-49ae-abe6-6d863d958b48/scratchpad/data-test" },
+      "runtimeArgs": [
+        "app/server.mjs",
+        "--no-open",
+        "--port",
+        "4330"
+      ],
+      "env": {
+        "LOCALAPPDATA": "C:/Users/Jnote/AppData/Local/Temp/claude/C--Users-Jnote--claude-spares-spare-cUQ37d/49ea2041-a32b-43c1-8901-bb2ac5fdfb58/scratchpad/data-test"
+      },
       "port": 4330
     },
     {
       "name": "app-before",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["C:/Users/noims/AppData/Local/Temp/claude/C--Users-noims--claude-spares-spare-wgcQTw/6779ad36-5419-49ae-abe6-6d863d958b48/scratchpad/before/app/server.mjs", "--no-open", "--port", "4331"],
-      "env": { "LOCALAPPDATA": "C:/Users/noims/AppData/Local/Temp/claude/C--Users-noims--claude-spares-spare-wgcQTw/6779ad36-5419-49ae-abe6-6d863d958b48/scratchpad/data-before" },
+      "runtimeArgs": [
+        "C:/Users/noims/AppData/Local/Temp/claude/C--Users-noims--claude-spares-spare-wgcQTw/6779ad36-5419-49ae-abe6-6d863d958b48/scratchpad/before/app/server.mjs",
+        "--no-open",
+        "--port",
+        "4331"
+      ],
+      "env": {
+        "LOCALAPPDATA": "C:/Users/noims/AppData/Local/Temp/claude/C--Users-noims--claude-spares-spare-wgcQTw/6779ad36-5419-49ae-abe6-6d863d958b48/scratchpad/data-before"
+      },
       "port": 4331
     }
   ]

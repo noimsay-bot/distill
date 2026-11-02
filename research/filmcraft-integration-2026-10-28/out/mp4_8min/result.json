@@ -1,0 +1,634 @@
+{
+ "label": "mp4_8min",
+ "media": "C:/Users/Jnote/Downloads/얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4",
+ "started": "2026-10-28T00:14:52.441Z",
+ "host": {
+  "cpu": "Intel(R) Core(TM) i7-4720HQ CPU @ 2.60GHz",
+  "threads": 8,
+  "ram_gb": 16
+ },
+ "denoise": false,
+ "sha256_before": "37870b5c418415e17dcbbb9d0c3a30d6ab1b3388e3173654b41d59bd49ce9f80",
+ "our_inspect_ms": 644,
+ "our_add_source_ms": 0,
+ "our_meta": {
+  "w": 1280,
+  "h": 720,
+  "pix_fmt": "yuv420p",
+  "sar": "1:1",
+  "fps": "30000/1001",
+  "field_order": "progressive",
+  "interlace": {
+   "interlaced": false,
+   "top_field_first": false
+  },
+  "color": {
+   "range": "tv",
+   "space": "bt709",
+   "trc": "bt709",
+   "prim": "bt709"
+  },
+  "frames": 15752,
+  "timecode": null,
+  "audio": [
+   {
+    "index": 1,
+    "ch": 2,
+    "rate": 44100,
+    "start": 0
+   }
+  ]
+ },
+ "A": {
+  "steps": [
+   {
+    "name": "off_start_first",
+    "n": 0,
+    "wall_ms": 710,
+    "timings": {
+     "setup": 200,
+     "decode": 229,
+     "process": 0,
+     "png": 167,
+     "histogram": 5
+    },
+    "cache": {
+     "result_hit": false,
+     "frames_decoded": 3,
+     "frames_from_cache": 0,
+     "decode_spawns": 1,
+     "session_reuse": 0,
+     "png_encodes": 1,
+     "png_spawns": 1,
+     "cache_mb": 4.6
+    },
+    "applied": false
+   },
+   {
+    "name": "off_mid_seek",
+    "n": 7876,
+    "wall_ms": 361,
+    "timings": {
+     "setup": 1,
+     "decode": 318,
+     "process": 0,
+     "png": 36,
+     "histogram": 5
+    },
+    "cache": {
+     "result_hit": false,
+     "frames_decoded": 3,
+     "frames_from_cache": 0,
+     "decode_spawns": 1,
+     "session_reuse": 0,
+     "png_encodes": 1,
+     "png_spawns": 0,
+     "cache_mb": 9.1
+    },
+    "applied": false
+   },
+   {
+    "name": "off_end_seek",
+    "n": 15750,
+    "wall_ms": 345,
+    "timings": {
+     "setup": 1,
+     "decode": 319,
+     "process": 0,
+     "png": 17,
+     "histogram": 7
+    },
+    "cache": {
+     "result_hit": false,
+     "frames_decoded": 2,
+     "frames_from_cache": 0,
+     "decode_spawns": 1,
+     "session_reuse": 0,
+     "png_encodes": 1,
+     "png_spawns": 0,
+     "cache_mb": 11.7
+    },
+    "applied": false
+   },
+   {
+    "name": "off_mid_repeat",
+    "n": 7876,
+    "wall_ms": 3,
+    "timings": {
+     "result_cache": 1
+    },
+    "cache": {
+     "result_hit": true,
+     "frames_decoded": 0,
+     "frames_from_cache": 0,
+     "decode_spawns": 0,
+     "session_reuse": 0,
+     "png_encodes": 0,
+     "png_spawns": 0,
+     "cache_mb": 11.7
+    },
+    "applied": false
+   },
+   {
+    "name": "on_mid_first",
+    "n": 7876,
+    "wall_ms": 510,
+    "timings": {
+     "setup": 2,
+     "decode": 0,
+     "process": 447,
+     "png": 46,
+     "histogram": 7
+    },
+    "cache": {
+     "result_hit": false,
+     "frames_decoded": 0,
+     "frames_from_cache": 1,
+     "decode_spawns": 0,
+     "session_reuse": 0,
+     "png_encodes": 1,
+     "png_spawns": 0,
+     "cache_mb": 13.6
+    },
+    "applied": true
+   },
+   {
+    "name": "on_mid_repeat",
+    "n": 7876,
+    "wall_ms": 3,
+    "timings": {
+     "result_cache": 1
+    },
+    "cache": {
+     "result_hit": true,
+     "frames_decoded": 0,
+     "frames_from_cache": 0,
+     "decode_spawns": 0,
+     "session_reuse": 0,
+     "png_encodes": 0,
+     "png_spawns": 0,
+     "cache_mb": 13.6
+    },
+    "applied": true
+   },
+   {
+    "name": "on_mid_value_change",
+    "n": 7876,
+    "wall_ms": 365,
+    "timings": {
+     "setup": 1,
+     "decode": 0,
+     "process": 307,
+     "png": 44,
+     "histogram": 8
+    },
+    "cache": {
+     "result_hit": false,
+     "frames_decoded": 0,
+     "frames_from_cache": 1,
+     "decode_spawns": 0,
+     "session_reuse": 0,
+     "png_encodes": 1,
+     "png_spawns": 0,
+     "cache_mb": 15.5
+    },
+    "applied": true
+   },
+   {
+    "name": "on_start",
+    "n": 0,
+    "wall_ms": 428,
+    "timings": {
+     "setup": 1,
+     "decode": 0,
+     "process": 362,
+     "png": 53,
+     "histogram": 8
+    },
+    "cache": {
+     "result_hit": false,
+     "frames_decoded": 0,
+     "frames_from_cache": 1,
+     "decode_spawns": 0,
+     "session_reuse": 0,
+     "png_encodes": 1,
+     "png_spawns": 0,
+     "cache_mb": 17.4
+    },
+    "applied": true
+   },
+   {
+    "name": "on_end",
+    "n": 15750,
+    "wall_ms": 433,
+    "timings": {
+     "setup": 1,
+     "decode": 0,
+     "process": 344,
+     "png": 21,
+     "histogram": 8
+    },
+    "cache": {
+     "result_hit": false,
+     "frames_decoded": 0,
+     "frames_from_cache": 1,
+     "decode_spawns": 0,
+     "session_reuse": 0,
+     "png_encodes": 1,
+     "png_spawns": 0,
+     "cache_mb": 18.8
+    },
+    "applied": true
+   }
+  ],
+  "cancel": {
+   "outcome": "CANCELLED",
+   "settle_ms": 18
+  },
+  "stats": {
+   "client": {
+    "sent": 10,
+    "superseded": 0,
+    "cancelled": 1,
+    "worker_restarts": 0,
+    "worker_failures": 0
+   },
+   "worker": {
+    "requests": 10,
+    "result_hits": 2,
+    "decode_spawns": 4,
+    "session_reuse": 0,
+    "frames_decoded": 8,
+    "frames_from_cache": 4,
+    "png_encodes": 7,
+    "png_spawns": 1,
+    "png_fallbacks": 0,
+    "bytes_copied": 11059200,
+    "scope_computes": 0,
+    "cancelled": 0,
+    "cache": {
+     "budget_mb": 978,
+     "mb": 18.8,
+     "peak_mb": 18.8,
+     "bytes": 19693406,
+     "peak_bytes": 19693406,
+     "entries": 21,
+     "evictions": 0,
+     "evicted_mb": 0,
+     "kinds": {
+      "result": {
+       "hits": 2,
+       "misses": 8,
+       "entries": 7,
+       "mb": 7.1
+      },
+      "frame": {
+       "hits": 4,
+       "misses": 4,
+       "entries": 8,
+       "mb": 10.5
+      },
+      "png": {
+       "hits": 4,
+       "misses": 3,
+       "entries": 3,
+       "mb": 1.2
+      },
+      "hist": {
+       "hits": 4,
+       "misses": 3,
+       "entries": 3,
+       "mb": 0
+      }
+     }
+    },
+    "session": null
+   }
+  }
+ },
+ "B": {
+  "steps": [
+   {
+    "name": "off_start_first",
+    "n": 0,
+    "wall_ms": 272,
+    "export_ms": 267,
+    "png_bytes": 961224,
+    "png": "1280x720@8"
+   },
+   {
+    "name": "off_mid_seek",
+    "n": 7876,
+    "wall_ms": 411,
+    "export_ms": 406,
+    "png_bytes": 953989,
+    "png": "1280x720@8"
+   },
+   {
+    "name": "off_end_seek",
+    "n": 15750,
+    "wall_ms": 719,
+    "export_ms": 704,
+    "png_bytes": 44592,
+    "png": "1280x720@8"
+   },
+   {
+    "name": "off_mid_repeat",
+    "n": 7876,
+    "wall_ms": 94,
+    "export_ms": 81,
+    "png_bytes": 953989,
+    "png": "1280x720@8"
+   },
+   {
+    "name": "on_mid_first",
+    "n": 7876,
+    "wall_ms": 1408,
+    "setup_decode_ms": 831,
+    "process_ms": 477,
+    "png_ms": 99,
+    "applied": true,
+    "steps": [
+     "wb"
+    ]
+   },
+   {
+    "name": "on_mid_repeat",
+    "n": 7876,
+    "wall_ms": 573,
+    "setup_decode_ms": 1,
+    "process_ms": 517,
+    "png_ms": 55,
+    "applied": true,
+    "steps": [
+     "wb"
+    ]
+   },
+   {
+    "name": "on_mid_value_change",
+    "n": 7876,
+    "wall_ms": 351,
+    "setup_decode_ms": 0,
+    "process_ms": 317,
+    "png_ms": 33,
+    "applied": true,
+    "steps": [
+     "wb"
+    ]
+   },
+   {
+    "name": "on_start",
+    "n": 0,
+    "wall_ms": 722,
+    "setup_decode_ms": 355,
+    "process_ms": 330,
+    "png_ms": 37,
+    "applied": true,
+    "steps": [
+     "wb"
+    ]
+   },
+   {
+    "name": "on_end",
+    "n": 15750,
+    "wall_ms": 328,
+    "setup_decode_ms": 183,
+    "process_ms": 131,
+    "png_ms": 14,
+    "applied": true,
+    "steps": [
+     "wb"
+    ]
+   },
+   {
+    "name": "on_mid_again_for_compare",
+    "n": 7876,
+    "wall_ms": 401,
+    "setup_decode_ms": 0,
+    "process_ms": 356,
+    "png_ms": 45,
+    "applied": true,
+    "steps": [
+     "wb"
+    ]
+   }
+  ],
+  "session_start_ms": 176,
+  "server": {
+   "name": "filmcraft",
+   "version": "0.6.0"
+  },
+  "open_ms": 21,
+  "opened": {
+   "item": 1
+  },
+  "source_inspect": {
+   "end": 133508709734400,
+   "fps": 29.97002997002997,
+   "item": 1,
+   "markIn": null,
+   "markOut": null,
+   "markers": [],
+   "media": 1,
+   "playhead": 0,
+   "start": 0,
+   "subclip": null
+  },
+  "perf_after_off": {
+   "cacheBudgetMB": 1073.741824,
+   "cacheHitRate": 0.25,
+   "cacheHits": 1,
+   "cacheMB": 402.2784,
+   "cacheMisses": 3,
+   "decodeMs": 1013.8483,
+   "decodeMsPerSample": 2.8720915014164308,
+   "draftFrames": 0,
+   "evicted": 32,
+   "framesDecoded": 323,
+   "h264Threads": 8,
+   "hardware": {
+    "backend": "Media Foundation",
+    "declined": 0,
+    "enabled": true,
+    "fallbacks": 0,
+    "frames": 323,
+    "sessions": 1,
+    "softwareFrames": 0
+   },
+   "liveDecoders": 1,
+   "planePoolMB": 23.5008,
+   "planesReused": 45,
+   "requests": 4,
+   "samplesDecoded": 353,
+   "samplesSkipped": 0,
+   "seeks": 3
+  },
+  "rgb_to_yuv_ms": {
+   "n": 3,
+   "median": 221
+  },
+  "perf_after_on": {
+   "cacheBudgetMB": 1073.741824,
+   "cacheHitRate": 0.42857142857142855,
+   "cacheHits": 3,
+   "cacheMB": 402.2784,
+   "cacheMisses": 4,
+   "decodeMs": 1017.9177,
+   "decodeMsPerSample": 2.7736177111716622,
+   "draftFrames": 0,
+   "evicted": 33,
+   "framesDecoded": 324,
+   "h264Threads": 8,
+   "hardware": {
+    "backend": "Media Foundation",
+    "declined": 0,
+    "enabled": true,
+    "fallbacks": 0,
+    "frames": 324,
+    "sessions": 1,
+    "softwareFrames": 0
+   },
+   "liveDecoders": 1,
+   "planePoolMB": 23.5008,
+   "planesReused": 48,
+   "requests": 7,
+   "samplesDecoded": 367,
+   "samplesSkipped": 0,
+   "seeks": 4
+  },
+  "switch": {
+   "first_done_ms": 253,
+   "open_other_done_ms": 248,
+   "note": "mcp 요청은 한 줄씩 순서대로 — 진행 중 디코드 취소 명령 없음(같은 파일 다시 열기로 측정)"
+  }
+ },
+ "fidelity": {
+  "start": {
+   "n": 0,
+   "same_n": {
+    "y": {
+     "mae": 0.8556,
+     "max": 29,
+     "mae_even_rows": 0.8559,
+     "mae_odd_rows": 0.8554
+    },
+    "cb": {
+     "mae": 0.3799,
+     "max": 31
+    },
+    "cr": {
+     "mae": 0.8358,
+     "max": 34
+    },
+    "depth": 8
+   },
+   "prev": null,
+   "next": 4.1601
+  },
+  "mid": {
+   "n": 7876,
+   "same_n": {
+    "y": {
+     "mae": 0.5238,
+     "max": 20,
+     "mae_even_rows": 0.5243,
+     "mae_odd_rows": 0.5233
+    },
+    "cb": {
+     "mae": 0.0653,
+     "max": 7
+    },
+    "cr": {
+     "mae": 0.1274,
+     "max": 10
+    },
+    "depth": 8
+   },
+   "prev": 13.2946,
+   "next": 13.5984
+  },
+  "end": {
+   "n": 15750,
+   "same_n": {
+    "y": {
+     "mae": 0.0324,
+     "max": 20,
+     "mae_even_rows": 0.0328,
+     "mae_odd_rows": 0.0319
+    },
+    "cb": {
+     "mae": 0,
+     "max": 0
+    },
+    "cr": {
+     "mae": 0,
+     "max": 0
+    },
+    "depth": 8
+   },
+   "prev": 0.0331,
+   "next": 0.0328
+  },
+  "processed_mid_A_vs_B": {
+   "y": {
+    "mae": 0.5238,
+    "max": 20,
+    "mae_even_rows": 0.5243,
+    "mae_odd_rows": 0.5233
+   },
+   "cb": {
+    "mae": 0.0752,
+    "max": 7
+   },
+   "cr": {
+    "mae": 0.1342,
+    "max": 10
+   },
+   "depth": 8
+  },
+  "processed_changed_vs_orig_A": {
+   "mae": 0.0277,
+   "max": 1,
+   "mae_even_rows": 0.0277,
+   "mae_odd_rows": 0.0277
+  }
+ },
+ "resources": {
+  "processes": [
+   {
+    "pid": 20464,
+    "name": "ffmpeg.exe",
+    "cpu_s": 0.14,
+    "ws_mb": 21,
+    "peak_mb": 23
+   },
+   {
+    "pid": 8780,
+    "name": "filmcraft-cli.exe",
+    "cpu_s": 1.05,
+    "ws_mb": 464,
+    "peak_mb": 499
+   },
+   {
+    "pid": 12616,
+    "name": "ffmpeg.exe",
+    "cpu_s": 0.31,
+    "ws_mb": 21,
+    "peak_mb": 23
+   },
+   {
+    "pid": 19544,
+    "name": "powershell.exe",
+    "cpu_s": 1.16,
+    "ws_mb": 79,
+    "peak_mb": 79
+   }
+  ],
+  "node_cpu_s": 3.58,
+  "node_rss_mb": 200,
+  "node_peak_rss_mb": 205
+ },
+ "sha256_after": "37870b5c418415e17dcbbb9d0c3a30d6ab1b3388e3173654b41d59bd49ce9f80",
+ "source_unchanged": true,
+ "finished": "2026-10-28T00:15:08.637Z"
+}

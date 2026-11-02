@@ -26,9 +26,16 @@ import { EngineError, findTool } from './tools.mjs';
 export async function makeContext() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nrs-test-'));
   const fx = await makeFixtures(path.join(dir, 'fixtures'));
+  settleFiles(Object.values(fx.files));
   return { dir, ...fx };
 }
-export const cleanupContext = (ctx) => fs.rmSync(ctx.dir, { recursive: true, force: true });
+// 시험 원본을 '기록이 끝난 파일'로(내용 변경 시각 1시간 전) — 방금 쓴 파일은 출력 재사용이 상태 지문을 믿지 않고 렌더한다(D-093)
+export function settleFiles(files) {
+  const t = new Date(Date.now() - 3600e3);
+  for (const f of files) fs.utimesSync(f, t, t);
+}
+// Windows: 방금 끝난 ffmpeg·작업자가 파일을 잠깐 쥐고 있으면 EPERM/EBUSY — 전체 시험 부하에서 정리만 실패하던 것(2026-11-02)
+export const cleanupContext = (ctx) => fs.rmSync(ctx.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 
 async function projectFor(ctx, file, mutate) {
   const p = createProject('test');
@@ -333,7 +340,7 @@ export const CHECKS = [
       const out = path.join(ctx.dir, 'cancel.wav');
       const ac = new AbortController();
       ac.abort();
-      await assert.rejects(renderProject(p, out, { signal: ac.signal }), (e) => e.code === 'CANCELLED' || e.name === 'AbortError');
+      await assert.rejects(renderProject(p, out, { signal: ac.signal }), (e) => e.code === 'CANCELLED' && e.exitCode === 130);
       assert.ok(!fs.existsSync(out), '취소했는데 출력 파일이 있음');
       const leftovers = fs.readdirSync(ctx.dir).filter((f) => f.includes('.part'));
       assert.equal(leftovers.length, 0, `임시 파일 남음: ${leftovers}`);
@@ -389,12 +396,13 @@ export const CHECKS = [
       assert.ok(rms(q2.channels[0], seg(0.2), seg(1.3)) < rms(o2.channels[0], seg(0.2), seg(1.3)), '잡음 구간이 줄지 않음');
       assert.equal(on.peaks.orig.length, on.peaks.processed.length);
       // 잡음 샘플이 미리듣기 구간 밖이면 둘을 포함해 처리한 뒤 잘라 낸다 → 같은 잡음 프로파일로 처리한 결과와 같아야 한다
+      // far의 디코드 구간 = 잡음 샘플 시작 − 여유 0.1초(preview.mjs NP_PAD_SEC) ~ 7초. wide도 같은 구간(0.1~7초)이어야 STFT 프레임 위치가 같다
       const far = await previewAudio(p, { start: 3, duration: 4, outDir: path.join(ctx.dir, 'pv_far') });
-      const wide = await previewAudio(p, { start: 0.2, duration: 6.8, outDir: path.join(ctx.dir, 'pv_wide') });
+      const wide = await previewAudio(p, { start: 0.1, duration: 6.9, outDir: path.join(ctx.dir, 'pv_wide') });
       const fq = await decodePcm(far.files.processed), wq = await decodePcm(wide.files.processed);
       assert.equal(fq.channels[0].length, 4 * SR);
       let farErr = 0;
-      for (let i = 0; i < fq.channels[0].length; i++) farErr = Math.max(farErr, Math.abs(fq.channels[0][i] - wq.channels[0][Math.round(2.8 * SR) + i]));
+      for (let i = 0; i < fq.channels[0].length; i++) farErr = Math.max(farErr, Math.abs(fq.channels[0][i] - wq.channels[0][Math.round(2.9 * SR) + i]));
       assert.ok(farErr < 1e-6, `구간 밖 잡음 샘플 미리듣기 결과가 다름(${farErr})`);
       return { off_identical: true, sum_error: maxErr, noise_gap_db: [db(rms(o2.channels[0], seg(0.2), seg(1.3))).toFixed(1), db(rms(q2.channels[0], seg(0.2), seg(1.3))).toFixed(1)] };
     },

@@ -1,0 +1,20 @@
+{
+  "source_bytes": 308023472,
+  "output_bytes": 308023502,
+  "effects": "all OFF (default)",
+  "render_ms": 7392,
+  "reuse_check_ms": [
+    3725,
+    3015,
+    3665,
+    2934,
+    2898
+  ],
+  "reuse_check_median_ms": 3015,
+  "breakdown": {
+    "stat_bigint_one_file_us": 211,
+    "output_sha256_ms": 1324,
+    "source_sha256_ms": 1333
+  },
+  "note": "reuse = stat x2 + output SHA-256 + source SHA-256 (+ tone-match refs, none here). Same OS cache state (warm) for all reuse runs."
+}

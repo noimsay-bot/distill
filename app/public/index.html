@@ -41,8 +41,9 @@
 .clip:hover { background: var(--hover); }
 .clip.sel { border-color: var(--focus); background: var(--hover); }
 .clip.tl { box-shadow: inset 0 -2px 0 var(--render-green); }
-.clip .cthumb { position: relative; aspect-ratio: 16 / 10; background: #000; border-radius: 3px; overflow: hidden; display: grid; place-items: center; }
-.clip .cthumb img { max-width: 100%; max-height: 100%; pointer-events: none; }
+.clip .cthumb { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 3px; overflow: hidden; }
+/* 칸을 영상으로 꽉 채운다(검은 여백 없이 — 16:9가 아닌 영상은 가장자리를 조금 잘라 보임) */
+.clip .cthumb img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .clip .tc { position: absolute; right: 3px; bottom: 2px; font: 9px var(--mono); color: #fff; text-align: right; line-height: 1.2; text-shadow: 0 0 2px #000, 0 0 2px #000; }
 .clip .badges { position: absolute; left: 3px; top: 2px; display: flex; gap: 2px; }
 .clip .nm { font-size: 11px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -72,7 +73,7 @@
 .viewer img { object-fit: fill; }
 .viewer video { object-fit: contain; background: #000; }
 /* 복구 모드 재생 중에만 영상을 보인다(정지하면 프레임 미리보기로 돌아감) */
-#srcVideo, #recVideo { display: none; }
+#srcVideo, #recVideo, #pvVideo { display: none; }
 #viewer.playing #srcVideo { display: block; }
 #pviewer.playing #recVideo { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 #pviewer.playing .wipe { display: none !important; }
@@ -133,7 +134,7 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
 .vt { display: none; }
 .vt.on { display: block; }
 .keybox { margin-top: 8px; padding: 6px 8px 8px; background: var(--control-well); border: 1px solid var(--field-border); border-radius: var(--radius-sm); }
-.pdesc { grid-column: 1 / -1; font-size: 10.5px; color: var(--text-faint); line-height: 1.35; margin: -1px 0 1px; }
+.pdesc { grid-column: 1 / -1; font-size: 12px; color: var(--text-faint); line-height: 1.55; margin: 0 0 3px; }
 /* 자동 복구: 먼저 누르는 큰 버튼 */
 .autobtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 10px 0 4px; padding: 10px 12px; border: 0; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 700; color: #fff; background: linear-gradient(180deg, #3f7ce8, #2f6bdf); box-shadow: 0 0 0 1px #5794ec inset, 0 2px 8px rgba(47,107,223,.35); }
 .autobtn:hover { background: linear-gradient(180deg, #4a88f0, #3574e6); }
@@ -203,9 +204,12 @@ body.mode-restore .only-edit, body.mode-export .only-edit { display: none !impor
 .pgroup { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .pgroup > .fc-panel { flex: 1; }
 .pgroup > .fc-panel:not(.gon) { display: none; }
+/* 오른쪽 위 묶음: 효과 컨트롤은 복구에만 — 편집·가져오기에서는 고른 탭과 상관없이 속성 */
+body:not(.mode-restore) #gSide > #pPalette { display: flex; }
 body.mode-edit #pSource { display: flex; }
 .fc-tabs .gtab .listen { margin-left: 6px; }
-.subbar { display: flex; gap: 6px; align-items: center; height: 28px; padding: 0 6px; flex: none; border-bottom: 1px solid var(--separator); overflow-x: auto; overflow-y: hidden; }
+.subbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 34px; padding: 4px 6px; flex: none; border-bottom: 1px solid var(--separator); }
+.subbar > * { flex-shrink: 0; white-space: nowrap; }
 .subbar .plabel { margin-right: auto; }
 .fc-tabs.sub { height: 24px; background: #191919; }
 .fc-tabs.sub > button { height: 24px; padding: 0 8px; font-size: 11px; }
@@ -319,7 +323,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           </div>
         </section>
         <section class="fc-panel monitor only-restore gon" id="pPlayer" data-g="src" data-gv="src">
-          <div class="fc-tabs" role="tablist"><button class="gtab on" data-g="src" data-v="src" role="tab">소스 · 원본<span class="listen">듣는 중</span></button><button class="gtab" data-g="src" data-v="fx" role="tab">효과 컨트롤</button></div>
+          <div class="fc-tabs" role="tablist"><span class="tab on">소스 · 원본<span class="listen">듣는 중</span></span></div>
           <div class="subbar">
             <span class="plabel small" title="마스크·기준 카드·클릭 지점은 원본 프레임 좌표로 저장됩니다">마스크</span>
           <div class="seg" id="mTarget" title="편집할 마스크"><button data-id="face1" class="on">인물</button><button data-id="wb1">WB1</button><button data-id="wb2">WB2</button><button data-id="head1" title="흔들림 헤드룸 보호 영역(머리카락·모자까지 머리 전체를 그리세요)">머리</button></div>
@@ -343,144 +347,6 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           <button class="btn small" id="kfDel" title="현재 프레임의 키프레임 삭제">◆ 삭제</button>
           <span class="small muted" id="pickInfo"></span><span class="small" id="maskShare" style="color:#e5b450"></span>
         </div>
-          </div>
-        </section>
-        <section class="fc-panel only-restore" id="pFx" data-g="src" data-gv="fx">
-          <div class="fc-tabs" role="tablist"><button class="gtab" data-g="src" data-v="src" role="tab">소스 · 원본</button><button class="gtab on" data-g="src" data-v="fx" role="tab">효과 컨트롤</button>
-            <div class="tools"><label class="small row" style="gap:4px" title="효과마다 붙은 설명 문단을 보입니다"><input type="checkbox" id="fxDesc">설명</label></div></div>
-          <div class="fc-tabs sub" id="fxTabs">
-            <button data-t="audio" class="on">음성</button><button data-t="expo">노출</button><button data-t="dn">노이즈</button><button data-t="stab">흔들림</button><button data-t="wb">WB</button>
-          </div>
-          <div class="fc-body">
-          <div class="vt on" data-tab="audio">
-            <button class="autobtn" data-auto="audio"><span class="ico">✦</span>자동 복구 (음성)</button>
-            <div class="autonote" id="autoNote_audio"></div>
-            <div class="step2">자동 복구 뒤 필요하면 아래에서 세세하게 조정하세요.</div>
-            <div class="fx-head"><input type="checkbox" id="aEnabled" disabled><b>음성 복구 사용</b><select id="aAlgo" class="tools" title="감쇠 알고리즘"><option value="nrs-spectral-attenuation-2">v2 (MCRA + log-MMSE)</option><option value="nrs-spectral-attenuation-1">v1 (파워 차감, 예전 프로젝트)</option></select></div>
-            <div class="sect">처리할 채널</div>
-            <div class="chans" id="aChans"></div>
-            <div class="pdesc" style="margin-top:3px">체크한 채널만 잡음을 줄이고, 나머지 채널은 원본 그대로 둡니다. 채널마다 다른 목소리가 들어 있으면 채널마다 따로 설정합니다 — 파형 위 CH 탭으로 채널을 고르면 아래 값이 그 채널 것이 됩니다. 자동 복구도 켠 채널마다 따로 잽니다.</div>
-            <div class="small" id="aEditCh" style="margin-top:4px"></div>
-            <div class="sect">학습형 음성 분리 <span class="hint">(연구용 · 검증 전)</span></div>
-            <div class="pdesc">로컬에서 DeepFilterNet3를 돌려 말하는 도중 겹친 잡음까지 줄입니다(인터넷 사용 안 함). 기본 '마스크' 방식은 엔진 결과를 보고 원본 소리를 깎기만 합니다(이득 ≤ 1, 원본 위상 그대로 — 소리를 더하지 않음). 일반 잡음 억제이며, <b>주변 사람의 말소리는 잡음이 아니라 말소리로 남습니다</b>(대상 화자 분리는 지원하지 않음). 강하게 하면 작은 말·약한 자음도 함께 줄 수 있으니 '제거 성분'으로 확인하세요.</div>
-            <div class="row" style="flex-wrap:wrap"><select id="sepEngine" title="분리 엔진"><option value="none">끔</option><option value="dfn3">DeepFilterNet3 (연구용)</option></select>
-              <select id="sepMode" title="원본에 쓰는 방법"><option value="mask">마스크 — 원본에서 깎기만 (권장)</option><option value="direct">직접 — 엔진 출력 그대로 (연구)</option></select></div>
-            <div id="sepParams"></div>
-            <div class="small" id="sepStatus"></div>
-            <div id="aParams"></div>
-            <div class="sect">음량 (분리·잡음 감소 뒤, 원음 혼합 앞)</div>
-            <div class="pdesc">셋 다 따로 켭니다. 넓은 대역 음량만 바꾸고 소리를 만들지 않습니다. 원음 혼합 0%·바이패스 구간은 원본 그대로입니다.</div>
-            <div id="dynParams"></div>
-            <div class="param"><label for="limitOn"><span>봉우리 제한</span><span class="hint">끄면 제한 없음</span></label><div class="pdesc">샘플 사이 봉우리(트루피크 근사)가 이 값을 넘지 않게 앞서 살짝 줄입니다. 실제 트루피크는 라우드니스 표에서 확인하세요.</div>
-              <div class="row"><input type="checkbox" id="limitOn"> 상한 <input type="number" id="limitDb" min="-20" max="0" step="0.5" style="width:60px"> dBTP</div></div>
-            <div class="sect">잡음 샘플 구간</div>
-            <div class="pdesc">말소리 없이 잡음만 있는 구간. 이 구간의 소리를 "잡음"으로 보고 전체에서 그만큼 줄입니다. 없으면 자동으로 추정합니다.</div>
-            <div class="ranges" id="npBox"></div>
-            <div class="sect">바이패스 구간 (원음 그대로)</div>
-            <div class="pdesc">처리하지 않고 원음을 그대로 둘 구간. 처리 때문에 말이 어색해진 곳에 씁니다.</div>
-            <div class="ranges" id="bpBox"></div>
-            <div class="row" style="margin-top:6px;flex-wrap:wrap">
-              <button class="btn small" id="setNp" disabled>선택 → 잡음 샘플</button>
-              <button class="btn small" id="addBp" disabled>선택 → 바이패스</button>
-            </div>
-            <div class="pdesc" style="margin-top:3px">레코더의 "음성 파형"에서 구간을 드래그해 고른 뒤 누르세요.</div>
-            <div class="sect">구간별 강도 (키프레임)</div>
-            <div class="pdesc">시간에 따라 잡음 감쇠 강도를 바꿉니다(예: 차가 지나가는 동안만 세게). 키프레임 사이는 직선으로 이어지고, 처음 앞·마지막 뒤는 그 값을 씁니다. 키프레임이 있으면 위 '잡음 감쇠 강도' 슬라이더 대신 이 값들을 씁니다. 파형 위 노란 눈금이 키프레임 위치입니다.</div>
-            <div class="ranges" id="skBox"></div>
-            <div class="row" style="margin-top:6px;flex-wrap:wrap">
-              <button class="btn small" id="addSk" disabled>재생 위치에 키프레임</button>
-              <button class="btn small" id="clearSk" disabled>키프레임 모두 지우기</button>
-            </div>
-            <div class="sect">EQ (사용자가 지정한 경우만)</div>
-            <div class="pdesc">특정 주파수를 올리거나 내립니다. 먹먹하면 3kHz를 1~3dB, 웅웅거리면 250Hz를 1~3dB 내리는 정도로 조금만 쓰세요(자동 복구는 측정해서 필요할 때만 제안). 올리면 잡음도 함께 커지고 클리핑에 주의하세요.</div>
-            <div class="ranges" id="eqBox"></div>
-            <div class="sect" style="margin-top:8px" title="다른 때 녹음한 음성(예: 다시 읽은 한 문장)을 기준 음성의 음색·크기에 맞춥니다. 말소리 구간의 평균 스펙트럼 차이로 EQ(±12dB)와 음량을 정해 클립 전체에 똑같이 겁니다. 소리를 만들지 않습니다.">톤 맞추기 (기준 음성)</div>
-            <div class="ranges" id="matchBox"></div>
-            <div class="row" style="margin-top:4px"><button class="btn small" id="setMatch" disabled>기준 파일…</button><button class="btn small" id="clearMatch" disabled>지우기</button></div>
-            <div class="row" style="margin-top:6px"><button class="btn small" id="addEq" disabled>+ EQ 밴드</button><button class="btn small" id="resetAudio" disabled style="margin-left:auto">기본값</button></div>
-            <div class="hint" style="margin-top:8px">잡음 처리는 감쇠만 합니다(이득 ≤ 1, 학습형 분리 '직접' 방식은 예외 — 연구용). 녹음되지 않은 말이나 소리를 만들지 않으며, 잡음에 완전히 묻힌 말은 되살릴 수 없습니다. 근접 마이크로 녹음한 것과 같아진다는 보장은 없습니다.</div>
-          </div>
-          <div class="vt" data-tab="expo">
-            <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
-            <div class="vbody">
-              <button class="autobtn" data-auto="expo"><span class="ico">✦</span>자동 복구 (인물 노출)</button>
-              <div class="autonote" id="autoNote_expo"></div>
-              <div class="step2">자동 복구 뒤 마스크를 얼굴에 맞게 옮기고 값을 조정하세요.</div>
-              <div class="row" style="margin-top:6px;gap:6px"><button class="btn small" id="faceAuto" title="클립 전체에서 가장 큰 얼굴을 찾아 따라가는 타원 마스크를 만듭니다">얼굴 자동 마스크</button><button class="btn small" id="facePick" title="플레이어에서 따라갈 얼굴을 클릭합니다">얼굴 골라서</button><button class="btn small" id="faceCancel" style="display:none">취소</button></div>
-              <div class="pdesc">Windows 내장 얼굴 검출기로 얼굴 위치만 찾습니다(누구인지 판별하지 않음). 놓친 구간은 마지막 위치를 유지하고 알려 줍니다. 경계 부드럽게(Feather)는 얼굴 폭의 25%로 맞추며 아래에서 조절합니다.</div>
-              <div class="autonote" id="faceNote"></div>
-              <div class="fx-head"><input type="checkbox" id="eEnabled"><b>인물 노출 사용</b><select id="eAlgo" class="tools" title="노출 알고리즘"><option value="nrs-masked-exposure-3">v3 (원본 기준 마스크·얼굴 중심)</option><option value="nrs-masked-exposure-2">v2 (예전 프로젝트)</option></select></div>
-              <label class="enable" id="assumeBox" style="margin-top:8px;display:none"><input type="checkbox" id="eAssume"><span><b>BT.709 감마로 간주</b><br><span class="hint">원본에 전송 특성 정보가 없습니다. 직접 선택해야 계산·렌더합니다.</span></span></label>
-              <div class="pdesc" style="margin-top:6px">마스크: 플레이어(원본)에서 "인물"을 고르고 얼굴·상반신을 드래그해 그립니다. 마스크 밖은 바뀌지 않습니다.</div>
-              <div id="eParams"></div>
-              <div class="keybox" id="key_face1"></div>
-              <div class="sect">밝기 분포 (마스크 안, Y')</div>
-              <canvas id="histo" style="width:100%;height:56px;background:var(--plot-bg);border-radius:4px"></canvas>
-              <div class="hint"><span style="color:var(--orig)">■</span> 원본 <span style="color:var(--proc)">■</span> 처리</div>
-            </div>
-          </div>
-          <div class="vt" data-tab="dn">
-            <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
-            <div class="vbody">
-              <button class="autobtn" data-auto="dn"><span class="ico">✦</span>자동 복구 (영상 노이즈)</button>
-              <div class="autonote" id="autoNote_dn"></div>
-              <div class="step2">자동 복구 뒤 필요하면 아래에서 세세하게 조정하세요.</div>
-              <div class="fx-head"><input type="checkbox" id="dEnabled"><b>영상 노이즈 감소 사용</b><select id="dAlgo" class="tools" title="노이즈 알고리즘"><option value="nrs-temporal-spatial-2">v2 (움직임 정렬·디테일 보호)</option><option value="nrs-temporal-spatial-1">v1 (예전 프로젝트 — 같은 자리 이웃)</option></select></div>
-              <div id="dParams"></div>
-              <div class="param"><label for="dRadius"><span>시간축 반경 (앞뒤 프레임 수)</span></label>
-                <div class="pdesc">앞뒤 몇 프레임까지 같은 자리 값을 섞을지. 클수록 잡음이 더 줄지만 처리 시간이 늘어납니다. 0이면 한 프레임 안에서만 처리합니다.</div>
-                <select id="dRadius"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></div>
-              <div class="hint" style="margin-top:8px">실제 값을 섞기만 합니다. 움직이는 곳과 장면 전환은 섞지 않고, 인터레이스는 같은 필드끼리만 섞습니다.</div>
-            </div>
-          </div>
-          <div class="vt" data-tab="stab">
-            <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
-            <div class="vbody">
-              <button class="autobtn" data-auto="stab"><span class="ico">✦</span>자동 복구 (흔들림 분석)</button>
-              <div class="autonote" id="autoNote_stab"></div>
-              <div class="row" style="margin-top:5px"><button class="btn small" id="stabCancel" style="display:none">분석 취소</button></div>
-              <div class="step2">자이로가 없는 영상의 기존 픽셀만 이동합니다. 분석 뒤 원본/결과와 화면 가장자리를 확인하세요.</div>
-              <div class="fx-head"><input type="checkbox" id="sEnabled"><b>흔들림 보정 사용</b><select id="sAlgo" class="tools" title="경로 계획"><option value="nrs-stabilize-3">v3 (헤드룸 보호·의도 동작 보존, 제외 구간 고정 크롭)</option><option value="nrs-stabilize-2">v2 (예전 프로젝트)</option><option value="nrs-stabilize-1">v1 (예전 프로젝트)</option></select></div>
-              <div class="v2only">
-                <label class="enable" style="margin-top:4px"><input type="checkbox" id="sHeadroom"><span><b>헤드룸 보호</b> (기본 켬)<br><span class="hint">머리(머리카락·모자 포함) 위 여백을 원본보다 줄이지 않습니다. 얼굴 검출이 없는 구간은 위 가장자리를 자르지 않습니다. 플레이어에서 "머리" 마스크로 보호 영역을 직접 그릴 수 있습니다.</span></span></label>
-                <label class="enable"><input type="checkbox" id="sAbsent"><span>이 클립에는 사람이 없음(직접 확인) <span class="hint">— 켜면 머리 위 여백 검사를 하지 않습니다</span></span></label>
-                <label class="enable"><input type="checkbox" id="sAutoIntent"><span>급한 팬·틸트·줌 자동으로 보정 제외 <span class="hint">— 의도한 카메라 동작은 그대로 둡니다</span></span></label>
-                <div class="sect">보정 제외 구간 (의도한 동작)</div>
-                <div class="ranges" id="sExBox"></div>
-                <div class="row" style="margin-top:4px"><button class="btn small" id="sExAdd">작업 구간(I~O) → 보정 제외</button></div>
-                <div class="small" id="sPlanInfo" style="margin-top:4px"></div>
-              </div>
-              <div class="param"><label for="sMode"><span>모드</span></label><div class="pdesc">부드러운 이동은 패닝을 유지하고, 고정은 삼각대처럼 화면을 고정하려고 합니다.</div><select id="sMode"><option value="smooth">부드러운 이동</option><option value="tripod">고정</option></select></div>
-              <div class="row" style="margin:4px 0 6px" title="어깨에 메고 걸으며 찍은 영상처럼 위아래 출렁임이 큰 클립용. 평활 3초 · 세로 보정 강화 100 · 최대 크롭 12%(화면이 약 10% 확대될 수 있음). 실제 0156CB에서 느린 세로 출렁임 16 → 8px(D-070).">
-                <span class="hint" style="margin-right:6px">프리셋</span><button class="btn small" id="stabPresetSmooth">더 부드럽게 (걷기 촬영)</button>
-              </div>
-              <div id="sParams"></div>
-              <div class="sect">카메라 경로 (X 위 · Y 아래)</div>
-              <canvas id="stabGraph" style="width:100%;height:130px;background:var(--plot-bg);border-radius:4px"></canvas>
-              <div class="hint" id="stabSummary">분석 전</div>
-              <div class="hint">주황: 원본 · 청록: 평활 경로. 확대·크롭으로 비는 테두리를 제거하며 새 픽셀을 채우지 않습니다.</div>
-            </div>
-          </div>
-          <div class="vt" data-tab="wb">
-            <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
-            <div class="vbody">
-              <button class="autobtn" data-auto="wb"><span class="ico">✦</span>자동 복구 (화이트밸런스)</button>
-              <div class="autonote" id="autoNote_wb"></div>
-              <div class="step2">자동 복구 뒤 조명이 섞인 곳은 영역(WB1·WB2)으로 따로 맞추세요.</div>
-              <div class="fx-head"><input type="checkbox" id="wEnabled"><b>화이트밸런스 사용</b><select id="wAlgo" class="tools" title="계산 방식: v2는 원본 감마 곡선을 정확히 따라 어두운 곳까지 맞습니다. v1은 예전 프로젝트를 같은 결과로 다시 렌더할 때만."><option value="nrs-white-balance-2">v2 (정확한 감마 곡선)</option><option value="nrs-white-balance-1">v1 (근사, 예전 프로젝트)</option></select></div>
-              <label class="enable" id="wAssumeBox" style="margin-top:8px;display:none"><input type="checkbox" id="wAssume"><span><b>BT.709로 간주</b><br><span class="hint">원본에 색 행렬·감마 정보가 없습니다. 직접 선택해야 계산·렌더합니다.</span></span></label>
-              <div id="wbCard" class="card-panel" style="display:none">
-                <div class="small" id="wbCardInfo"></div>
-                <div class="pdesc">플레이어의 상자를 <b>실제로 흰색·회색인 물체이며, 기준으로 삼을 조명을 받고 있는 영역</b> 위에 놓으세요(끌어 옮기기·모서리로 크기). 상자 아래 원본 픽셀을 잽니다 — 화면의 카드가 빛을 재는 것은 아닙니다. 노란 벽처럼 색이 있는 물체를 고르면 그 색이 지워지고, 얼굴은 기준이 아닙니다.</div>
-                <div class="row"><button class="btn small primary" id="wbMeasure">기준 측정</button><button class="btn small" id="wbCardClose">카드 닫기</button></div>
-              </div>
-              <div id="wbProp" class="card-panel" style="display:none"></div>
-              <div id="wbBlocks"></div>
-              <div class="hint" style="margin-top:8px">선형광 기준 채널 이득(밝기 유지)만 씁니다. 채널이 잘린 곳의 색은 복구할 수 없습니다. 영상만으로 조명색·물체 고유색·카메라 설정 오류를 항상 가를 수는 없어, 촬영 당시 눈으로 본 색을 정확히 되살린다고 보장하지 않습니다.</div>
-            </div>
-          </div>
-          <div class="warnlist" id="vWarn"></div>
-          <div class="status" id="fxStatus"></div>
           </div>
         </section>
       </div>
@@ -515,7 +381,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
         <div class="tools"><div class="seg" id="vab"><button data-k="processed" class="on">처리</button><button data-k="split">분할</button><button data-k="matte" title="편집 중인 마스크의 최종 선택 영역(색상 키 포함)">매트</button><button data-k="wave" title="음성 원본/복구/제거 성분 파형·스펙트로그램과 A/B 재생">음성 파형</button></div></div>
       </div>
       <div class="fc-body">
-        <div class="screen"><div class="viewer" id="pviewer"><img id="frameImg" alt=""><canvas id="recVideo"></canvas><span class="badge-src" id="recLive" style="display:none">재생 중: 원본 영상 · 정지하면 복구 프레임</span><span class="badge-src" id="recBadge" style="display:none"></span><div class="wipe" id="wipe"><img id="wipeImg" alt=""></div><div class="empty faint" id="pviewerEmpty">복구 결과가 여기에 보입니다.</div></div></div>
+        <div class="screen"><div class="viewer" id="pviewer"><img id="frameImg" alt=""><canvas id="recVideo"></canvas><video id="pvVideo" muted playsinline preload="auto"></video><span class="badge-src" id="recLive" style="display:none"></span><span class="badge-src" id="recBadge" style="display:none"></span><div class="wipe" id="wipe"><img id="wipeImg" alt=""></div><div class="empty faint" id="pviewerEmpty">복구 결과가 여기에 보입니다.</div></div></div>
         <div id="recWave">
           <div class="row small muted" style="margin-bottom:4px;flex-wrap:wrap">
             <div class="seg" id="waveCh" title="표시·재생할 채널"></div>
@@ -548,9 +414,152 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
     </section>
       <div class="splitter v" data-split="tc" tabindex="0" role="separator" aria-orientation="vertical" aria-label="프로그램과 속성 경계" title="끌어서 크기 · 두 번 눌러 기본값"></div>
 
-      <!-- 오른쪽 위: 속성(고른 항목 정보) · 스코프 · 라우드니스 -->
-      <section class="fc-panel" id="pPalette">
+      <!-- 오른쪽 위: 복구 = 효과 컨트롤(원본·복구 결과를 보면서 조정) / 속성 · 스코프 · 라우드니스, 편집 = 속성 -->
+      <div class="pgroup" id="gSide">
+        <section class="fc-panel only-restore gon" id="pFx" data-g="side" data-gv="fx">
+        <div class="fc-tabs" role="tablist"><button class="gtab on" data-g="side" data-v="fx" role="tab">효과 컨트롤</button><button class="gtab" data-g="side" data-v="info" role="tab">속성 · 스코프</button>
+          <div class="tools"><label class="small row" style="gap:4px" title="효과마다 붙은 설명 문단을 보입니다"><input type="checkbox" id="fxDesc">설명</label></div></div>
+        <div class="fc-tabs sub" id="fxTabs">
+          <button data-t="audio" class="on">음성</button><button data-t="expo">노출</button><button data-t="dn">노이즈</button><button data-t="stab">흔들림</button><button data-t="wb">WB</button>
+        </div>
+        <div class="fc-body">
+        <div class="vt on" data-tab="audio">
+          <button class="autobtn" data-auto="audio"><span class="ico">✦</span>자동 복구 (음성)</button>
+          <div class="autonote" id="autoNote_audio"></div>
+          <div class="step2">자동 복구 뒤 필요하면 아래에서 세세하게 조정하세요.</div>
+          <div class="fx-head"><input type="checkbox" id="aEnabled" disabled><b>음성 복구 사용</b><select id="aAlgo" class="tools" title="감쇠 알고리즘"><option value="nrs-spectral-attenuation-2">v2 (MCRA + log-MMSE)</option><option value="nrs-spectral-attenuation-1">v1 (파워 차감, 예전 프로젝트)</option></select></div>
+          <div class="sect">처리할 채널</div>
+          <div class="chans" id="aChans"></div>
+          <div class="pdesc" style="margin-top:3px">체크한 채널만 잡음을 줄이고, 나머지 채널은 원본 그대로 둡니다. 채널마다 다른 목소리가 들어 있으면 채널마다 따로 설정합니다 — 파형 위 CH 탭으로 채널을 고르면 아래 값이 그 채널 것이 됩니다. 자동 복구도 켠 채널마다 따로 잽니다.</div>
+          <div class="small" id="aEditCh" style="margin-top:4px"></div>
+          <div class="sect">학습형 음성 분리 <span class="hint">(연구용 · 검증 전)</span></div>
+          <div class="pdesc">로컬에서 DeepFilterNet3를 돌려 말하는 도중 겹친 잡음까지 줄입니다(인터넷 사용 안 함). 기본 '마스크' 방식은 엔진 결과를 보고 원본 소리를 깎기만 합니다(이득 ≤ 1, 원본 위상 그대로 — 소리를 더하지 않음). 일반 잡음 억제이며, <b>주변 사람의 말소리는 잡음이 아니라 말소리로 남습니다</b>(대상 화자 분리는 지원하지 않음). 강하게 하면 작은 말·약한 자음도 함께 줄 수 있으니 '제거 성분'으로 확인하세요.</div>
+          <div class="row" style="flex-wrap:wrap"><select id="sepEngine" title="분리 엔진"><option value="none">끔</option><option value="dfn3">DeepFilterNet3 (연구용)</option></select>
+            <select id="sepMode" title="원본에 쓰는 방법"><option value="mask">마스크 — 원본에서 깎기만 (권장)</option><option value="direct">직접 — 엔진 출력 그대로 (연구)</option></select></div>
+          <div id="sepParams"></div>
+          <div class="small" id="sepStatus"></div>
+          <div id="aParams"></div>
+          <div class="sect">음량 (분리·잡음 감소 뒤, 원음 혼합 앞)</div>
+          <div class="pdesc">셋 다 따로 켭니다. 넓은 대역 음량만 바꾸고 소리를 만들지 않습니다. 원음 혼합 0%·바이패스 구간은 원본 그대로입니다.</div>
+          <div id="dynParams"></div>
+          <div class="param"><label for="limitOn"><span>봉우리 제한</span><span class="hint">끄면 제한 없음</span></label><div class="pdesc">샘플 사이 봉우리(트루피크 근사)가 이 값을 넘지 않게 앞서 살짝 줄입니다. 실제 트루피크는 라우드니스 표에서 확인하세요.</div>
+            <div class="row"><input type="checkbox" id="limitOn"> 상한 <input type="number" id="limitDb" min="-20" max="0" step="0.5" style="width:60px"> dBTP</div></div>
+          <div class="sect">잡음 샘플 구간</div>
+          <div class="pdesc">말소리 없이 잡음만 있는 구간. 이 구간의 소리를 "잡음"으로 보고 전체에서 그만큼 줄입니다. 없으면 자동으로 추정합니다.</div>
+          <div class="ranges" id="npBox"></div>
+          <div class="sect">바이패스 구간 (원음 그대로)</div>
+          <div class="pdesc">처리하지 않고 원음을 그대로 둘 구간. 처리 때문에 말이 어색해진 곳에 씁니다.</div>
+          <div class="ranges" id="bpBox"></div>
+          <div class="row" style="margin-top:6px;flex-wrap:wrap">
+            <button class="btn small" id="setNp" disabled>선택 → 잡음 샘플</button>
+            <button class="btn small" id="addBp" disabled>선택 → 바이패스</button>
+          </div>
+          <div class="pdesc" style="margin-top:3px">레코더의 "음성 파형"에서 구간을 드래그해 고른 뒤 누르세요.</div>
+          <div class="sect">구간별 강도 (키프레임)</div>
+          <div class="pdesc">시간에 따라 잡음 감쇠 강도를 바꿉니다(예: 차가 지나가는 동안만 세게). 키프레임 사이는 직선으로 이어지고, 처음 앞·마지막 뒤는 그 값을 씁니다. 키프레임이 있으면 위 '잡음 감쇠 강도' 슬라이더 대신 이 값들을 씁니다. 파형 위 노란 눈금이 키프레임 위치입니다.</div>
+          <div class="ranges" id="skBox"></div>
+          <div class="row" style="margin-top:6px;flex-wrap:wrap">
+            <button class="btn small" id="addSk" disabled>재생 위치에 키프레임</button>
+            <button class="btn small" id="clearSk" disabled>키프레임 모두 지우기</button>
+          </div>
+          <div class="sect">EQ (사용자가 지정한 경우만)</div>
+          <div class="pdesc">특정 주파수를 올리거나 내립니다. 먹먹하면 3kHz를 1~3dB, 웅웅거리면 250Hz를 1~3dB 내리는 정도로 조금만 쓰세요(자동 복구는 측정해서 필요할 때만 제안). 올리면 잡음도 함께 커지고 클리핑에 주의하세요.</div>
+          <div class="ranges" id="eqBox"></div>
+          <div class="sect" style="margin-top:8px" title="다른 때 녹음한 음성(예: 다시 읽은 한 문장)을 기준 음성의 음색·크기에 맞춥니다. 말소리 구간의 평균 스펙트럼 차이로 EQ(±12dB)와 음량을 정해 클립 전체에 똑같이 겁니다. 소리를 만들지 않습니다.">톤 맞추기 (기준 음성)</div>
+          <div class="ranges" id="matchBox"></div>
+          <div class="row" style="margin-top:4px"><button class="btn small" id="setMatch" disabled>기준 파일…</button><button class="btn small" id="clearMatch" disabled>지우기</button></div>
+          <div class="row" style="margin-top:6px"><button class="btn small" id="addEq" disabled>+ EQ 밴드</button><button class="btn small" id="resetAudio" disabled style="margin-left:auto">기본값</button></div>
+          <div class="hint" style="margin-top:8px">잡음 처리는 감쇠만 합니다(이득 ≤ 1, 학습형 분리 '직접' 방식은 예외 — 연구용). 녹음되지 않은 말이나 소리를 만들지 않으며, 잡음에 완전히 묻힌 말은 되살릴 수 없습니다. 근접 마이크로 녹음한 것과 같아진다는 보장은 없습니다.</div>
+        </div>
+        <div class="vt" data-tab="expo">
+          <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
+          <div class="vbody">
+            <button class="autobtn" data-auto="expo"><span class="ico">✦</span>자동 복구 (인물 노출)</button>
+            <div class="autonote" id="autoNote_expo"></div>
+            <div class="step2">자동 복구 뒤 마스크를 얼굴에 맞게 옮기고 값을 조정하세요.</div>
+            <div class="row" style="flex-wrap:wrap"><label><input type="checkbox" id="eFixed">보정 영역 화면 고정 · 부드러운 노출</label><button class="btn small" id="eSetReference">현재 화면을 기준으로</button></div>
+            <div class="pdesc">위치·모양·피부 경계를 기준 프레임에 고정합니다. 밝기 변화에는 보정량만 천천히 적응합니다. 인물이 영역 밖으로 이동하면 영역을 직접 다시 지정하세요.</div>
+            <label class="row">노출 적응 시간 <input id="eAdaptation" type="number" min="0.25" max="5" step="0.25" value="1.5" style="width:65px">초 <span id="eReference" class="hint"></span></label>
+            <div class="row" style="margin-top:6px;gap:6px"><button class="btn small" id="faceAuto" title="클립 전체에서 가장 큰 얼굴을 찾아 따라가는 타원 마스크를 만듭니다">얼굴 자동 마스크</button><button class="btn small" id="facePick" title="플레이어에서 따라갈 얼굴을 클릭합니다">얼굴 골라서</button><button class="btn small" id="faceCancel" style="display:none">취소</button></div>
+            <div class="pdesc">Windows 내장 얼굴 검출기로 얼굴 위치만 찾습니다(누구인지 판별하지 않음). 놓친 구간은 마지막 위치를 유지하고 알려 줍니다. 경계 부드럽게(Feather)는 얼굴 폭의 25%로 맞추며 아래에서 조절합니다.</div>
+            <div class="autonote" id="faceNote"></div>
+            <div class="fx-head"><input type="checkbox" id="eEnabled"><b>인물 노출 사용</b><select id="eAlgo" class="tools" title="노출 알고리즘"><option value="nrs-masked-exposure-3">v3 (원본 기준 마스크·얼굴 중심)</option><option value="nrs-masked-exposure-2">v2 (예전 프로젝트)</option></select></div>
+            <label class="enable" id="assumeBox" style="margin-top:8px;display:none"><input type="checkbox" id="eAssume"><span><b>BT.709 감마로 간주</b><br><span class="hint">원본에 전송 특성 정보가 없습니다. 직접 선택해야 계산·렌더합니다.</span></span></label>
+            <div class="pdesc" style="margin-top:6px">마스크: 플레이어(원본)에서 "인물"을 고르고 얼굴·상반신을 드래그해 그립니다. 마스크 밖은 바뀌지 않습니다.</div>
+            <div id="eParams"></div>
+            <div class="keybox" id="key_face1"></div>
+            <div class="sect">밝기 분포 (마스크 안, Y')</div>
+            <canvas id="histo" style="width:100%;height:56px;background:var(--plot-bg);border-radius:4px"></canvas>
+            <div class="hint"><span style="color:var(--orig)">■</span> 원본 <span style="color:var(--proc)">■</span> 처리</div>
+          </div>
+        </div>
+        <div class="vt" data-tab="dn">
+          <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
+          <div class="vbody">
+            <button class="autobtn" data-auto="dn"><span class="ico">✦</span>자동 복구 (영상 노이즈)</button>
+            <div class="autonote" id="autoNote_dn"></div>
+            <div class="step2">자동 복구 뒤 필요하면 아래에서 세세하게 조정하세요.</div>
+            <div class="fx-head"><input type="checkbox" id="dEnabled"><b>영상 노이즈 감소 사용</b><select id="dAlgo" class="tools" title="노이즈 알고리즘"><option value="nrs-temporal-spatial-2">v2 (움직임 정렬·디테일 보호)</option><option value="nrs-temporal-spatial-1">v1 (예전 프로젝트 — 같은 자리 이웃)</option></select></div>
+            <div id="dParams"></div>
+            <div class="param"><label for="dRadius"><span>시간축 반경 (앞뒤 프레임 수)</span></label>
+              <div class="pdesc">앞뒤 몇 프레임까지 같은 자리 값을 섞을지. 클수록 잡음이 더 줄지만 처리 시간이 늘어납니다. 0이면 한 프레임 안에서만 처리합니다.</div>
+              <select id="dRadius"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></div>
+            <div class="hint" style="margin-top:8px">실제 값을 섞기만 합니다. 움직이는 곳과 장면 전환은 섞지 않고, 인터레이스는 같은 필드끼리만 섞습니다.</div>
+          </div>
+        </div>
+        <div class="vt" data-tab="stab">
+          <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
+          <div class="vbody">
+            <button class="autobtn" data-auto="stab"><span class="ico">✦</span>자동 복구 (흔들림 분석)</button>
+            <div class="autonote" id="autoNote_stab"></div>
+            <div class="row" style="margin-top:5px"><button class="btn small" id="stabCancel" style="display:none">분석 취소</button></div>
+            <div class="step2">자이로가 없는 영상의 기존 픽셀만 이동합니다. 분석 뒤 원본/결과와 화면 가장자리를 확인하세요.</div>
+            <div class="fx-head"><input type="checkbox" id="sEnabled"><b>흔들림 보정 사용</b><select id="sAlgo" class="tools" title="경로 계획"><option value="nrs-stabilize-4">v4 (헤드룸 보호 = 머리끝 잘림 방지·의도 동작 보존)</option><option value="nrs-stabilize-3">v3 (헤드룸 = 원본 여백 유지, 예전 프로젝트)</option><option value="nrs-stabilize-2">v2 (예전 프로젝트)</option><option value="nrs-stabilize-1">v1 (예전 프로젝트)</option></select></div>
+            <div class="v2only">
+              <label class="enable" style="margin-top:4px"><input type="checkbox" id="sHeadroom"><span><b>헤드룸 보호</b> (기본 끔)<br><span class="hint">보정하면서 머리끝(머리카락·모자 포함)이 화면 위로 잘리지 않게 합니다. 머리 위 여백은 줄어들 수 있습니다. 얼굴 검출이 없는 구간은 위 가장자리를 자르지 않습니다(그 구간은 세로 보정이 줄 수 있음). 플레이어에서 "머리" 마스크로 보호 영역을 직접 그릴 수 있습니다. 예전(v3) 프로젝트는 "여백을 원본보다 줄이지 않음" 규칙 그대로입니다.</span></span></label>
+              <label class="enable"><input type="checkbox" id="sAbsent"><span>이 클립에는 사람이 없음(직접 확인) <span class="hint">— 켜면 머리 위 여백 검사를 하지 않습니다</span></span></label>
+              <label class="enable"><input type="checkbox" id="sAutoIntent"><span>급한 팬·틸트·줌 자동으로 보정 제외 <span class="hint">— 의도한 카메라 동작은 그대로 둡니다</span></span></label>
+              <div class="sect">보정 제외 구간 (의도한 동작)</div>
+              <div class="ranges" id="sExBox"></div>
+              <div class="row" style="margin-top:4px"><button class="btn small" id="sExAdd">작업 구간(I~O) → 보정 제외</button></div>
+              <div class="small" id="sPlanInfo" style="margin-top:4px"></div>
+            </div>
+            <div class="param"><label for="sMode"><span>모드</span></label><div class="pdesc">부드러운 이동은 패닝을 유지하고, 고정은 삼각대처럼 화면을 고정하려고 합니다.</div><select id="sMode"><option value="smooth">부드러운 이동</option><option value="tripod">고정</option></select></div>
+            <div class="row" style="margin:4px 0 6px" title="어깨에 메고 걸으며 찍은 영상처럼 위아래 출렁임이 큰 클립용. 평활 3초 · 세로 보정 강화 100 · 최대 크롭 12%(화면이 약 10% 확대될 수 있음). 실제 0156CB에서 느린 세로 출렁임 16 → 8px(D-070).">
+              <span class="hint" style="margin-right:6px">프리셋</span><button class="btn small" id="stabPresetSmooth">더 부드럽게 (걷기 촬영)</button>
+            </div>
+            <div id="sParams"></div>
+            <div class="sect">카메라 경로 (X 위 · Y 아래)</div>
+            <canvas id="stabGraph" style="width:100%;height:130px;background:var(--plot-bg);border-radius:4px"></canvas>
+            <div class="hint" id="stabSummary">분석 전</div>
+            <div class="hint">주황: 원본 · 청록: 평활 경로. 확대·크롭으로 비는 테두리를 제거하며 새 픽셀을 채우지 않습니다.</div>
+          </div>
+        </div>
+        <div class="vt" data-tab="wb">
+          <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
+          <div class="vbody">
+            <button class="autobtn" data-auto="wb"><span class="ico">✦</span>자동 복구 (화이트밸런스)</button>
+            <div class="autonote" id="autoNote_wb"></div>
+            <div class="step2">자동 복구 뒤 조명이 섞인 곳은 영역(WB1·WB2)으로 따로 맞추세요.</div>
+            <div class="fx-head"><input type="checkbox" id="wEnabled"><b>화이트밸런스 사용</b><select id="wAlgo" class="tools" title="계산 방식: v2는 원본 감마 곡선을 정확히 따라 어두운 곳까지 맞습니다. v1은 예전 프로젝트를 같은 결과로 다시 렌더할 때만."><option value="nrs-white-balance-2">v2 (정확한 감마 곡선)</option><option value="nrs-white-balance-1">v1 (근사, 예전 프로젝트)</option></select></div>
+            <label class="enable" id="wAssumeBox" style="margin-top:8px;display:none"><input type="checkbox" id="wAssume"><span><b>BT.709로 간주</b><br><span class="hint">원본에 색 행렬·감마 정보가 없습니다. 직접 선택해야 계산·렌더합니다.</span></span></label>
+            <div id="wbCard" class="card-panel" style="display:none">
+              <div class="small" id="wbCardInfo"></div>
+              <div class="pdesc">플레이어의 상자를 <b>실제로 흰색·회색인 물체이며, 기준으로 삼을 조명을 받고 있는 영역</b> 위에 놓으세요(끌어 옮기기·모서리로 크기). 상자 아래 원본 픽셀을 잽니다 — 화면의 카드가 빛을 재는 것은 아닙니다. 노란 벽처럼 색이 있는 물체를 고르면 그 색이 지워지고, 얼굴은 기준이 아닙니다.</div>
+              <div class="row"><button class="btn small primary" id="wbMeasure">기준 측정</button><button class="btn small" id="wbCardClose">카드 닫기</button></div>
+            </div>
+            <div id="wbProp" class="card-panel" style="display:none"></div>
+            <div id="wbBlocks"></div>
+            <div class="hint" style="margin-top:8px">선형광 기준 채널 이득(밝기 유지)만 씁니다. 채널이 잘린 곳의 색은 복구할 수 없습니다. 영상만으로 조명색·물체 고유색·카메라 설정 오류를 항상 가를 수는 없어, 촬영 당시 눈으로 본 색을 정확히 되살린다고 보장하지 않습니다.</div>
+          </div>
+        </div>
+        <div class="warnlist" id="vWarn"></div>
+        <div class="status" id="fxStatus"></div>
+        </div>
+      </section>
+        <section class="fc-panel" id="pPalette" data-g="side" data-gv="info">
         <div class="fc-tabs" id="tabs">
+          <button class="gtab only-restore" data-g="side" data-v="fx" title="효과 컨트롤로">효과 컨트롤</button>
           <button data-t="info" class="on">속성</button>
           <button data-t="scope" class="only-restore">스코프</button>
           <button data-t="loud" class="only-restore">라우드니스</button>
@@ -580,6 +589,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           </div>
         </div>
       </section>
+      </div>
     </div>
     <div class="splitter h" data-split="top" tabindex="0" role="separator" aria-orientation="horizontal" aria-label="위 행과 아래 행 경계" title="끌어서 크기 · 두 번 눌러 기본값"></div>
     <div class="ws-bottom" id="wsBottom">
@@ -665,8 +675,9 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
       </section>
       <section class="fc-panel only-edit" id="pSeq">
         <div class="fc-tabs"><span class="tab on">타임라인</span><span class="bigtc" id="seqTc" style="font-size:13px;margin-left:6px">00:00:00:00</span>
-          <div class="tools small muted"><span id="seqInfo">0개 · 00:00:00:00</span><span class="hint">C 자르기 · Delete 삭제 · Ctrl+Z 되돌리기 · 휠 확대</span></div>
+          <div class="tools small muted"><span id="seqInfo">0개 · 00:00:00:00</span></div>
         </div>
+        <div class="timeline-zoom" aria-label="편집 시간 축"><button id="seqZoomOut" class="btn" title="시간 축 축소">−</button><input id="seqZoom" type="range" min="0" max="100" step="1" value="0" aria-label="편집 시간 축 확대율"><button id="seqZoomIn" class="btn" title="시간 축 확대">＋</button><output id="seqZoomLabel">100%</output><button id="seqFit" class="btn">전체 보기</button><input id="seqPan" type="range" min="0" max="1000" value="0" aria-label="편집 시간 축 좌우 이동"><span class="hint">휠: 확대 · Shift+휠: 이동</span></div>
         <div class="fc-body flush">
           <div class="tl"><div class="tl-heads" id="seqHeads"></div><div class="tl-canvas" id="seqBox"><canvas id="seqCanvas"></canvas></div></div>
         </div>
@@ -675,6 +686,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
       <div class="fc-tabs"><span class="tab on" id="tlName">복구 클립</span>
         <div class="tools small muted"><span class="bigtc" id="tlTc" style="font-size:13px">--:--:--:--</span> I / O 작업 구간 · ← / → 프레임 · Space 재생/정지</div>
       </div>
+      <div class="timeline-zoom" aria-label="복구 시간 축"><button id="tlZoomOut" class="btn" title="시간 축 축소">−</button><input id="tlZoom" type="range" min="0" max="100" step="1" value="0" aria-label="복구 시간 축 확대율"><button id="tlZoomIn" class="btn" title="시간 축 확대">＋</button><output id="tlZoomLabel">100%</output><button id="tlFit" class="btn">전체 보기</button><input id="tlPan" type="range" min="0" max="1000" value="0" aria-label="복구 시간 축 좌우 이동"><span class="hint">휠: 확대 · Shift+휠: 이동</span></div>
       <div class="fc-body flush">
         <div class="tl"><div class="tl-heads" id="tlHeads"></div><div class="tl-canvas" id="tlBox"><canvas id="tlCanvas"></canvas></div></div>
       </div>
@@ -781,6 +793,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
 <script src="/static/meter.js"></script>
 <script src="/static/mask_geom.js"></script>
 <script src="/static/card_geom.js"></script>
+<script src="/static/timeline_view.js"></script>
 <script src="/static/restore.js"></script>
 <script src="/static/seq.js"></script>
 <script src="/static/bin.js"></script>

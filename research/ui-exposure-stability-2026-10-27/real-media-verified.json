@@ -1,0 +1,53 @@
+{
+  "frames": 279,
+  "preview_equals_render": [
+    {
+      "n": 0,
+      "equal": true
+    },
+    {
+      "n": 139,
+      "equal": true
+    },
+    {
+      "n": 278,
+      "equal": true
+    }
+  ],
+  "source_sha256": "70ad9859c9d343e158d9c4a37743bf76191422a4993bb978c1413e518564d856",
+  "unchanged": true,
+  "field_order": "tb",
+  "pix_fmt": "yuv420p10le",
+  "frame_check": {
+    "decoded": 279,
+    "output": 279,
+    "source_packets": 279,
+    "interlace_source": {
+      "interlaced": true,
+      "top_field_first": true
+    },
+    "interlace_output": {
+      "interlaced": true,
+      "top_field_first": true
+    },
+    "timestamps": {
+      "source": "decoded-frame-PTS",
+      "frames": 279,
+      "max_error_seconds": 0.0005000000000006111,
+      "tolerance_seconds": 0.000501,
+      "audio_packets_verified": 110
+    }
+  },
+  "pipeline": [
+    "decode:h264→rawvideo yuv420p10le (원본 형식 유지)",
+    "exposure-stability-1 region=fixed reference_frame=0 adaptation=1.5s max_rate=0.5EV/s",
+    "nrs-masked-exposure-3 ev=0.5 shadows=0 midtones=0 contrast=0 saturation=0 feather=87px expand=131px relight=90% skin_mask=100% shading=50% highlight=50% mix=100% mask=face1(ellipse, 키프레임 1) transfer=bt709",
+    "encode:ffv1 lossless yuv420p10le field_mode=tff",
+    "audio:stream-copy",
+    "timestamps:source-frame-PTS → MKV 1ms (검증 허용오차 0.501ms), audio:original-PTS"
+  ],
+  "verification": "output ordinal select from start; corrected shared CFR seek in preview",
+  "color_range": "pc",
+  "sar": "4:3",
+  "pts_max_error_s": 0.0005000000000006111
+}

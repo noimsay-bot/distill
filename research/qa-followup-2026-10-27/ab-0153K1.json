@@ -1,0 +1,153 @@
+{
+ "source": "E:\\CONTENTS\\VIDEO\\0153K1.MXF",
+ "output": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\ui-exposure-stability-2026-10-27\\real-stable-corrected.mkv",
+ "frames": 279,
+ "output_video": {
+  "pix_fmt": "yuv420p10le",
+  "color_range": "pc",
+  "field_order": "tb",
+  "sar": "4:3",
+  "nb_frames": null
+ },
+ "exposure_params": {
+  "algorithm": "nrs-masked-exposure-3",
+  "ev": 0.5,
+  "shadows": 0,
+  "midtones": 0,
+  "contrast": 0,
+  "saturation": 0,
+  "feather": 87,
+  "expand": 131,
+  "mix": 100,
+  "shading": 50,
+  "highlight": 50,
+  "assume_transfer": null,
+  "relight": 90,
+  "skin_mask": 100,
+  "target_pct": 42,
+  "max_ev": 1.5,
+  "region_mode": "fixed",
+  "region_frame": 0,
+  "reference_frame": 0,
+  "adaptation_sec": 1.5
+ },
+ "region_brightness_source_ev": {
+  "min": -0.248,
+  "max": 0,
+  "range": 0.248
+ },
+ "applied_gain_ev": {
+  "first": 0.531,
+  "min": 0.492,
+  "max": 0.693
+ },
+ "gain_rate_ev_per_s": {
+  "frame_to_frame_p95": 0.402,
+  "frame_to_frame_max": 0.732,
+  "over_1s_max": 0.053
+ },
+ "flicker_frame_to_frame_ev": {
+  "source": 0.004,
+  "output": 0.005
+ },
+ "changed_region": {
+  "centroid_x_sd_px": 0.717,
+  "centroid_y_sd_px": 1.543,
+  "area_px_min": 312144,
+  "area_px_max": 325520,
+  "area_cv": 0.013,
+  "far_outside_px_max": 0
+ },
+ "samples": [
+  {
+   "n": 0,
+   "src_ev": 0,
+   "gain_ev": 0.531,
+   "cx": 635,
+   "cy": 370,
+   "area": 312200
+  },
+  {
+   "n": 30,
+   "src_ev": -0.102,
+   "gain_ev": 0.514,
+   "cx": 635,
+   "cy": 370,
+   "area": 312716
+  },
+  {
+   "n": 60,
+   "src_ev": -0.102,
+   "gain_ev": 0.525,
+   "cx": 635,
+   "cy": 371,
+   "area": 314728
+  },
+  {
+   "n": 90,
+   "src_ev": -0.154,
+   "gain_ev": 0.522,
+   "cx": 635,
+   "cy": 372,
+   "area": 316784
+  },
+  {
+   "n": 120,
+   "src_ev": -0.181,
+   "gain_ev": 0.548,
+   "cx": 635,
+   "cy": 373,
+   "area": 319056
+  },
+  {
+   "n": 150,
+   "src_ev": -0.208,
+   "gain_ev": 0.586,
+   "cx": 634,
+   "cy": 374,
+   "area": 319340
+  },
+  {
+   "n": 180,
+   "src_ev": -0.181,
+   "gain_ev": 0.626,
+   "cx": 634,
+   "cy": 374,
+   "area": 320584
+  },
+  {
+   "n": 210,
+   "src_ev": -0.194,
+   "gain_ev": 0.639,
+   "cx": 634,
+   "cy": 374,
+   "area": 321824
+  },
+  {
+   "n": 240,
+   "src_ev": -0.208,
+   "gain_ev": 0.663,
+   "cx": 634,
+   "cy": 374,
+   "area": 324196
+  },
+  {
+   "n": 270,
+   "src_ev": -0.208,
+   "gain_ev": 0.685,
+   "cx": 634,
+   "cy": 375,
+   "area": 325212
+  },
+  {
+   "n": 278,
+   "src_ev": -0.248,
+   "gain_ev": 0.693,
+   "cx": 634,
+   "cy": 374,
+   "area": 323716
+  }
+ ],
+ "source_sha_before": "70ad9859c9d343e158d9c4a37743bf76191422a4993bb978c1413e518564d856",
+ "source_sha_unchanged": true
+}

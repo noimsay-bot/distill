@@ -1,0 +1,834 @@
+{
+ "tag": "fc_native_mp4",
+ "video": "C:/Users/Jnote/Downloads/얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4",
+ "wavs": [],
+ "exe": "D:/filmcraft-aprime/vanilla_bin/filmcraft.exe",
+ "frames": 15755,
+ "started": "2026-10-28T04:01:23.467Z",
+ "steps": [
+  {
+   "name": "import",
+   "ok": true,
+   "ms": 29,
+   "v": {
+    "errors": [],
+    "items": [
+     1
+    ]
+   }
+  },
+  {
+   "name": "status_after_import",
+   "ok": true,
+   "ms": 20,
+   "v": [
+    {
+     "identity": {
+      "fingerprint": "6a99187b98bac5d1",
+      "size": 73172696
+     },
+     "item": 1,
+     "name": "얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4",
+     "path": "C:/Users/Jnote/Downloads/얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4",
+     "proxy": null,
+     "status": "online"
+    }
+   ]
+  },
+  {
+   "name": "source_open",
+   "ok": true,
+   "ms": 41,
+   "v": null
+  },
+  {
+   "name": "shot_source",
+   "ok": true,
+   "ms": 474,
+   "v": {
+    "height": 1000,
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\fc_native_mp4.source.png",
+    "width": 1600
+   }
+  },
+  {
+   "name": "new_sequence",
+   "ok": true,
+   "ms": 14,
+   "v": {
+    "clips": [
+     6,
+     7
+    ],
+    "sequence": 4
+   }
+  },
+  {
+   "name": "inspect",
+   "ok": true,
+   "ms": 125,
+   "v": {
+    "audio": [
+     {
+      "enabled": true,
+      "id": 3,
+      "items": [
+       {
+        "clip": 7,
+        "duration": 133508709734400,
+        "durationFrames": 15752,
+        "effects": [
+         {
+          "effect": "volume",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "bypass": {
+            "keyframes": 0,
+            "value": "Bool(false)"
+           },
+           "level": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         },
+         {
+          "effect": "channel_volume",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "bypass": {
+            "keyframes": 0,
+            "value": "Bool(false)"
+           },
+           "left": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "right": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         },
+         {
+          "effect": "panner",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "balance": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         }
+        ],
+        "enabled": true,
+        "end": 133508709734400,
+        "endFrame": 15752,
+        "gainDb": 0,
+        "item": 1,
+        "label": "Iris",
+        "link": 5,
+        "name": "얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4",
+        "reverse": false,
+        "sourceIn": 0,
+        "sourceOut": 133508709734400,
+        "speed": 1,
+        "start": 0,
+        "startFrame": 0
+       }
+      ],
+      "label": null,
+      "locked": false,
+      "muted": false,
+      "name": "Audio 1",
+      "solo": false,
+      "syncLock": true,
+      "transitions": []
+     }
+    ],
+    "duration": 133508709734400,
+    "durationFrames": 15752,
+    "gapSelection": null,
+    "id": 4,
+    "in": null,
+    "markers": [],
+    "name": "얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4",
+    "out": null,
+    "playhead": null,
+    "selection": [],
+    "settings": {
+     "audio_master": "Stereo",
+     "color": {
+      "auto_tone_map": true,
+      "wide_gamut": false,
+      "working": "Rec709"
+     },
+     "drop_frame": false,
+     "frame_rate": {
+      "den": 1001,
+      "num": 30000
+     },
+     "height": 720,
+     "max_bit_depth": false,
+     "max_render_quality": false,
+     "par": [
+      1,
+      1
+     ],
+     "preset": "1280x720 29.97",
+     "preview_codec": "ProRes 422",
+     "sample_rate": 44100,
+     "width": 1280,
+     "working_space": "Rec. 709"
+    },
+    "split": {
+     "audioIn": null,
+     "audioOut": null,
+     "videoIn": null,
+     "videoOut": null
+    },
+    "transitionSelection": [],
+    "video": [
+     {
+      "enabled": true,
+      "id": 2,
+      "items": [
+       {
+        "clip": 6,
+        "duration": 133508709734400,
+        "durationFrames": 15752,
+        "effects": [
+         {
+          "effect": "motion",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "anchor": {
+            "keyframes": 0,
+            "value": "Vec2(Vec2 { x: 640.0, y: 360.0 })"
+           },
+           "anti_flicker": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "position": {
+            "keyframes": 0,
+            "value": "Vec2(Vec2 { x: 640.0, y: 360.0 })"
+           },
+           "rotation": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "scale": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           },
+           "scale_width": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           },
+           "uniform_scale": {
+            "keyframes": 0,
+            "value": "Bool(true)"
+           }
+          }
+         },
+         {
+          "effect": "opacity",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "blend": {
+            "keyframes": 0,
+            "value": "Choice(0)"
+           },
+           "opacity": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           }
+          }
+         },
+         {
+          "effect": "time_remap",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "speed": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           }
+          }
+         }
+        ],
+        "enabled": true,
+        "end": 133508709734400,
+        "endFrame": 15752,
+        "gainDb": 0,
+        "item": 1,
+        "label": "Iris",
+        "link": 5,
+        "name": "얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4",
+        "reverse": false,
+        "sourceIn": 0,
+        "sourceOut": 133508709734400,
+        "speed": 1,
+        "start": 0,
+        "startFrame": 0
+       }
+      ],
+      "label": null,
+      "locked": false,
+      "muted": false,
+      "name": "Video 1",
+      "solo": false,
+      "syncLock": true,
+      "transitions": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "seek_start",
+   "ok": true,
+   "ms": 94,
+   "v": {
+    "ms": 83,
+    "monitor": {
+     "frame": 0,
+     "playheadFrame": 0,
+     "projectRevision": 4,
+     "revision": 4
+    }
+   }
+  },
+  {
+   "name": "seek_mid",
+   "ok": true,
+   "ms": 386,
+   "v": {
+    "ms": 362,
+    "monitor": {
+     "frame": 7877,
+     "playheadFrame": 7877,
+     "projectRevision": 4,
+     "revision": 4
+    }
+   }
+  },
+  {
+   "name": "seek_end",
+   "ok": true,
+   "ms": 183,
+   "v": {
+    "ms": 157,
+    "monitor": {
+     "frame": 15754,
+     "playheadFrame": 15754,
+     "projectRevision": 4,
+     "revision": 4
+    }
+   }
+  },
+  {
+   "name": "seek_mid_again",
+   "ok": true,
+   "ms": 93,
+   "v": {
+    "ms": 80,
+    "monitor": {
+     "frame": 7877,
+     "playheadFrame": 7877,
+     "projectRevision": 4,
+     "revision": 4
+    }
+   }
+  },
+  {
+   "name": "seek_mid_plus1",
+   "ok": true,
+   "ms": 217,
+   "v": {
+    "ms": 190,
+    "monitor": {
+     "frame": 7878,
+     "playheadFrame": 7878,
+     "projectRevision": 4,
+     "revision": 4
+    }
+   }
+  },
+  {
+   "name": "status_after_seeks",
+   "ok": true,
+   "ms": 30,
+   "v": [
+    {
+     "identity": {
+      "fingerprint": "6a99187b98bac5d1",
+      "size": 73172696
+     },
+     "item": 1,
+     "name": "얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4",
+     "path": "C:/Users/Jnote/Downloads/얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4",
+     "proxy": null,
+     "status": "online"
+    }
+   ]
+  },
+  {
+   "name": "shot_program_mid",
+   "ok": true,
+   "ms": 701,
+   "v": {
+    "height": 1000,
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\fc_native_mp4.program_mid.png",
+    "width": 1600
+   }
+  },
+  {
+   "name": "os_screen_mid",
+   "ok": true,
+   "ms": 2182,
+   "v": "ok"
+  },
+  {
+   "name": "export_frame_mid",
+   "ok": true,
+   "ms": 1963,
+   "v": {
+    "depth": 8,
+    "height": 720,
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\fc_native_mp4.frame_mid.png",
+    "target": "program",
+    "time": 66762830534400,
+    "width": 1280
+   }
+  },
+  {
+   "name": "play",
+   "ok": true,
+   "ms": 10126,
+   "v": {
+    "wall_s": 10.06,
+    "end_frame": 253,
+    "shown": 147,
+    "dropped": 107,
+    "drop_rate": 0.4213,
+    "playback": {
+     "audio": {
+      "callbacks": 823,
+      "minLeadMs": 150.66666666666666,
+      "missingFrames": 0,
+      "underruns": 0
+     },
+     "draftDecode": false,
+     "dropRate": 0.421259842519685,
+     "dropped": 107,
+     "playing": false,
+     "resolution": "1/2",
+     "shown": 147,
+     "speed": 1
+    },
+    "audio": null,
+    "frames": {
+     "cache": {
+      "imageMB": 248.97448,
+      "images": 273,
+      "planMB": 0,
+      "plans": 0
+     },
+     "cancelled": 2,
+     "decodeMs": {
+      "mean": 9.924227636363641,
+      "p50": 4.707099914550781,
+      "p95": 14.417699813842773
+     },
+     "failedJobs": 0,
+     "jobMsMean": 34.917457454545435,
+     "jobs": 275,
+     "prefetchJobs": 267,
+     "previewJobs": 0,
+     "queued": 0,
+     "renderCostMs": 19.817073940116273,
+     "renderMs": {
+      "mean": 24.993229818181828,
+      "p50": 21.54330062866211,
+      "p95": 34.6797981262207
+     },
+     "requestHitRate": 0.890087929656275,
+     "workers": 6
+    }
+   }
+  }
+ ],
+ "graphics": "dx12",
+ "startup_ms": 5149,
+ "pid": 5712,
+ "display": {
+  "resolution": "1/2",
+  "draftDecode": false,
+  "workers": 6
+ },
+ "resources_after_play": [
+  {
+   "pid": 5712,
+   "ppid": 7360,
+   "name": "filmcraft.exe",
+   "ws_mb": 1010.8,
+   "peak_ws_mb": 1017.2,
+   "cpu_s": 19.77
+  }
+ ],
+ "sequence": {
+  "audio": [
+   {
+    "enabled": true,
+    "id": 3,
+    "items": [
+     {
+      "clip": 7,
+      "duration": 133508709734400,
+      "durationFrames": 15752,
+      "effects": [
+       {
+        "effect": "volume",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "bypass": {
+          "keyframes": 0,
+          "value": "Bool(false)"
+         },
+         "level": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       },
+       {
+        "effect": "channel_volume",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "bypass": {
+          "keyframes": 0,
+          "value": "Bool(false)"
+         },
+         "left": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "right": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       },
+       {
+        "effect": "panner",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "balance": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       }
+      ],
+      "enabled": true,
+      "end": 133508709734400,
+      "endFrame": 15752,
+      "gainDb": 0,
+      "item": 1,
+      "label": "Iris",
+      "link": 5,
+      "name": "얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4",
+      "reverse": false,
+      "sourceIn": 0,
+      "sourceOut": 133508709734400,
+      "speed": 1,
+      "start": 0,
+      "startFrame": 0
+     }
+    ],
+    "label": null,
+    "locked": false,
+    "muted": false,
+    "name": "Audio 1",
+    "solo": false,
+    "syncLock": true,
+    "transitions": []
+   }
+  ],
+  "duration": 133508709734400,
+  "durationFrames": 15752,
+  "gapSelection": null,
+  "id": 4,
+  "in": null,
+  "markers": [],
+  "name": "얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4",
+  "out": null,
+  "playhead": null,
+  "selection": [],
+  "settings": {
+   "audio_master": "Stereo",
+   "color": {
+    "auto_tone_map": true,
+    "wide_gamut": false,
+    "working": "Rec709"
+   },
+   "drop_frame": false,
+   "frame_rate": {
+    "den": 1001,
+    "num": 30000
+   },
+   "height": 720,
+   "max_bit_depth": false,
+   "max_render_quality": false,
+   "par": [
+    1,
+    1
+   ],
+   "preset": "1280x720 29.97",
+   "preview_codec": "ProRes 422",
+   "sample_rate": 44100,
+   "width": 1280,
+   "working_space": "Rec. 709"
+  },
+  "split": {
+   "audioIn": null,
+   "audioOut": null,
+   "videoIn": null,
+   "videoOut": null
+  },
+  "transitionSelection": [],
+  "video": [
+   {
+    "enabled": true,
+    "id": 2,
+    "items": [
+     {
+      "clip": 6,
+      "duration": 133508709734400,
+      "durationFrames": 15752,
+      "effects": [
+       {
+        "effect": "motion",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "anchor": {
+          "keyframes": 0,
+          "value": "Vec2(Vec2 { x: 640.0, y: 360.0 })"
+         },
+         "anti_flicker": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "position": {
+          "keyframes": 0,
+          "value": "Vec2(Vec2 { x: 640.0, y: 360.0 })"
+         },
+         "rotation": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "scale": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         },
+         "scale_width": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         },
+         "uniform_scale": {
+          "keyframes": 0,
+          "value": "Bool(true)"
+         }
+        }
+       },
+       {
+        "effect": "opacity",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "blend": {
+          "keyframes": 0,
+          "value": "Choice(0)"
+         },
+         "opacity": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         }
+        }
+       },
+       {
+        "effect": "time_remap",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "speed": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         }
+        }
+       }
+      ],
+      "enabled": true,
+      "end": 133508709734400,
+      "endFrame": 15752,
+      "gainDb": 0,
+      "item": 1,
+      "label": "Iris",
+      "link": 5,
+      "name": "얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4",
+      "reverse": false,
+      "sourceIn": 0,
+      "sourceOut": 133508709734400,
+      "speed": 1,
+      "start": 0,
+      "startFrame": 0
+     }
+    ],
+    "label": null,
+    "locked": false,
+    "muted": false,
+    "name": "Video 1",
+    "solo": false,
+    "syncLock": true,
+    "transitions": []
+   }
+  ]
+ },
+ "resources_end": [
+  {
+   "pid": 5712,
+   "ppid": 7360,
+   "name": "filmcraft.exe",
+   "ws_mb": 1010.8,
+   "peak_ws_mb": 1017.2,
+   "cpu_s": 19.78
+  }
+ ],
+ "final_perf": {
+  "decode": {
+   "cacheBudgetMB": 1073.741824,
+   "cacheHitRate": 0.5236363636363637,
+   "cacheHits": 144,
+   "cacheMB": 402.2784,
+   "cacheMisses": 131,
+   "decodeMs": 1460.666,
+   "decodeMsPerSample": 2.880998027613412,
+   "draftFrames": 0,
+   "evicted": 151,
+   "framesDecoded": 443,
+   "h264Threads": 8,
+   "hardware": {
+    "backend": "Media Foundation",
+    "declined": 0,
+    "enabled": true,
+    "fallbacks": 0,
+    "frames": 443,
+    "sessions": 1,
+    "softwareFrames": 0
+   },
+   "liveDecoders": 1,
+   "planePoolMB": 4.25632,
+   "planesReused": 447,
+   "requests": 275,
+   "samplesDecoded": 507,
+   "samplesSkipped": 35,
+   "seeks": 4
+  },
+  "export": {
+   "hardware": {
+    "declined": 0,
+    "frames": 0,
+    "sessions": 0
+   },
+   "stages": {
+    "audioMs": 0,
+    "convertMs": 0,
+    "encodeMs": 0,
+    "finishMs": 0,
+    "loudnessMs": 0,
+    "muxMs": 0,
+    "renderMs": 0,
+    "setupMs": 0,
+    "waitMs": 0
+   }
+  },
+  "frames": {
+   "cache": {
+    "imageMB": 248.97448,
+    "images": 273,
+    "planMB": 0,
+    "plans": 0
+   },
+   "cancelled": 2,
+   "decodeMs": {
+    "mean": 9.924227636363641,
+    "p50": 4.707099914550781,
+    "p95": 14.417699813842773
+   },
+   "failedJobs": 0,
+   "jobMsMean": 34.917457454545435,
+   "jobs": 275,
+   "prefetchJobs": 267,
+   "previewJobs": 0,
+   "queued": 0,
+   "renderCostMs": 19.817073940116273,
+   "renderMs": {
+    "mean": 24.993229818181828,
+    "p50": 21.54330062866211,
+    "p95": 34.6797981262207
+   },
+   "requestHitRate": 0.8908730158730159,
+   "workers": 6
+  },
+  "gpu": null,
+  "jobs": {
+   "running": 0,
+   "total": 0
+  },
+  "media": {
+   "openSources": 1
+  },
+  "monitor": {
+   "frame": 253,
+   "playheadFrame": 253,
+   "projectRevision": 4,
+   "revision": 4
+  },
+  "playback": {
+   "audio": {
+    "callbacks": 823,
+    "minLeadMs": 150.66666666666666,
+    "missingFrames": 0,
+    "underruns": 0
+   },
+   "draftDecode": false,
+   "dropRate": 0.421259842519685,
+   "dropped": 107,
+   "playing": false,
+   "resolution": "1/2",
+   "shown": 147,
+   "speed": 1
+  },
+  "process": {
+   "cpuS": 19.78125
+  },
+  "ui": {
+   "fps": 12.349348068237305,
+   "frameMs": 80.97593447641289
+  }
+ },
+ "gui_log_tail": "2026-10-28T04:01:23.542Z INFO  [main] filmcraft: FilmCraft 0.13.0 (windows x86_64)\n2026-10-28T04:01:23.547Z INFO  [main] filmcraft: log file C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\work\\fcdata\\gui2_fc_native_mp4\\Local\\filmcraft-data\\Logs\\filmcraft.log\n2026-10-28T04:01:23.548Z INFO  [main] filmcraft: hardware decoding: Available(\"Media Foundation\")\n2026-10-28T04:01:23.550Z INFO  [main] filmcraft::graphics: graphics mode dx12 chosen with --graphics\n2026-10-28T04:01:23.553Z INFO  [nvenc-hevc-probe] filmcraft_platform::nvenc: no hardware HEVC encoder: the NVIDIA driver's NVENC (8.1) is older than 12.1\n2026-10-28T04:01:28.203Z ERROR [main] wgpu::backend::wgpu_core: Shader translation error for stage ShaderStages(COMPUTE): FXC D3DCompile error (지정되지 않은 오류입니다. (0x80004005)): internal error: compilation aborted unexpectedly\n\u0000\n2026-10-28T04:01:28.203Z ERROR [main] wgpu::backend::wgpu_core: Please report it to https://github.com/gfx-rs/wgpu\n2026-10-28T04:01:28.203Z ERROR [main] filmcraft_ui_egui::app::gpu: GPU error, switching to the CPU compositor: Validation Error\n\nCaused by:\n  In Device::create_compute_pipeline, label = 'fx'\n    Internal error: FXC D3DCompile error (지정되지 않은 오류입니다. (0x80004005)): internal error: compilation aborted unexpectedly\n\u0000\n2026-10-28T04:01:28.479Z ERROR [main] filmcraft_ui_egui::app::gpu: GPU compositor failed to initialise; compositing on the CPU\nfilmcraft: control server listening on 127.0.0.1:47390\n2026-10-28T04:01:30.303Z INFO  [filmcraft-frames-0] filmcraft_platform::media_foundation::gpu: hardware decoding: Direct3D 11 device on Intel(R) HD Graphics 4600\n2026-10-28T04:01:30.401Z INFO  [filmcraft-frames-0] filmcraft_platform::media_foundation: hardware decoding: Microsoft H264 Video Decoder MFT on Intel(R) HD Graphics 4600\n",
+ "sources_unchanged": {
+  "얼굴은 갈치, 몸은 삼치_ 요리 인생 처음 보는 생선이 올라왔습니다.mp4": true
+ }
+}

@@ -16,6 +16,8 @@ import { EngineError } from './tools.mjs';
 
 export const PREVIEW_MAX_SEC = 60;
 const PREVIEW_SPAN_MAX = 120;
+const NP_PAD_SEC = 0.1; // 구간 밖 잡음 샘플을 디코드할 때 앞뒤 여유
+const SPLICE_CTX_SEC = 2; // 먼 잡음 샘플 조각을 붙일 때 본 구간 앞 문맥
 export const PREVIEW_CONTEXT_MAX_SEC = 600;
 
 // 32비트 부동소수점 WAV (클리핑을 숨기지 않음). channels: Float32Array[]
@@ -78,13 +80,20 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
       warnings.push({ code: 'PREVIEW_CONTEXT_PARTIAL', message: `클립이 ${PREVIEW_CONTEXT_MAX_SEC / 60}분보다 길어(또는 구간이 클립 밖이라) 미리듣기는 앞뒤 30초 문맥만 처리했습니다. 학습형 분리·음량 단계 결과가 렌더와 조금 다를 수 있습니다.` });
     }
   }
+  // 가까운 잡음 샘플은 이어서 디코드하고, 이어 읽으면 PREVIEW_SPAN_MAX를 넘는 먼 잡음 샘플은 그 조각만 따로 디코드해 앞에 붙인다(far).
+  // 예전에는 먼 잡음 샘플이면 미리듣기를 거부해, 긴 클립의 뒤쪽에서는 복구음을 들을 수 없었다(원본 소리만 나옴)
+  const far = [];
   if (!full && isAudioActive(filter)) {
-    for (const np of nps) {
+    const dist = (np) => Math.max(start - np.start_sec, np.end_sec - end, 0);
+    for (const np of [...nps].sort((a, b) => dist(a) - dist(b))) {
       if (np.start_sec >= start && np.end_sec <= end) continue;
-      ds = Math.min(ds, np.start_sec);
-      de = Math.max(de, np.end_sec);
-      if (de - ds > PREVIEW_SPAN_MAX) throw new EngineError('BAD_PARAM', `잡음 샘플 구간(${np.start_sec}~${np.end_sec}초)이 미리듣기 구간에서 너무 멉니다(${PREVIEW_SPAN_MAX}초 이내). 잡음 샘플을 가까운 곳에서 다시 고르세요.`, 2);
+      // 앞뒤로 조금 더 디코드한다: 디코드 끝을 잡음 샘플 끝에 딱 맞추면 AAC 디코드가 표본 1개 적게 나올 때(checkFrames 허용) 잡음 샘플 끝이 버퍼 밖이 되어 미리듣기가 거부됐다
+      const s = Math.max(0, Math.min(ds, np.start_sec - NP_PAD_SEC)), e = Math.min(total, Math.max(de, np.end_sec + NP_PAD_SEC));
+      if (e - s > PREVIEW_SPAN_MAX) { far.push(np); continue; }
+      ds = s; de = e;
     }
+    // 본 구간 앞뒤에 문맥을 둔다: 뒤는 붙인 경계가 들을 구간에 닿지 않게, 앞은 적응 처리가 자리 잡게(없으면 첫 1초가 클립 전체 처리와 −9dB 차이)
+    if (far.length) { ds = Math.max(0, Math.min(ds, start - SPLICE_CTX_SEC)); de = Math.min(total, Math.max(de, end + SPLICE_CTX_SEC)); }
   }
   if (full) { ds = range.start; de = range.end; }
   // 시간 기준(D-081, pcm.mjs): 버퍼 표본 i = 미디어 시각 all.startSec + i/sr. 예전에는 디코드 첫 표본을 요청 시작(전체면 0초)으로 보아
@@ -97,10 +106,13 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
   if (want.start > start + 0.0005 || want.end < end - 0.0005) warnings.push({ code: 'AUDIO_PARTLY_ABSENT', message: `원본 음성은 ${aStart.toFixed(3)}~${aEnd.toFixed(3)}초에만 있습니다. 미리듣기는 ${want.start.toFixed(3)}~${want.end.toFixed(3)}초이고 그 밖은 음성이 없는 구간입니다(무음으로 채우지 않음).` });
   // 클립 전체: 렌더(render.mjs)와 같은 디코드 인수(전체면 자르지 않음)
   const decodeArgs = full ? (range.full ? {} : { start: range.start, end: range.end }) : { start: ds, end: de };
-  const all = io ? await io.decode(audioFile, { ...decodeArgs, signal }) : await decodePcm(audioFile, { ...decodeArgs, signal });
+  const decode = (args) => (io ? io.decode(audioFile, { ...args, signal }) : decodePcm(audioFile, { ...args, signal }));
+  let all = await decode(decodeArgs);
+  let procParams = params;
+  if (far.length) ({ all, procParams } = await spliceNoise(all, far, params, { decode, total, aStart, warnings }));
   const clipStartSec = all.startSec ?? aStart; // 버퍼 첫 표본의 미디어 시각(키프레임·잡음 샘플 위치도 이 기준)
   // 효과가 꺼져 있으면 처리하지 않는다(결과 = 원음, 샘플 동일)
-  const compute = async () => processAudio(all.channels, all.sampleRate, params, {
+  const compute = async () => processAudio(all.channels, all.sampleRate, procParams, {
     clipStartSec,
     matchRefs: await prepareMatch(params, audioFile, { channels: all.channels.length, signal, decode: io?.decode }),
     separations: await prepareSeparation(params, all.channels, all.sampleRate, { signal }),
@@ -108,7 +120,7 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
   // 처리 결과 재사용 키: 같은 원본 PCM(io.decode가 정한 키)·같은 설정·같은 시작 시각. 톤 맞추기 기준 파일은 크기·수정 시각까지
   const done = !isAudioActive(filter)
     ? { channels: all.channels, pipeline: ['bypass'], warnings: [], stats: null }
-    : io ? await io.process([all.key, params, clipStartSec, matchStamp(params)], compute) : await compute();
+    : io ? await io.process([all.key, procParams, clipStartSec, matchStamp(params)], compute) : await compute();
   const a0 = Math.max(0, Math.round((want.start - clipStartSec) * all.sampleRate)), a1 = Math.min(all.channels[0].length, a0 + Math.round((want.end - want.start) * all.sampleRate));
   const bufStart = clipStartSec + a0 / all.sampleRate; // 화면 재생 위치 = bufStart + 재생한 표본 / sr
   const cutTo = (chs) => chs.map((x) => x.subarray(a0, a1));
@@ -152,6 +164,38 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
     channel_peaks: pcm.channels.map((x, c) => ({ orig: waveformPeaks(x, BUCKETS), processed: waveformPeaks(res.channels[c], BUCKETS), removed: waveformPeaks(removed[c], BUCKETS) })),
     files,
   };
+}
+
+// 먼 잡음 샘플 조각을 본 구간 뒤에 붙인다: 버퍼 = [본 구간][조각1][조각2]…. 본 구간 표본의 시각은 그대로(키프레임·바이패스 구간도
+// 원래 시각 그대로 맞는다)이고, 잡음 샘플 위치만 붙인 자리(본 구간 뒤 시각 — 늘 0 이상)로 옮긴 설정으로 처리한다.
+// 원본 표본을 이어 붙일 뿐 새 표본을 만들지 않는다. 경계는 SPLICE_CTX_SEC 문맥 뒤라 들을 구간에는 닿지 않는다(클립 끝 구간 제외)
+async function spliceNoise(main, far, params, { decode, total, aStart, warnings }) {
+  const npKey = (np) => `${np.start_sec}|${np.end_sec}`;
+  const pieces = [];
+  for (const np of far) {
+    if (pieces.some((p) => p.k === npKey(np))) continue;
+    pieces.push({ k: npKey(np), np, pcm: await decode({ start: Math.max(0, np.start_sec - NP_PAD_SEC), end: Math.min(total, np.end_sec + NP_PAD_SEC) }) });
+  }
+  const sr = main.sampleRate;
+  const n0 = main.channels[0].length, v0 = main.startSec ?? aStart;
+  const moved = new Map();
+  let off = n0;
+  for (const p of pieces) {
+    const ps = p.pcm.startSec ?? aStart, at = v0 + off / sr;
+    moved.set(p.k, { start_sec: at + (p.np.start_sec - ps), end_sec: at + (p.np.end_sec - ps) });
+    off += p.pcm.channels[0].length;
+  }
+  const channels = main.channels.map((x, c) => {
+    const y = new Float32Array(off);
+    y.set(x, 0);
+    let o = n0;
+    for (const p of pieces) { y.set(p.pcm.channels[c], o); o += p.pcm.channels[c].length; }
+    return y;
+  });
+  const mv = (np) => (np && moved.get(npKey(np))) || np;
+  const procParams = { ...params, noise_profile: mv(params.noise_profile), ...(params.channel_params && { channel_params: params.channel_params.map((cp) => cp && { ...cp, noise_profile: mv(cp.noise_profile) }) }) };
+  warnings.push({ code: 'PREVIEW_NOISE_SPLICED', message: `잡음 샘플(${pieces.map((p) => `${p.np.start_sec}~${p.np.end_sec}초`).join(', ')})이 이 구간에서 ${PREVIEW_SPAN_MAX}초보다 멀어 그 부분만 따로 읽어 뒤에 붙여 처리했습니다. 같은 원본 표본으로 잡음을 재지만 앞 문맥이 달라 렌더와 표본 단위로 같지는 않습니다.` });
+  return { all: { channels, sampleRate: sr, startSec: v0, key: [...pieces.map((p) => p.pcm.key), main.key].join('+') }, procParams };
 }
 
 // 톤 맞추기 기준 파일의 식별(경로·크기·수정 시각) — 처리 결과 재사용 키에 넣는다(기준 파일이 바뀌면 다시 처리)

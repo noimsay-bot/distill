@@ -1,0 +1,830 @@
+{
+ "tag": "fc_native_xdcam",
+ "video": "D:/[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+ "wavs": [],
+ "exe": "D:/filmcraft-aprime/vanilla_bin/filmcraft.exe",
+ "frames": 1250,
+ "started": "2026-10-28T03:28:15.615Z",
+ "steps": [
+  {
+   "name": "import",
+   "ok": true,
+   "ms": 174,
+   "v": {
+    "errors": [],
+    "items": [
+     1
+    ]
+   }
+  },
+  {
+   "name": "status_after_import",
+   "ok": true,
+   "ms": 10,
+   "v": [
+    {
+     "identity": {
+      "fingerprint": "abb0424714d89d97",
+      "size": 277638764
+     },
+     "item": 1,
+     "name": "[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+     "path": "D:/[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+     "proxy": null,
+     "status": "online"
+    }
+   ]
+  },
+  {
+   "name": "source_open",
+   "ok": true,
+   "ms": 160,
+   "v": null
+  },
+  {
+   "name": "shot_source",
+   "ok": true,
+   "ms": 5617,
+   "v": {
+    "height": 1000,
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\fc_native_xdcam.source.png",
+    "width": 1600
+   }
+  },
+  {
+   "name": "new_sequence",
+   "ok": true,
+   "ms": 30,
+   "v": {
+    "clips": [
+     6,
+     7
+    ],
+    "sequence": 4
+   }
+  },
+  {
+   "name": "inspect",
+   "ok": true,
+   "ms": 167,
+   "v": {
+    "audio": [
+     {
+      "enabled": true,
+      "id": 3,
+      "items": [
+       {
+        "clip": 7,
+        "duration": 10594584000000,
+        "durationFrames": 1250,
+        "effects": [
+         {
+          "effect": "volume",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "bypass": {
+            "keyframes": 0,
+            "value": "Bool(false)"
+           },
+           "level": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         },
+         {
+          "effect": "channel_volume",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "bypass": {
+            "keyframes": 0,
+            "value": "Bool(false)"
+           },
+           "left": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "right": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         },
+         {
+          "effect": "panner",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "balance": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           }
+          }
+         }
+        ],
+        "enabled": true,
+        "end": 10594584000000,
+        "endFrame": 1250,
+        "gainDb": 0,
+        "item": 1,
+        "label": "Iris",
+        "link": 5,
+        "name": "[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+        "reverse": false,
+        "sourceIn": 0,
+        "sourceOut": 10594584000000,
+        "speed": 1,
+        "start": 0,
+        "startFrame": 0
+       }
+      ],
+      "label": null,
+      "locked": false,
+      "muted": false,
+      "name": "Audio 1",
+      "solo": false,
+      "syncLock": true,
+      "transitions": []
+     }
+    ],
+    "duration": 10594584000000,
+    "durationFrames": 1250,
+    "gapSelection": null,
+    "id": 4,
+    "in": null,
+    "markers": [],
+    "name": "[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+    "out": null,
+    "playhead": null,
+    "selection": [],
+    "settings": {
+     "audio_master": "Stereo",
+     "color": {
+      "auto_tone_map": true,
+      "wide_gamut": false,
+      "working": "Rec709"
+     },
+     "drop_frame": false,
+     "frame_rate": {
+      "den": 1001,
+      "num": 30000
+     },
+     "height": 1080,
+     "max_bit_depth": false,
+     "max_render_quality": false,
+     "par": [
+      1,
+      1
+     ],
+     "preset": "1920x1080 29.97",
+     "preview_codec": "ProRes 422",
+     "sample_rate": 48000,
+     "width": 1920,
+     "working_space": "Rec. 709"
+    },
+    "split": {
+     "audioIn": null,
+     "audioOut": null,
+     "videoIn": null,
+     "videoOut": null
+    },
+    "transitionSelection": [],
+    "video": [
+     {
+      "enabled": true,
+      "id": 2,
+      "items": [
+       {
+        "clip": 6,
+        "duration": 10594584000000,
+        "durationFrames": 1250,
+        "effects": [
+         {
+          "effect": "motion",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "anchor": {
+            "keyframes": 0,
+            "value": "Vec2(Vec2 { x: 960.0, y: 540.0 })"
+           },
+           "anti_flicker": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "position": {
+            "keyframes": 0,
+            "value": "Vec2(Vec2 { x: 960.0, y: 540.0 })"
+           },
+           "rotation": {
+            "keyframes": 0,
+            "value": "Float(0.0)"
+           },
+           "scale": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           },
+           "scale_width": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           },
+           "uniform_scale": {
+            "keyframes": 0,
+            "value": "Bool(true)"
+           }
+          }
+         },
+         {
+          "effect": "opacity",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "blend": {
+            "keyframes": 0,
+            "value": "Choice(0)"
+           },
+           "opacity": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           }
+          }
+         },
+         {
+          "effect": "time_remap",
+          "enabled": true,
+          "masks": 0,
+          "params": {
+           "speed": {
+            "keyframes": 0,
+            "value": "Float(100.0)"
+           }
+          }
+         }
+        ],
+        "enabled": true,
+        "end": 10594584000000,
+        "endFrame": 1250,
+        "gainDb": 0,
+        "item": 1,
+        "label": "Iris",
+        "link": 5,
+        "name": "[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+        "reverse": false,
+        "sourceIn": 0,
+        "sourceOut": 10594584000000,
+        "speed": 1,
+        "start": 0,
+        "startFrame": 0
+       }
+      ],
+      "label": null,
+      "locked": false,
+      "muted": false,
+      "name": "Video 1",
+      "solo": false,
+      "syncLock": true,
+      "transitions": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "seek_start",
+   "ok": true,
+   "ms": 12389,
+   "v": {
+    "ms": 12364,
+    "monitor": {
+     "frame": 0,
+     "playheadFrame": 0,
+     "projectRevision": 4,
+     "revision": 4
+    }
+   }
+  },
+  {
+   "name": "seek_mid",
+   "ok": true,
+   "ms": 42500,
+   "v": {
+    "ms": 42471,
+    "monitor": {
+     "frame": 625,
+     "playheadFrame": 625,
+     "projectRevision": 4,
+     "revision": 4
+    }
+   }
+  },
+  {
+   "name": "seek_end",
+   "ok": true,
+   "ms": 120080,
+   "v": {
+    "ms": null,
+    "timeout": true,
+    "monitor": {
+     "frame": 625,
+     "playheadFrame": 1249,
+     "projectRevision": 4,
+     "revision": 4
+    }
+   }
+  },
+  {
+   "name": "seek_mid_again",
+   "ok": true,
+   "ms": 224,
+   "v": {
+    "ms": 151,
+    "monitor": {
+     "frame": 625,
+     "playheadFrame": 625,
+     "projectRevision": 4,
+     "revision": 4
+    }
+   }
+  },
+  {
+   "name": "seek_mid_plus1",
+   "ok": true,
+   "ms": 120138,
+   "v": {
+    "ms": null,
+    "timeout": true,
+    "monitor": {
+     "frame": 625,
+     "playheadFrame": 626,
+     "projectRevision": 4,
+     "revision": 4
+    }
+   }
+  },
+  {
+   "name": "status_after_seeks",
+   "ok": true,
+   "ms": 73,
+   "v": [
+    {
+     "identity": {
+      "fingerprint": "abb0424714d89d97",
+      "size": 277638764
+     },
+     "item": 1,
+     "name": "[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+     "path": "D:/[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+     "proxy": null,
+     "status": "online"
+    }
+   ]
+  },
+  {
+   "name": "shot_program_mid",
+   "ok": false,
+   "ms": 10345,
+   "error": "ui.screenshot: no frame was presented before the screenshot timeout"
+  },
+  {
+   "name": "export_frame_mid",
+   "ok": true,
+   "ms": 18431,
+   "v": {
+    "depth": 8,
+    "height": 1080,
+    "path": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\aprime\\out\\gui\\fc_native_xdcam.frame_mid.png",
+    "target": "program",
+    "time": 5297292000000,
+    "width": 1920
+   }
+  },
+  {
+   "name": "play",
+   "ok": true,
+   "ms": 10608,
+   "v": {
+    "wall_s": 10.43,
+    "end_frame": 269,
+    "shown": 0,
+    "dropped": 1,
+    "drop_rate": 1,
+    "playback": {
+     "audio": {
+      "callbacks": 899,
+      "minLeadMs": 159.33333333333334,
+      "missingFrames": 0,
+      "underruns": 0
+     },
+     "draftDecode": false,
+     "dropRate": 1,
+     "dropped": 1,
+     "playing": false,
+     "resolution": "1/2",
+     "shown": 0,
+     "speed": 1
+    },
+    "audio": null,
+    "frames": {
+     "cache": {
+      "imageMB": 2.26264,
+      "images": 4,
+      "planMB": 12.4416,
+      "plans": 3
+     },
+     "cancelled": 2,
+     "decodeMs": {
+      "mean": 19898.69507777778,
+      "p50": 18837.28125,
+      "p95": 42407.671875
+     },
+     "failedJobs": 0,
+     "jobMsMean": 20007.744955555554,
+     "jobs": 9,
+     "prefetchJobs": 2,
+     "previewJobs": 0,
+     "queued": 0,
+     "renderCostMs": 0.030800000000000004,
+     "renderMs": {
+      "mean": 109.0498777777778,
+      "p50": 0.30469998717308044,
+      "p95": 578.80517578125
+     },
+     "requestHitRate": 0.9969183359013868,
+     "workers": 6
+    }
+   }
+  }
+ ],
+ "startup_ms": 5353,
+ "pid": 17124,
+ "display": {
+  "resolution": "1/2",
+  "draftDecode": false,
+  "workers": 6
+ },
+ "resources_after_play": [
+  {
+   "pid": 17124,
+   "ppid": 9316,
+   "name": "filmcraft.exe",
+   "ws_mb": 928.5,
+   "peak_ws_mb": 985.4,
+   "cpu_s": 300.77
+  }
+ ],
+ "sequence": {
+  "audio": [
+   {
+    "enabled": true,
+    "id": 3,
+    "items": [
+     {
+      "clip": 7,
+      "duration": 10594584000000,
+      "durationFrames": 1250,
+      "effects": [
+       {
+        "effect": "volume",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "bypass": {
+          "keyframes": 0,
+          "value": "Bool(false)"
+         },
+         "level": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       },
+       {
+        "effect": "channel_volume",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "bypass": {
+          "keyframes": 0,
+          "value": "Bool(false)"
+         },
+         "left": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "right": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       },
+       {
+        "effect": "panner",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "balance": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         }
+        }
+       }
+      ],
+      "enabled": true,
+      "end": 10594584000000,
+      "endFrame": 1250,
+      "gainDb": 0,
+      "item": 1,
+      "label": "Iris",
+      "link": 5,
+      "name": "[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+      "reverse": false,
+      "sourceIn": 0,
+      "sourceOut": 10594584000000,
+      "speed": 1,
+      "start": 0,
+      "startFrame": 0
+     }
+    ],
+    "label": null,
+    "locked": false,
+    "muted": false,
+    "name": "Audio 1",
+    "solo": false,
+    "syncLock": true,
+    "transitions": []
+   }
+  ],
+  "duration": 10594584000000,
+  "durationFrames": 1250,
+  "gapSelection": null,
+  "id": 4,
+  "in": null,
+  "markers": [],
+  "name": "[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+  "out": null,
+  "playhead": null,
+  "selection": [],
+  "settings": {
+   "audio_master": "Stereo",
+   "color": {
+    "auto_tone_map": true,
+    "wide_gamut": false,
+    "working": "Rec709"
+   },
+   "drop_frame": false,
+   "frame_rate": {
+    "den": 1001,
+    "num": 30000
+   },
+   "height": 1080,
+   "max_bit_depth": false,
+   "max_render_quality": false,
+   "par": [
+    1,
+    1
+   ],
+   "preset": "1920x1080 29.97",
+   "preview_codec": "ProRes 422",
+   "sample_rate": 48000,
+   "width": 1920,
+   "working_space": "Rec. 709"
+  },
+  "split": {
+   "audioIn": null,
+   "audioOut": null,
+   "videoIn": null,
+   "videoOut": null
+  },
+  "transitionSelection": [],
+  "video": [
+   {
+    "enabled": true,
+    "id": 2,
+    "items": [
+     {
+      "clip": 6,
+      "duration": 10594584000000,
+      "durationFrames": 1250,
+      "effects": [
+       {
+        "effect": "motion",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "anchor": {
+          "keyframes": 0,
+          "value": "Vec2(Vec2 { x: 960.0, y: 540.0 })"
+         },
+         "anti_flicker": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "position": {
+          "keyframes": 0,
+          "value": "Vec2(Vec2 { x: 960.0, y: 540.0 })"
+         },
+         "rotation": {
+          "keyframes": 0,
+          "value": "Float(0.0)"
+         },
+         "scale": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         },
+         "scale_width": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         },
+         "uniform_scale": {
+          "keyframes": 0,
+          "value": "Bool(true)"
+         }
+        }
+       },
+       {
+        "effect": "opacity",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "blend": {
+          "keyframes": 0,
+          "value": "Choice(0)"
+         },
+         "opacity": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         }
+        }
+       },
+       {
+        "effect": "time_remap",
+        "enabled": true,
+        "masks": 0,
+        "params": {
+         "speed": {
+          "keyframes": 0,
+          "value": "Float(100.0)"
+         }
+        }
+       }
+      ],
+      "enabled": true,
+      "end": 10594584000000,
+      "endFrame": 1250,
+      "gainDb": 0,
+      "item": 1,
+      "label": "Iris",
+      "link": 5,
+      "name": "[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+      "reverse": false,
+      "sourceIn": 0,
+      "sourceOut": 10594584000000,
+      "speed": 1,
+      "start": 0,
+      "startFrame": 0
+     }
+    ],
+    "label": null,
+    "locked": false,
+    "muted": false,
+    "name": "Video 1",
+    "solo": false,
+    "syncLock": true,
+    "transitions": []
+   }
+  ]
+ },
+ "resources_end": [
+  {
+   "pid": 17124,
+   "ppid": 9316,
+   "name": "filmcraft.exe",
+   "ws_mb": 928.5,
+   "peak_ws_mb": 985.4,
+   "cpu_s": 300.77
+  }
+ ],
+ "final_perf": {
+  "decode": {
+   "cacheBudgetMB": 1073.741824,
+   "cacheHitRate": 0.07142857142857142,
+   "cacheHits": 1,
+   "cacheMB": 402.2784,
+   "cacheMisses": 13,
+   "decodeMs": 84159.9033,
+   "decodeMsPerSample": 42.742459776536315,
+   "draftFrames": 0,
+   "evicted": 1740,
+   "framesDecoded": 1965,
+   "h264Threads": 8,
+   "hardware": {
+    "backend": "Media Foundation",
+    "declined": 0,
+    "enabled": true,
+    "fallbacks": 0,
+    "frames": 0,
+    "sessions": 0,
+    "softwareFrames": 1965
+   },
+   "liveDecoders": 1,
+   "planePoolMB": 201.24832,
+   "planesReused": 0,
+   "requests": 14,
+   "samplesDecoded": 1969,
+   "samplesSkipped": 931,
+   "seeks": 5
+  },
+  "export": {
+   "hardware": {
+    "declined": 0,
+    "frames": 0,
+    "sessions": 0
+   },
+   "stages": {
+    "audioMs": 0,
+    "convertMs": 0,
+    "encodeMs": 0,
+    "finishMs": 0,
+    "loudnessMs": 0,
+    "muxMs": 0,
+    "renderMs": 0,
+    "setupMs": 0,
+    "waitMs": 0
+   }
+  },
+  "frames": {
+   "cache": {
+    "imageMB": 2.26264,
+    "images": 4,
+    "planMB": 16.5888,
+    "plans": 4
+   },
+   "cancelled": 5,
+   "decodeMs": {
+    "mean": 14514.60246923077,
+    "p50": 6739.2529296875,
+    "p95": 39914.28125
+   },
+   "failedJobs": 0,
+   "jobMsMean": 14590.109246153846,
+   "jobs": 13,
+   "prefetchJobs": 5,
+   "previewJobs": 0,
+   "queued": 0,
+   "renderCostMs": 0.030800000000000004,
+   "renderMs": {
+    "mean": 75.50677692307694,
+    "p50": 0.07580000162124634,
+    "p95": 166.1898956298828
+   },
+   "requestHitRate": 0.9969183359013868,
+   "workers": 6
+  },
+  "gpu": {
+   "cpuTransitions": 0,
+   "submitMs": 7.8712005615234375,
+   "transitions": 0,
+   "uploadedBytes": 8294400
+  },
+  "jobs": {
+   "running": 0,
+   "total": 0
+  },
+  "media": {
+   "openSources": 1
+  },
+  "monitor": {
+   "frame": 0,
+   "playheadFrame": 269,
+   "projectRevision": 4,
+   "revision": 4
+  },
+  "playback": {
+   "audio": {
+    "callbacks": 899,
+    "minLeadMs": 159.33333333333334,
+    "missingFrames": 0,
+    "underruns": 0
+   },
+   "draftDecode": false,
+   "dropRate": 1,
+   "dropped": 1,
+   "playing": false,
+   "resolution": "1/2",
+   "shown": 0,
+   "speed": 1
+  },
+  "process": {
+   "cpuS": 300.765625
+  },
+  "ui": {
+   "fps": 6.679630756378174,
+   "frameMs": 149.70887410881667
+  }
+ },
+ "gui_log_tail": "u::adapter: graphics adapter available: \"GeForce GT 750M\" (Vulkan, discrete GPU, driver ? ?, 38 features)\n2026-10-28T03:28:18.958Z INFO  [main] filmcraft_gpu::adapter: graphics adapter available: \"NVIDIA GeForce GT 750M\" (Dx12, discrete GPU, driver 23.21.13.8873, 29 features, bus 0000:01:00.0)\n2026-10-28T03:28:18.959Z INFO  [main] filmcraft_gpu::adapter: graphics adapter available: \"Microsoft Basic Render Driver\" (Dx12, software, driver 10.0.22621.7649, 35 features)\n2026-10-28T03:28:18.959Z INFO  [main] filmcraft_gpu::adapter: graphics adapter chosen: \"GeForce GT 750M\" (Vulkan, discrete GPU, driver ? ?, 38 features)\n2026-10-28T03:28:18.959Z WARN  [main] wgpu_core::instance: Missing downlevel flags: DownlevelFlags(SURFACE_VIEW_FORMATS)\nThe underlying API or device in use does not support enough features to be a fully compliant implementation of WebGPU. A subset of the features can still be used. If you are running this program on native and not in a browser and wish to limit the features you use to the supported subset, call Adapter::downlevel_properties or Device::downlevel_properties to get a listing of the features the current platform supports.\n2026-10-28T03:28:18.959Z WARN  [main] wgpu_core::instance: DownlevelCapabilities {\n    flags: DownlevelFlags(\n        COMPUTE_SHADERS | FRAGMENT_WRITABLE_STORAGE | INDIRECT_EXECUTION | BASE_VERTEX | READ_ONLY_DEPTH_STENCIL | NON_POWER_OF_TWO_MIPMAPPED_TEXTURES | CUBE_ARRAY_TEXTURES | COMPARISON_SAMPLERS | INDEPENDENT_BLEND | VERTEX_STORAGE | ANISOTROPIC_FILTERING | FRAGMENT_STORAGE | MULTISAMPLED_SHADING | DEPTH_TEXTURE_AND_BUFFER_COPIES | WEBGPU_TEXTURE_FORMAT_SUPPORT | BUFFER_BINDINGS_NOT_16_BYTE_ALIGNED | UNRESTRICTED_INDEX_BUFFER | FULL_DRAW_INDEX_UINT32 | DEPTH_BIAS_CLAMP | VIEW_FORMATS | UNRESTRICTED_EXTERNAL_TEXTURE_COPIES | NONBLOCKING_QUERY_RESOLVE | SHADER_F16_IN_F32 | MSL2_1 | TEXTURE_COMPRESSION,\n    ),\n    limits: DownlevelLimits,\n    shader_model: Sm5,\n}\nfilmcraft: control server listening on 127.0.0.1:47390\n",
+ "sources_unchanged": {
+  "[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF": true
+ }
+}

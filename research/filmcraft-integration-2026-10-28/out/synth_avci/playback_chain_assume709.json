@@ -1,0 +1,28 @@
+{
+ "label": "synth_avci",
+ "media": "C:/Users/Jnote/Desktop/news-editor/research/filmcraft-integration-2026-10-28/media/synth_avci_1080i_422p10.mxf",
+ "frames": 120,
+ "sha256_before": "3bd95ab86f5a283bf803a6e8928c253e146917af9125486d9eaea692eedb04f9",
+ "chain_preview": {
+  "ok": true,
+  "frames": 120,
+  "seconds": 4,
+  "ms": 26421,
+  "first_progress_ms": 1875,
+  "bytes": 2188302,
+  "realtime_x": 0.152,
+  "result": {
+   "file": "C:\\Users\\Jnote\\Desktop\\news-editor\\research\\filmcraft-integration-2026-10-28\\out\\synth_avci\\chain_preview.mp4",
+   "start": 0,
+   "count": 120,
+   "fps_num": 30000,
+   "fps_den": 1001,
+   "width": 960,
+   "height": 720,
+   "skipped": [],
+   "version": 3
+  }
+ },
+ "sha256_after": "3bd95ab86f5a283bf803a6e8928c253e146917af9125486d9eaea692eedb04f9",
+ "source_unchanged": true
+}

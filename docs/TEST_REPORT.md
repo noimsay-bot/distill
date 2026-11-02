@@ -1,5 +1,139 @@
 # 테스트 보고서 (TEST_REPORT)
 
+## 세션 2026-11-02 (D-105) — 미커밋 D-093~D-104 전체 시험·시험 두 가지 수정
+- 1회차 `npm test`(12:06~12:25): **287개 중 285 통과 / 2 실패**.
+  - `M1-preview`(tests/engine.test.mjs): "구간 밖 잡음 샘플 미리듣기 결과가 다름(0.00179)". 단독 실행에서도 재현. 원인 = D-101의 디코드 여유 0.1초로 far 버퍼가 0.1초에서 시작하는데 비교 기준 wide는 0.2초 시작 → STFT 프레임 위치 차이. 기준을 0.1~7초로 맞춤(`engine/checks.mjs`).
+  - `tests/frame_preview.test.mjs` 정리 단계 EPERM(임시 폴더 rm). 단독 실행 7/7 통과 → 부하 중 파일 잠금. `cleanupContext`에 rmSync 재시도.
+- 수정 뒤: `node --test tests/engine.test.mjs tests/preview_noise_edge.test.mjs tests/audio_preview_cache.test.mjs tests/preview_timebase.test.mjs` → 40/40. `node --test tests/frame_preview.test.mjs` → 7/7.
+- 2회차 `npm test`(12:31~12:51, 20분15초): **286/286 통과**, 실패·건너뜀 0.
+- 미실행: `npm run test:quality`(엔진 동작 변경 없음 — 기존 불합격 3/5 유지로 봄), 실제 P2 카드.
+
+## 세션 2026-10-30 (D-104) — Codex 재검토 S1~S6 반영
+- 범위: 연구 하네스(`research/filmcraft-integration-2026-10-28/aprime/`)와 보고서만. 앱 코드·기존 테스트·다른 작업의 미커밋 변경·사용자 서버 4310·사용자 데이터 손대지 않음. 앱 경로 git 항목 39개(작업 시작 때와 같음). FilmCraft GUI·Rust 빌드는 재실행하지 않음.
+- 새 파일: `REVIEW_RESPONSE_CLAUDE_2.md`, `aprime/`의 `avsync_pts.mjs`·`avsync_controls.mjs`·`sidecar_contract_check.mjs`·`export_route_check.mjs`·`reclassify_gui.mjs`·`timecode.mjs`.
+- 수정: `REPORT.md`(3판 정정), `aprime/sidecar.mjs`·`gui.mjs`·`gui_bench2.mjs`·`export_bridge.mjs`(주석)·`rust/apply_aprime.sh`·`rust/aprime-ffsrc/src/lib.rs`(미빌드), `.gitignore`.
+- 결과:
+  - `node avsync_controls.mjs` → **10/10 기대대로**(합격 3: 원본·양쪽 0.5초 시작·AAC 편집 목록 / 불합격 7: 음성 ±120ms·+1.5ms·편집 목록 없는 AAC·중간 200ms 공백·삐 누락·0.1% 드리프트). 2판 검사는 +120ms·+1.5ms·중간 공백을 합격으로 냄.
+  - 2판 FilmCraft 출력 3개 `avsync_pts --ref` → 3/3 합격(시작 차 0, 원본 대비 변화 0ms).
+  - `node sidecar_contract_check.mjs` → **6/6**(300프레임, 첫 삐 0.021/120.021/−119.979/0.021/0.021ms, 중간 공백 거부). 합성 P2형 120프레임·TC 108000 확인. `timecodeFrames` 10가지 기대값.
+  - `node export_route_check.mjs` → 통과(CH1 440Hz·CH2 880Hz 진폭 변화 0dB, 트랙별 삐 9/9·오차 최대 0.021ms, verifyExport ok). 기존 smoke 출력은 두 트랙 모두 440Hz 재확인.
+  - `node reclassify_gui.mjs` → CPU 합성 27/27, FXC 오류 27/27, 업데이트 확인 실패 로그 6/27(회차별 전체 로그 27/27).
+- 검증: 원본 SHA-256 불변(동기 시험·합성 P2형). `auditRepository` → ok, findings 0. `node --check aprime/*.mjs` 26/26.
+- 미실행: FilmCraft GUI 재측정(패치 빌드 필요), Rust 빌드, GPU 합성 성공 조건, 출력 장치 A/V 실측, 실제 P2 카드, 전체 `npm test`(앱 코드 변경 없음).
+
+## 세션 2026-10-28 (D-103) — Codex 검토 반영·A′ 격리 검증
+- 범위: 보고서 수정과 격리 실험만. 앱 코드(`app/`·`engine/`·`cli/`·`tools/`)·기존 테스트·다른 작업의 미커밋 변경·사용자 서버 4310·사용자 데이터 손대지 않음. 앱 경로 git 항목 39개(작업 시작 때와 같음).
+- 새 파일·수정 파일:
+  - `research/filmcraft-integration-2026-10-28/`의 `REPORT.md`(2판), `REPORT_v1.md`, `REVIEW_RESPONSE_CLAUDE.md`, `.gitignore`
+  - `aprime/`: 스크립트 20개, `rust/`(공급자 크레이트), `out/`(원시 결과)
+- 빌드:
+  - 바닐라 성공(33분 31초, `build_vanilla_ok.log`).
+  - A′ 재빌드는 rustc "액세스 거부"로 실패(`build_aprime_blocked.log`).
+- GUI(DX12, 3회 중앙값):
+  - XDCAM 중간 탐색: 자체 디코더 18,969ms / Y4M 137ms.
+  - 재생: Y4M 1080 74~108장 표시·144~175장 누락(10초). 렌더 p95 348~552ms.
+  - A/V: 내보낸 파일 0.02ms.
+  - Vulkan 회차 27개는 검은 화면이라 무효(`vulkan_program_black/`).
+- 현재 앱(5회): 중간 탐색 MP4 383 / XDCAM 317 / 합성 443ms, 반복 1.2~1.9ms.
+- 사이드카 이어 읽기(초당 프레임): MP4 108, XDCAM 43, 합성 28, WB 복구 10.
+- 검증:
+  - 원본 SHA-256이 모든 실행 전후 같다.
+  - Y4M·결과 캐시가 바이트 대조로 일치한다.
+  - `auditRepository` → ok, findings 0.
+  - `node --check` 20개 통과.
+  - 내 프로세스는 남은 것이 없다(사용자 서버 PID 18452 유지).
+- 미실행: 공급자 경로 GUI 시험, 전체 `npm test`(앱 코드 변경 없음), 실제 P2 카드, GPU 사용률.
+
+## 세션 2026-10-28 (D-102) — FilmCraft 엔진 재사용 재검토·통합 실험·같은 조건 성능
+- 범위: 조사·실험·권고만. 앱 코드(`app/`·`engine/`) 변경 없음, 기존 미커밋 변경·사용자 데이터·사용자 서버(4310) 손대지 않음.
+- 새 파일: `research/filmcraft-integration-2026-10-28/`(fc_session·experiment·fidelity_baseline·bench_playback·bridge·probe_stream·probe_mcp.mjs, REPORT.md, out/*.json). 큰 매체·PNG·MP4·MOV는 .gitignore.
+- 결과 요약: MP4 720p 탐색 A 345~361ms / B 411~719ms, 반복 A 3ms / B 94ms. XDCAM 1080i 탐색 A 371~438ms / B 13.3~17.4초. 잡음 감소 ON 프레임당 A·B 모두 13~17초. 연속 디코드 FFmpeg 174~579fps / FilmCraft 82~373fps, AVC-I는 FilmCraft 거부. 보정 재생 미리보기 0.15~0.29× 실시간. FilmCraft 프레임 대 FFmpeg 루마 MAE 0.01~0.86(같은 RGB 왕복 기준선과 같은 수준). P2 계열 직접 열기는 조용히 엉뚱한 그림(MAE 327/1023).
+- 검증: 모든 실험 원본 SHA-256 전후 같음. `node --check` 새 스크립트 7개 통과. `auditRepository` → ok, findings 0. 실험 종료 후 filmcraft-cli·ffmpeg·melt 프로세스 없음 확인(사용자 서버 PID 18452 유지).
+- 미실행: 전체 `npm test`(앱 코드 변경 없음), 실제 P2 카드, 연속 재생 A/V 동기, GPU 사용률.
+
+## 세션 2026-10-27 (D-101) — 음성 복구 A/B 미리듣기
+- 변경 파일: `app/public/restore.js`(ensurePreview·togglePlay), `engine/preview.mjs`(잡음 샘플 디코드 여유·먼 잡음 샘플 이어 붙이기), `tests/preview_noise_edge.test.mjs`(신규), 문서 3개.
+- 실제 영상(525.7초 H.264+AAC 스테레오, 채널별 잡음 88.3~89.3·26.6~27.6초): 120~140초 미리듣기에서 원음 대비 차이 CH1 −10.8dB·CH2 −9.9dB, 표본 일치 0%(복구 처리됨 확인). 0~10초 `previewAudio`: 예전 코드 BAD_PARAM, 수정 코드 OK(36.3초).
+- `node --test tests/preview_noise_edge.test.mjs tests/audio_preview_cache.test.mjs tests/preview_timebase.test.mjs tests/restore_api.test.mjs` → **24/24 통과**. 신규 시험 1(AAC 끝 시각 7가지)은 합성 파일에서 1표본 부족이 재현되지 않아 예전 코드에서도 통과한다(회귀 보증 아님 — 실제 영상 재현으로 대신 확인). 신규 시험 2(먼 잡음 샘플)는 예전 코드라면 BAD_PARAM이고, 수정 코드는 클립 전체 처리 대비 −59.5dB. 문서 작성 중 셸 따옴표 오류로 앞의 세 파일(11개)이 한 번 더 실행됨 — 11/11 통과.
+- UI(내장 브라우저, 4310 재시작 후): 재생 위치 5:16에서 재생 → 9초 뒤 작업 구간 5:16~5:26 미리듣기 완료 → 영상 음소거·A/B 오디오 재생, 구간 끝에서 처음으로 반복 확인. 원본/복구 모니터 pointerdown으로 A/B(orig↔processed) 전환 확인. 소리 자체는 들어 보지 않았다.
+- 미실행: 전체 시험, 품질 게이트, 사용자 청취.
+
+## 세션 2026-10-27 (D-099·D-100) — 취소 정규화·API 대기 원인·실영상 A/B·품질 게이트
+- 범위: 사용자 남은 작업 1~5. AGENTS.md·DEVELOPMENT_SPEC.md 전체, D-097·D-098 기록, Git 상태 확인. 기존 미커밋 변경 보존. D-100(복구 원본 재생 재인코딩 생략) 코드·시험은 다른 세션이 수행, 기록만 여기에 통합.
+- 변경 파일: `engine/render.mjs`(renderProject 취소 정규화), `engine/checks.mjs`(T-09는 CANCELLED·130만 인정), `tests/render_cancel.test.mjs`(신규), `tests/restore_api.test.mjs`(waitJob 정지 판정), `docs/DECISIONS.md`·`PROGRESS.md`·`TEST_REPORT.md`. D-100: `app/lib/restore_api.mjs`·`tests/playback_quality.test.mjs`(다른 세션). 진단 스크립트·로그 `research/qa-followup-2026-10-27/`(MKV·작업 백업은 .gitignore).
+- 취소: `node --test --test-reporter=spec tests/render_cancel.test.mjs` → 3/3. 정규화를 잠시 끈 사본에서 같은 시험 2 실패(pre 단계 ABORT_ERR — 원인 재현) 후 복원. `node --test --test-reporter=spec --test-name-pattern="VFR, 영상 1.5초" tests/integration_d080.test.mjs` → 1/1 통과, 68.7초(`d080-vfr-cancel.log`).
+- M3 API: `node research/qa-followup-2026-10-27/m3-api-latency.mjs none` / `… cpu 8`(NRS_THREADS=2) → 20.4초 / 57.1초 모두 완료, 진행률 단조, 최장 무변화 10.8초(`m3-latency-cpu8.json`). `m3-latency-none.json`은 문서 작성 중 셸 따옴표 오류로 의도치 않게 다시 실행돼 덮어써졌다(26.0초, 기본 스레드, 다른 시험과 동시 — 같은 결론: 완료·최장 무변화 4.3초). 부분 부하 `restore_api.test.mjs`(시작 후 약 8분만 8스레드 부하, 이후 다른 세션이 부하 종료) → 12/13, M3 87.0초 통과, FC-gui 응답 300초 초과 실패(낮은 우선순위 개요 작업 굶음 추정, `restore-api-under-cpu8.log`). 부하 없이 D-100 뒤 13/13(`restore-api-after-d100.log`).
+- 실영상 A/B: `node research/qa-followup-2026-10-27/ab-playback.mjs stab` / `expo` → `ab-0155D5.json` / `ab-0153K1.json`(수치·해석은 DECISIONS D-099). 저장본 프로젝트 사본, 원본은 읽기만, 새 픽셀·소리 생성 없음. 0155D5 무손실 체인 315프레임 112.2초.
+- 품질: `npm run test:quality`(NRS_THREADS=2) → **불합격, 통과 3·실패 5·미실행 0**(`quality-gate.log`, `test-media/quality/quality-2026-10-27T06-02-32-059Z.json`). 실패 수치 10-26과 동일(v2@48k 마찰 −33.3·파열 −38.4dB, v3@48k 파열 −10.1dB, v3@44.1k 마찰 −10·파열 −11.1dB, 헤드룸 미측정 2 — 손실 0). 기준·대상 변경 없음.
+- 집중 회귀: `NRS_THREADS=2 node --test --test-reporter=spec --test-concurrency=2 tests/render_cancel.test.mjs tests/integration_d080.test.mjs tests/frame_seek.test.mjs tests/exposure_stability.test.mjs tests/frame_preview.test.mjs tests/chain_preview.test.mjs tests/playback_quality.test.mjs` → **32/32**, 376.3초(`focused-regression.log`).
+- 전체: `$env:NRS_THREADS='2'; node --test --test-reporter=spec --test-concurrency=4 "tests/**/*.test.mjs"` → **284/284 통과, 0 실패·취소·건너뜀·todo**, 1266.3초(`full-tests.log`). 이전 실패 2개(VFR 취소·M3 대기) 해소.
+- 무결성·비생성: 0155D5/0153K1 원본 영상과 별도 음성 SHA-256 4개 시작·끝 모두 일치(`source-integrity-start.json`·`-end.json`). 0153K1 최종 출력 279프레임·yuv420p10le·pc·SAR 4:3·프레임 플래그 TFF(스트림 표기 `tb`는 FFV1 디코더 표기 — 합성 시험으로 확인). `node --check` 변경 파일 모두 0, `git diff --check` 0, `auditRepository` ok/findings 0.
+- 미실행/한계: 사용자 화면 육안 재생 판정, 큰 밝기 변화 실영상, 송출 장비 수용. 라이브 4310 작업 목록이 조사 중 0개가 됨(`/api/restore/remove`, 저장 안 됨 — 사용자 조작 추정). 디스크 저장본은 2개·선택1 그대로이며 백업만 하고 복원하지 않았다. 진단용 CPU 부하가 사용자 앱의 재생 준비를 늦췄다(D-100 원인 ②) — 이후 사용자 앱이 켜진 동안 인공 부하를 띄우지 않는다.
+
+## 세션 2026-10-27 (D-098) — 시간 축·글꼴·화면 고정 노출
+- 요구/범위: 사용자 확인 '화면의 지정 위치·모양 고정'. M2/F-03 노출 안정화, M4/F-06 편집·복구 시간 축 조작, GUI 가독성 보완. 앞선 D-097의 재생 잔상/뿌연 비교 수정도 유지. DEVELOPMENT_SPEC 전체와 Git 상태·도구·하드웨어 확인 후 구현, 기존 미커밋 변경 보존. Node v24.22.0·Shotcut FFmpeg/ffprobe n9.0.2·i7-4720HQ/16GB·GT750M+HD4600, CPU 처리. 의존성·모델·글꼴 다운로드 없음.
+- 변경 파일(이번 추가분): `app/public/timeline_view.js`(신규), `app/public/restore.js`, `app/public/seq.js`, `app/public/index.html`, `app/public/fc-theme.css`, `app/lib/restore_api.mjs`, `engine/exposure_stability.mjs`(신규), `engine/exposure.mjs`, `engine/auto.mjs`, `engine/video_render.mjs`, `engine/frame_preview.mjs`, `engine/preview_cache.mjs`, `engine/chain_preview.mjs`, `tests/timeline_view.test.mjs`·`tests/exposure_stability.test.mjs`·`tests/frame_seek.test.mjs`(신규), `docs/DECISIONS.md`·`PROGRESS.md`·`TEST_REPORT.md`. 진단/검증 스크립트와 로그는 `research/ui-exposure-stability-2026-10-27/`. 이 밖의 시작 전 변경은 이번 성과로 주장하지 않는다.
+- 기능: 양쪽 시간 축 확대/축소·좌우 이동·전체 보기(마우스 시각 기준 확대), 한글 UI 맑은 고딕 13px·시간 Consolas·대비/줄 흐름 개선. 노출 기하/피부 경계/명암 기준 고정 + 기본 1.5초 보정량 평활화·최대 0.5EV/초. 기준 밝기 변경과 영역 기준은 분리. API 유효성·취소·VFR 실제 시각·캐시 메모리 상한 포함. 설계·한계는 D-098 결정 참고.
+- 최초 집중 실행: `node --test --test-reporter=spec tests/timeline_view.test.mjs tests/exposure_stability.test.mjs tests/exposure_v3.test.mjs tests/chain_preview.test.mjs tests/auto.test.mjs` → **16/16**, 65.0초(`focused-tests.log`). 마지막 auto.test.mjs는 존재하지 않아 이 실행의 검증 항목에 포함되지 않았다. 최초 신규 시험만 실행 때 테스트 하네스의 cache.close/frame 잘못된 호출 1건을 올바른 render/reset API로 고친 후 재실행했다.
+- 전체 회귀: `$env:NRS_THREADS='2'; node --test --test-reporter=spec --test-concurrency=4 "tests/**/*.test.mjs" *> research/ui-exposure-stability-2026-10-27/full-tests.log` → **종료 1, 278개 중 276 통과 / 2 실패 / 0 취소·건너뜀·todo**, 1830.98초(30분31초). 시작 시점 스냅샷이라 이후 full-range/SAR·CFR 탐색 수정과 추가 2시험은 아래 집중 회귀로 별도 검증했다. 실패 1: 기존 `tests/integration_d080.test.mjs:436` VFR 취소 `ABORT_ERR` 대 `CANCELLED`(D-093 기준 커밋 재현 및 D-097과 같은 오류, 이번 기준선 재실행은 하지 않음). 실패 2: `tests/restore_api.test.mjs:256` WB 영역·노이즈 렌더 waitJob 대기시간 초과. 병렬 부하 가능성이 있으나 원인 확정하지 않음, 테스트 시간/기대값 변경하지 않음.
+- full-range/SAR 수정 후 집중 회귀: `$env:NRS_THREADS='2'; node --test --test-reporter=spec --test-concurrency=2 tests/exposure_stability.test.mjs tests/exposure_v3.test.mjs tests/chain_preview.test.mjs tests/frame_preview.test.mjs tests/stabilize.test.mjs tests/restore_api.test.mjs tests/timeline_view.test.mjs *> research/ui-exposure-stability-2026-10-27/final-regression.log` → **42/42 통과**, 390.94초. 전체에서 시간 초과 난 M3 API 시험도 이 실행에서 통과. 전체 실패를 없던 것으로 보지 않는다.
+- 마지막 CFR 탐색/매개변수 검증 후: `$env:NRS_THREADS='2'; node --test --test-reporter=spec --test-concurrency=2 tests/frame_seek.test.mjs tests/exposure_stability.test.mjs tests/frame_preview.test.mjs tests/chain_preview.test.mjs *> research/ui-exposure-stability-2026-10-27/seek-final-regression.log` → **15/15 통과**, 175.40초. NTSC MXF·MKV에서 11개 시작 위치 × 단일/일괄3장/지속3장 읽기가 처음부터 센 프레임과 정확히 같고 SHA 불변. 고정 ROI/매트 불변·밖/검정 보존·기준 변경·평활/변화율·VFR PTS·취소/범위 오류·저장/역순 캐시·미리보기/출력·10bit pc/SAR 검증 포함. 이 15개는 앞 집중 시험과 중복되므로 합계 고유 시험 수로 더하지 않는다.
+- 실영상: `node research/ui-exposure-stability-2026-10-27/verify-real.mjs` → 0153K1 전체 279프레임 FFV1 렌더. 첫 부분구간 시도는 기존 partial-render 미지원으로 거부되어 전체로 변경. 첫 전체 결과는 pc→tv·SAR 유실을 드러냈고 출력 색 옵션/setsar 수정. 수정 후 0/끝은 일치했으나 중간139가 달라 `node research/ui-exposure-stability-2026-10-27/diagnose-frame139.mjs`로 처음부터 순서대로 읽어 비교: 출력139=엔진139, 당시 미리보기의 원본은138임을 확인했다. 1/4프레임 공통 CFR seek 수정 후 같은 진단에서 세 경로 모두139로 일치(`frame139-diagnostic.json`).
+- 최종 실영상 검증: `node research/ui-exposure-stability-2026-10-27/verify-existing.mjs` → 이미 렌더한 수정본에서 출력은 처음부터 ordinal select, 미리보기는 수정된 seek로 독립 대조. **0/139/278프레임 처리 바이트 모두 동일**, 279장·yuv420p10le·pc·SAR4:3·TFF 유지. 원본/출력 PTS 최대 차 0.500ms(컨테이너 1ms 허용0.501ms), 음성 **110패킷 내용/시각 검증 통과**. `real-media-verified.json`/log. 원본 SHA `70ad9859c9d343e158d9c4a37743bf76191422a4993bb978c1413e518564d856` 불변. 이전 실패 JSON도 원인 기록으로 보존한다. 원본을 수정하거나 덮어쓰지 않았고 출력 MKV·PNG·작업 스냅샷은 폴더 .gitignore로 제외.
+- UI: 별도 LOCALAPPDATA·4339 테스트 서버에 활성 프로젝트 사본, 내장 브라우저1280×720. 복구225%→pan끝→타임라인 클릭216프레임(고정 타원 SVG 동일)→전체100%; 편집 실제 클립1개(9초9프레임)→225%·pan·전체100%. 맑은 고딕13px·적응1.5·fixed 체크·페이지 가로 overflow 없음 확인. 도구 묶음은2줄, 버튼 한글 분절 없음. `ui-verification.json`, `restore-ui-final.png`. 시험 탭/서버 종료. 사용자 Chrome에는 손대지 않았으며 F5 필요. 육안으로 모든 문제 구간의 잔상이 사라졌다는 판정은 하지 않았다.
+- 실제 적용: `/api/restore/session/save`→실제 Claude MSIX LocalCache 저장본 백업→`/api/restore/exit {save:true}`→같은 LOCALAPPDATA에서 `Start-Process -FilePath (Get-Command node).Source -ArgumentList 'app/server.mjs','--no-open','--port','4310' -WorkingDirectory 'C:\Users\Jnote\Desktop\news-editor' -WindowStyle Hidden`(PID23128). `node research/ui-exposure-stability-2026-10-27/apply-current.mjs` → 항목2·선택1 유지, 0153K1 masked_exposure에 fixed/ref0/region0/1.5초만 추가·저장. 기존 파라미터·마스크·활성 효과·기타 프로젝트 JSON 동일(새 history 항목 제외). 원본 SHA와 별도 음성 SHA `027c5a0b92b0b8bbfc07a4b935b3f922b4c34961405a77f79deb50a0896122fa` 검증, validation ok(`apply-verification.json`).
+- 저장된 두 작업 최종 검증: `node research/ui-exposure-stability-2026-10-27/verify-workspace.mjs` → 백업과 현재 세션의 모든 항목 JSON이 요청한 네 파라미터·history 외 동일. 선택1 유지, 0155D5/0153K1의 원본과 별도 음성 SHA 모두 일치(`workspace-verification.json`).
+- 정적 검사: `node --check`를 timeline_view.js/restore.js/seq.js/restore_api.mjs/exposure_stability.mjs/exposure.mjs/video_render.mjs/preview_cache.mjs/frame_preview.mjs/auto.mjs/chain_preview.mjs/frame_seek.test.mjs에 실행 → 모두0. `git diff --check` →0(기존 줄바꿈 경고만). `node --input-type=module -e "import {auditRepository} from './engine/safety.mjs';const r=auditRepository();console.log(JSON.stringify(r));if(!r.ok)process.exitCode=1;"` → **ok/findings0**, 네트워크/생성형 기능 추가 없음. 시험의 패턴 영상은 검증 전용이며 제품 생성 기능이 아니다.
+- 미실행/남은 제한: 최종 수정 뒤 전체 30분 시험 재반복은 안 함(변경 영향 집중 회귀 완료). `npm run test:quality` 미실행, 기존 자음·헤드룸 품질 게이트 실패 미해결. 소스의 급격한 광량 변화·기록된 모션 블러·롤링셔터 완전 복원 미지원. 다음 작업은 보고한 구간의 실제 A/B 재생·적응 시간 검토, 이어 기존 VFR 취소 오류 정규화.
+
+## 세션 2026-10-27 (D-097) — 재생 중 뿌연 비교·좌우 필드 잔상
+- 범위: F-01 A/B 표시·F-04 잔상 검증, M3/M5 표시 경로 보완. 기존 미커밋 변경은 유지. 최종 흔들림 계획/워프/렌더 계산은 변경하지 않았다.
+- 이번 변경 파일: `engine/chain_preview.mjs`, `app/lib/browser_proxy.mjs`, `app/lib/restore_api.mjs`, `app/public/restore.js`, `tests/playback_quality.test.mjs`(추가), `tests/restore_api.test.mjs`, `docs/DECISIONS.md`, `docs/PROGRESS.md`, `docs/TEST_REPORT.md`. 진단 스크립트/메타데이터는 `research/playback-quality-2026-10-27/`(`compare-source-proxy.mjs`, `verify-real.mjs`, `make-ramp.mjs`, `browser-ramp.mjs`, 비교 JSON·재시작 확인 JSON·로컬 미디어 제외 .gitignore). 시작 전에 존재하던 다른 미커밋 파일의 변경은 이번 작업으로 주장하지 않는다.
+- 환경 확인: Node v24.22.0, FFmpeg/ffprobe n9.0.2-12-gc867e13549(`C:\Program Files\Shotcut`), i7-4720HQ(4코어/8스레드), GeForce GT 750M + Intel HD 4600. CPU 처리, 외부 설치/다운로드 없음. 기존 Node/FFmpeg 앱을 유지했다(Python은 버전 명령이 정상 버전 문자열을 주지 않아 이번 구현에 사용하지 않음).
+- 실원본 원인 확인: `node research/playback-quality-2026-10-27/compare-source-proxy.mjs` → 0153K1의 같은 5.238566초에서 효과 없이 디코드·축소한 적색 채널 회귀 `고화질 원본 ≈ 0.854887 × 카메라 프록시 + 16.9677`, MAE 11.4713/255. 원본 재생만 카메라 프록시였기 때문에 비교 기준이 달랐다. 이 측정은 제작 장비의 올바른 입력 range를 확정하는 색 교정 시험은 아니다.
+- 실제 엔진: `node research/playback-quality-2026-10-27/verify-real.mjs`(첫 실행은 저장한 스크립트를 `Get-Content … | node --input-type=module`로 실행, 이후 재실행 가능하도록 상대 import 경로 정리). 실제 P2 0153K1 157~162프레임(인물 노출)·0155D5 100~105프레임(흔들림 v3)을 새 재생 경로로 처리. 각 6프레임, 30000/1001fps, 960×720/SAR 4:3/DAR 16:9, BT.709, limited H.264, progressive. SHA-256 전후 동일: `70ad9859c9d343e158d9c4a37743bf76191422a4993bb978c1413e518564d856`, `b44bf73ec3bac18e3c6704d946d7d5fd7b3b42139057aa0f8017f4bc8eb776f7`. `real-media.json`에 결과. 원본에서 나온 MP4/PNG·프로젝트 스냅샷은 해당 폴더 `.gitignore`로 제외.
+- 집중 회귀 1: `node --test --test-reporter=spec tests/playback_quality.test.mjs tests/chain_preview.test.mjs` → **6/6 통과**, 69.6초(소스 재생 경로 추가 전). 기존 무손실 체인 일치·취소·HTTP Range 포함.
+- 집중 회귀 2: `node --test --test-reporter=spec tests/restore_api.test.mjs tests/restored_clip.test.mjs` → **18/18 통과**, 235.4초(`source-api-tests.log`). P2 원본/카메라 프록시가 함께 있어도 실제 원본에서 재생 표시를 만들고, 생성 후 Range 바이트 일치. 편집 모드의 복구 결과·음성 전용 연결 프록시 회귀 통과.
+- 최종 표시 회귀: `node --test --test-reporter=spec tests/playback_quality.test.mjs` → **4/4 통과**, 88.3초(`playback-tests-final.log`). ① full/limited 10bit 회색 단계 → limited 값/태그·RGB [0,85,170,255] ±3·SAR·프레임 수·원본/보정 재생 차이 ≤2코드 ② TFF/BFF, 축소/원래 크기에서 첫 필드 막대 >245·반대 시점 잔상 <5, 무손실 경로 두 필드 바이트 동일 ③ 실제 drawRec 함수를 모의 DOM으로 실행해 640×360 프록시와 무관하게 보정 캔버스 1280×720, 전환 즉시 960×540 ④ HDR 원본 재생은 HDR_UNSUPPORTED, SDR 프록시 생성 없음. 모든 시험 원본 SHA-256 동일.
+- 브라우저 색 재현 대조: `node research/playback-quality-2026-10-27/browser-ramp.mjs`, Chrome에서 '재생 검증' 클릭 → full range 태그의 종전 경로 [0,80,180,255], 명시적 limited 변환 [0,85,170,255](Canvas RGB). FFmpeg RGB 디코드에서는 각각 [0,85,171,255]/[0,85,170,255]. 브라우저/하드웨어 경로 차이를 확인한 것으로 모든 브라우저에 대한 보증은 아니다.
+- 브라우저 앱: 별도 LOCALAPPDATA·4338 포트에 원본 프로젝트 사본(12프레임 작업 구간)으로 실행, 내장 브라우저에서 원본 표시 1707×960·보정 1280×720(뒤에 표시 폭 변경으로 853×480) 준비와 보정 캔버스 같은 해상도 확인. 작업 구간 밖에서는 기존 안내·검은 화면 유지. Chrome 별도 검증 탭은 연결 실패로 내장 브라우저 사용. 긴 구간의 사람 눈 동시 재생 평가는 아직 미검증.
+- `node --check app/public/restore.js`, `node --check app/lib/restore_api.mjs`, `node --check app/lib/browser_proxy.mjs`, `node --check engine/chain_preview.mjs` → 종료 0. `git diff --check` → 종료 0(기존 파일 줄바꿈 알림만). `auditRepository()` → **ok / findings 0**.
+- 실제 적용: 4310 서버의 `/api/restore/session/save` → 저장본과 현재 프로젝트 동일·두 파일의 원본/별도 음성 SHA-256 검증 → `/api/restore/exit {save:true}` → 저장본과 같은 앱 데이터 폴더를 사용해 `Start-Process node -ArgumentList 'app/server.mjs','--no-open','--port','4310' -WindowStyle Hidden`으로 재시작(PID 5544). 예전 서버가 Claude MSIX의 가상화된 LocalCache 데이터를 쓰고 있어 처음 일반 LOCALAPPDATA에서 저장본을 못 찾았을 때는 종료하지 않았다. 실제 저장본을 찾고 확인한 뒤 진행. 새 서버에서 항목 2개·선택 1·활성 프로젝트 JSON 완전 동일·원본 validation ok 확인(`restart-verification.json`). 실제 사용 중인 Chrome 탭 새로고침은 Computer Use의 현재 URL 확인 실패로 중단돼 수행하지 않음, 사용자에게 F5 안내. 별도 4337/4338 시험 서버는 종료.
+- 전체 회귀 실행: `node --test --test-reporter=spec --test-concurrency=2 "tests/**/*.test.mjs" *> research/playback-quality-2026-10-27/full-tests.log` → **종료 1, 273개 중 272 통과 / 1 실패 / 0 건너뜀 / 0 취소 / 0 todo**, 1720.7초(28분 40.7초). 표시/체인/API/무결성 회귀는 모두 통과. 유일한 실패 = `tests/integration_d080.test.mjs:436` VFR 렌더 시작 300ms 뒤 취소가 `{code:'CANCELLED'}` 대신 `{code:'ABORT_ERR'}`. D-093 기록에서 수정 전 기준 커밋 24d6a5b에서도 재현됐고 D-096에서 시점 의존 미해결로 남긴 동일 실패. 이번 표시 수정과 무관한 렌더 취소 오류를 해결했다고 보지 않으며, 시험 기대값도 완화하지 않았다. 이번 실행에서 수정 전 코드 재실행은 하지 않았으므로 이전 기준선 증거와 현재 오류 일치로 분류했다.
+- 미실행/한계: `npm run test:quality`는 미실행(최종 처리 알고리즘 미변경, 기존 자음/헤드룸 불합격 해소로 보지 않음). 인터레이스 재생은 첫 기록 필드만 사용하므로 세로·시간 해상도가 한 필드 분량. 촬영 모션 블러·롤링셔터, 실제 최종 납품 장비의 인터레이스 표시/색 범위는 미검증.
+
+
+## 세션 2026-10-26 (D-096) — 흔들림 v4: 헤드룸 보호 = 머리끝 잘림 방지, 기본 꺼짐
+- 원인 측정(`research/stab-v4-2026-10-26/p2-0155D5-v3-vs-v4.mjs`·`.log`): 실제 P2 0155D5(1440×1080i)의 앱 분석값으로 계획만 계산(원본 다시 읽지 않음). 같은 강도(smoothing 3·max_crop 12·vertical 100·보호 켬)에서 빠른 떨림 RMS — 원본 x 9.34 / y 16.02px, **v3 x 1.65 / y 14.47(630단위 전부 세로 제한)**, **v4 x 1.65 / y 1.15, 출력 머리 위 최소 74px·잘린 단위 0**. 보호 끔(v3)·예전 v1도 y 1.15.
+- 새 시험 `tests/headroom_v4.test.mjs` **3/3**: 머리가 위쪽(여백 60px)인 걷기 — v3 세로 남은 떨림 11.17 / 원본 11.92(막힘 재현), v4 0(머리 위 최소 17.3px, 잘림 0) · 7가지 머리 경우(맨 위·3px·움직임·두 사람·검출 유실 등) × 1080p·4K에서 식으로 머리끝 출력 y ≥ 0, 가장 위로 간 단위의 실제 워프 첫 줄에 머리 없음 · 새 프로젝트 기본 v4·보호 꺼짐·효과 꺼짐, 보호 끔이면 머리 정보와 무관하게 같은 계획.
+- 전체 `npm test`(변경 직후, `research/stab-v4-2026-10-26/npm-test.log`): 269개 중 264 통과 / **5 실패** — 모두 예전 기본값(파이프라인 이름 nrs-stabilize-3, 헤드룸 보호 켬)을 기대한 시험. 기대값 수정: 통합 시험 2곳 이름 → nrs-stabilize-4, `stabilize.test.mjs`는 v3 + 보호 켬을 명시해 D-081 검사 그대로 유지(기준 완화 없음).
+- 수정 뒤: `node --test tests/stabilize.test.mjs tests/integration_chain.test.mjs tests/headroom_v4.test.mjs tests/headroom_v3.test.mjs tests/stabilize_v2.test.mjs tests/restore_api.test.mjs` **41/41**, `tests/integration_d080.test.mjs` **9/9**(앞서 실패하던 VFR 취소 ABORT_ERR도 이번엔 통과 — 시점 의존, 원인 미해결). 수정 뒤 전체 `npm test` 재실행·`npm run test:quality`는 미실행(품질 시험은 v3 기준 고정 — D-096).
+- 원본 무결성·생성 금지: 계획 계산만 바꿈(변환식·재표본 그대로), 원본 읽기 전용, 새 픽셀 생성 없음.
+
+## 세션 2026-10-26 (D-094 · D-095) — 재생 중 실제 보정 영상 비교 · 복구 화면 배치
+- 새 시험 `tests/chain_preview.test.mjs` **3/3 통과**: ① 무손실 시험 모드로 만든 프레임 100~129(노이즈 반경 2 + WB)와 0~2가 같은 프레임의 정지 미리보기(previewChainFrame, 렌더와 바이트 같음 D-079)와 **픽셀 단위로 같음**, 원본과는 다름, 프레임 수 그대로, 원본 SHA-256 동일 ② 표시용 H.264(작업자 스레드): 60프레임·폭 160·음성 없음, 15초 초과·영상 끝 넘는 구간 BAD_PARAM, 효과 없음 NO_VIDEO_EFFECT, 진행 중 취소 → CANCELLED·결과/임시 파일 없음 ③ 실제 HTTP: pv-build → ready → pv-video 200·Range 206(바이트 일치)·잘못된 key 404, 같은 요청은 같은 key, 효과 값 변경 → 새 key·예전 영상 404, 효과 모두 끄면 failed(NO_VIDEO_EFFECT).
+- 개발 중 찾아 고친 것: 취소 뒤 인코더가 닫혀 'drain'이 오지 않아 영원히 기다리던 경로(close·abort도 기다림, 닫힌 입력이면 바로 실패).
+- 관련 회귀: `node --test tests/restore_api.test.mjs tests/frame_preview.test.mjs tests/chunked_render.test.mjs tests/layout_store.test.mjs tests/chain_preview.test.mjs` → **33/33 통과**. `auditRepository()` ok, findings 0. 전체 `npm test`·`npm run test:quality`는 이번 변경 뒤 미실행.
+- 내장 브라우저(시험 서버 4330, 별도 LOCALAPPDATA): 합성 흔들림 클립(1280×720 8초, 사인 흔들림)을 열고 흔들림 분석 → 보정 켜기 → 보정 영상 자동 생성 약 14초(239프레임, 폭 640) → 재생: 오른쪽 화면이 원본과 다름(평균 휘도 차 67.7), 연속 프레임 차 원본 43.9 → 결과 38.4, 두 영상 시각 차 0.14초 → −0.025초로 수렴. 창이 숨겨진 상태라 화면 갱신은 시험 코드에서 직접 불러 확인(사람 눈 확인은 미실행).
+- 화면(D-095): 복구 위 줄 원본 566px | 결과 566px | 효과 컨트롤 454px(1600×1000), 편집 모드 오른쪽 = 속성. 복구 타임라인 눈금자 클릭 00:00:01:04 → 끌기 00:00:01:27, 클립 고름(노란 테두리) → Delete → 복구 목록 1 → 0, 원본 파일 그대로. 편집 타임라인 같은 조작(클립 2 → 1, 4초 → 2초). 빈 미리보기 112×63 칸을 영상이 채움, 고를 때 스크롤 200 → 200.
+
+## 세션 2026-10-26 (D-093) — 출력 재사용 확인 중 원본 변경 경합(후속 리뷰 R1)
+- 환경: 이 PC `C:\Users\Jnote\Desktop\news-editor`(이전 문서의 `D:\news-editor`는 당시 PC), Windows 11 Enterprise, Node v24.22.0, FFmpeg·ffprobe `C:\Program Files\Shotcut\`, GPU NVIDIA GeForce GT 750M + Intel HD 4600(이번 작업은 GPU 미사용). 기준 커밋 24d6a5b(main), 시작 시 작업 트리 깨끗. 증거 `research/filmcraft-r1-race-fix-2026-10-26/`(리뷰 원자료 `research/filmcraft-review-followup-2026-10-25/`는 그대로).
+- **수정 전 재현**(리뷰 스크립트 복사본, 같은 1080p 시험 영상): `node research/filmcraft-r1-race-fix-2026-10-26/repro-reuse-during-check.mjs` 종료 0 — 주 영상·별도 음성 모두 `same_size=true`, `source_hash_changed=true`, **`reuse_accepted=true`**(`before-fix-repro-reuse.json`). `repro-api-during-check.mjs` 종료 0 — 실제 HTTP API **`job.ok=true`, `stage='reused'`**(`before-fix-repro-api.json`).
+- **수정 후**: 같은 시나리오를 정상 기대(거부)로 바꾼 `after-fix-repro-reuse.mjs` 종료 0 — 두 경우 `reuse_accepted=false`, `MEDIA_MISMATCH`(SOURCE_CHANGED), 출력·보고서 그대로. `after-fix-repro-api.mjs` 종료 0 — `ok=false`, `error.code='MEDIA_MISMATCH'`, `stage='reuse_check'`(reused 아님), 출력·보고서·시험 원본 그대로. 원래 재현 스크립트는 이제 'If rejected, the reviewed race has been fixed' assertion으로 종료 1(정상 — `after-fix-original-repro-*.log`).
+- 새 회귀 `tests/reuse_race.test.mjs` 4개(시점만 `fs.createReadStream` 후킹, 해시·stat·검증 결과 대체 없음, 시험 소유 복사본만 변경): ① 출력 해시 중 주 영상·별도 음성 같은 크기 변경, 별도 음성 해시 중 앞서 확인한 주 영상 변경·삭제, 별도 음성 삭제, 같은 내용 새 파일 교체(주 영상·별도 음성) 8가지 → MEDIA_MISMATCH, 크기 같음 확인, 출력·보고서·프로젝트 해시 그대로, 되돌리면 재사용 ② 톤 맞추기 기준 파일 같은 크기 변경(출력·원본 해시 중)·같은 내용 교체·삭제 → MEDIA_MISMATCH ③ 출력·원본 해시 중 취소 → CANCELLED, 방금 쓴 원본 → null(렌더로), 안정되면 재사용 ④ 실제 HTTP API(LOCALAPPDATA·workDir·포트 0 격리): 열기 → 렌더 → 출력 해시 중 같은 크기 변경·교체·삭제 → `ok=false` MEDIA_MISMATCH·보고서 게시 없음, 화면 취소 → CANCELLED, 되돌리면 `reused`. **수정 전 render.mjs로 돌리면 4/4 실패**(`new-tests-against-old-render.log`), 수정 후 4/4 통과.
+- 기존 시험 보정: 되돌린 원본·새로 만든 WAV를 `settleFiles`로 '기록이 끝난 파일'로(방금 쓴 파일은 D-093에서 재사용하지 않음). 기대값 완화 없음.
+- 집중 회귀 `node --test --test-reporter=spec tests/render_reuse.test.mjs tests/chunked_render.test.mjs tests/render_prep.test.mjs tests/frame_preview.test.mjs tests/restore_api.test.mjs tests/review_fixes.test.mjs tests/reuse_race.test.mjs` → **38 통과 / 0 실패 / 0 건너뜀**, 종료 0, 2분 14초(`targeted-tests.log`). R2·R3·R4 시험 모두 통과.
+- `npm test`(`npm-test.log`) → 종료 1, **263개 중 261 통과 / 2 실패 / 0 건너뜀**, 28분 24초(같은 폴더에서 다른 세션의 브라우저 시험·시험 서버가 함께 돌아 평소 약 6분보다 느림). 첫 실행(`npm-test-interrupted.log`)은 세션 종료로 중단 — 결과로 세지 않음. 실패 분리:
+  - `FC-gui`(restore_api): fetch HeadersTimeout(311초) — 부하 시간 초과. **단독 재실행 restore_api 13/13 통과**(`rerun-restore-api.log`).
+  - `D080 … VFR … 취소 뒤 임시 파일 없음`(integration_d080:419): 렌더 시작 300ms 뒤 취소가 `CANCELLED`가 아니라 `ABORT_ERR`. 단독 재실행에서도 실패(`rerun-d080.log`, 9개 중 8 통과). **수정 전 기준 커밋 24d6a5b를 그대로 풀어 같은 시험을 돌려도 같은 실패**(`base-commit-d080-vfr.log`) → 이번 변경과 무관한 기존 문제(이 PC에서 취소 시점이 이른 단계에 걸릴 때 AbortError가 그대로 나감, renderProject 경로 — reusableRender 미사용). 이전 PC 기준선(258/0/1)에서는 통과했던 시점 의존 실패. 고치지 않음(후속 후보).
+  - 건너뜀 0: 이전 기준선의 건너뜀 1(실제 기기 VFR 표본)이 이 PC에서는 `test-media/`에 자료가 있어 실행·통과(`✔ 실제 기기 표본: inspect의 VFR = 전체 패킷 읽기`). 시험 수 259 → 263 = 새 시험 4개.
+- `npm run test:quality`(`quality.log`, 보고서 `test-media/quality/quality-2026-10-26T04-50-48-369Z.json`) → 종료 1, **불합격 — 통과 3 / 실패 5 / 미실행 0**. 8항목 판정이 2026-10-25 기준과 이름별로 모두 같고(`quality-comparison.json`), 측정값도 D-084 기록과 같다: 자음 v2@48k 마찰 −33.3·파열 −38.4, v3@48k 파열 −10.1, v3@44.1k 마찰 −10.0·파열 −11.1dB(기준 −6dB), 헤드룸 미측정 기본 장면 흔들림만 1·노이즈 끔 3·자동 검출 1, 교차 장면 전체 13·노이즈 끔 38·자동 검출 8, 손실 0. **기존 실패 그대로, 신규 품질 회귀 없음.**
+- `npm run self-test` → 종료 0, 29 통과 / 0 실패(`self-test.log`). `auditRepository()` → ok, findings 0.
+- 성능(정상 재사용): 엔진 2.4MB 1080p MP4 재사용 확인 39~80ms(`after-fix-repro-reuse.json`), 시험 영상(320×180 MPEG-2 + 별도 음성) 58~101ms, HTTP API 정상 재사용 전체 응답(렌더 요청→작업 끝) 66~344ms 대 렌더 817~1,378ms. 큰 파일 `perf-reuse.mjs`(합성 1080p MPEG-2 40Mbps 60초, 308MB, 효과 끔): 렌더 7.4초, 재사용 확인 중앙값 3.0초(2.9~3.7초, 5회) = 출력 SHA-256 1.3초 + 원본 SHA-256 1.3초 + 지문 stat 0.2ms. 효과 끈 렌더는 스트림 복사라 이득이 작고, 효과를 켠 렌더(이 PC 시험 영상 렌더 수 초~수십 초)에서 이득이 크다. D-090 대비 추가 비용은 stat 두 번과 기준 파일 재해시뿐.
+- NTFS 지문 확인 `ntfs-stat-probe.mjs`(3회): 열린 핸들 같은 크기 쓰기·mtime 되돌리기(ctime 변함)·같은 내용 교체(파일 번호 변함) 감지, 읽기만은 변화 없음. 첫 실행에서 직전 쓰기와 같은 시계 틱의 쓰기를 못 본 사례 1회(`ntfs-stat-probe-first-run.txt`) → 2.5초 '최근 쓰기' 규칙의 근거.
+- 원본 무결성·생성 금지: 리뷰 시험 영상 SHA-256 b38b241d…4fd73 전후 동일(`fixture_unchanged`), 의도적 변경은 시험 소유 복사본에만. 프로젝트 해시 자동 갱신 없음, 실패 시 기존 출력·보고서 SHA-256 불변. 생성형 기능·외부 업로드·텔레메트리·모델 다운로드 추가 없음, 효과 기본 OFF 그대로. 화면 클릭으로 재사용 경합 직접 조작은 미실행(엔진·HTTP API로 확인).
+
 ## 세션 2026-10-25 (D-090 ~ D-092) — FilmCraft 개선 리뷰 R1~R4 수정
 - 기준: 리뷰 `research/filmcraft-review-2026-10-25/`(재현 스크립트는 문제가 있으면 성공하도록 쓰였으므로 다시 돌리지 않고 원자료 보존). 새 결과는 `research/filmcraft-review-fixes-2026-10-25/`.
 - 새 회귀 시험 `tests/review_fixes.test.mjs` 8개(정상 동작 기대): R1 엔진(같은 크기 내용 변경·덧붙임·삭제 → MEDIA_MISMATCH, 렌더도 같은 거부, 출력·보고서·프로젝트 해시 그대로, 되돌리면 재사용, 확인 중 취소 → CANCELLED) · R1 실제 HTTP API(시험 전용 workDir 서비스) · R2 별도 음성 440→880Hz(재사용 거부, 새 렌더 880Hz·표본 수 그대로, 같은 의존성 반복 재사용, 같은 이름은 OUTPUT_EXISTS) · R2 의존성 항목(origin·mask_id·구간·크기·효과 값)과 예전/불완전 보고서 · R2 톤 맞추기 기준 내용 변경 · R3 60초 8채널, 첫 채널 파일 바이트 뒤 취소(디코드·렌더 각각: 채널 파일·렌더 임시 파일·출력 없음, 해당 ffmpeg 프로세스 0, 원본 SHA-256 동일) · R3 시작 전 취소·디코드 실패·구간 밖 거부·정상 4채널(표본 바이트·채널 순서·길이가 decodePcm과 동일) · R4 같은 파일 새 프레임 계산 뒤에 줄 선 스코프 → STALE, 파일 전환 3회 → 스코프 CANCELLED·프레임 STALE, INTERNAL 0, A의 프레임·스코프·그림 404, B 프레임·스코프 정상.

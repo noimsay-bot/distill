@@ -1,0 +1,44 @@
+{
+ "label": "xdcam_mxf_1080i",
+ "media": "D:/[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+ "frames": 300,
+ "sha256_before": "7453b274094481bbab97d99e3fdfe62ae67eb6bbe84bb1fc0c9490f8266b0d6c",
+ "decode": {
+  "filmcraft": {
+   "code": 0,
+   "ms": 7981,
+   "out": "300 frames in 3.65s → 82.1 fps (sequential, via Mp4Source)\n½-res linear conversion 960x540: 3752.8 ms\n"
+  },
+  "ffmpeg": {
+   "code": 0,
+   "ms": 1722,
+   "out": "",
+   "fps": 174.2
+  },
+  "ffmpeg_rawpipe": {
+   "code": 0,
+   "ms": 1381,
+   "out": "",
+   "fps": 217.2
+  }
+ },
+ "playback_proxy": {
+  "identity": false,
+  "displayFilter": "field=top,scale=1280:720:flags=area:in_range=tv:out_range=tv,format=yuv420p,setparams=field_mode=prog:range=limited,setsar=1/1",
+  "state_ms": 24,
+  "reencoded": true,
+  "first_512kb_ms": 818,
+  "total_ms": 27077,
+  "bytes": 22162089,
+  "media_seconds": 41.708333,
+  "realtime_x": 1.54
+ },
+ "chain_preview": {
+  "ok": false,
+  "code": "COLOR_ASSUMPTION_REQUIRED",
+  "error": "원본에 색 행렬 정보가 없습니다. 화이트밸런스 설정에서 \"BT.709로 간주\"를 직접 선택해야 계산·렌더할 수 있습니다.",
+  "ms": 204
+ },
+ "sha256_after": "7453b274094481bbab97d99e3fdfe62ae67eb6bbe84bb1fc0c9490f8266b0d6c",
+ "source_unchanged": true
+}

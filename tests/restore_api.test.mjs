@@ -63,13 +63,21 @@ async function call(p, body) {
   const j = r.headers.get('content-type')?.includes('json') ? await r.json() : await r.arrayBuffer();
   return { status: r.status, body: j };
 }
-async function waitJob() {
-  for (let i = 0; i < 300; i++) {
-    const { body } = await call('/api/restore/state');
-    if (body.job?.finished) return body.job;
+// 렌더 대기(D-099): 예전 고정 300회 × 100ms(약 30~50초)는 전체 병렬 시험의 CPU 부하에서 정상 진행 중인 렌더를 '안 끝남'으로 판정했다
+// (research/qa-followup-2026-10-27/m3-latency-*.json: 부하 없음 20.4초, 8스레드 부하 57.1초 — 진행률은 계속 오르고 가장 긴 무변화 10.8초).
+// 이제 작업 상태(phase·stage·progress)가 60초 동안 바뀌지 않으면 정지로 실패, 전체 상한 10분. 실패 메시지에 마지막 상태를 남긴다
+async function waitJob({ stallMs = 60000, maxMs = 600000 } = {}) {
+  const t0 = Date.now();
+  let last = null, changed = t0, job = null;
+  for (;;) {
+    job = (await call('/api/restore/state')).body.job;
+    if (job?.finished) return job;
+    const sig = JSON.stringify([job?.phase, job?.stage, job?.progress]);
+    if (sig !== last) { last = sig; changed = Date.now(); }
+    if (Date.now() - changed > stallMs) throw new Error(`렌더 정지: ${stallMs / 1000}초 동안 상태 변화 없음 ${sig}`);
+    if (Date.now() - t0 > maxMs) throw new Error(`렌더가 ${maxMs / 1000}초 안에 끝나지 않음 ${sig}`);
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error('렌더가 끝나지 않음');
 }
 
 test('흔들림 API: 비활성 기본값 → 비동기 분석 → 설정·경로·미리보기 → 저장/재열기', async () => {
@@ -98,7 +106,7 @@ test('흔들림 API: 비활성 기본값 → 비동기 분석 → 설정·경로
   assert.ok(plan.body.points.length > 0 && plan.body.crop_pct <= s.params.max_crop + .01);
   const frame = await call('/api/restore/frame', { frame: 5 });
   assert.equal(frame.status, 200);
-  assert.ok(frame.body.frame.steps.some((x) => x.startsWith('nrs-stabilize-3'))); // 새 프로젝트 기본 = v3(D-080, 예전 v2 프로젝트는 v2 그대로)
+  assert.ok(frame.body.frame.steps.some((x) => x.startsWith('nrs-stabilize-4'))); // 새 프로젝트 기본 = v4(D-096 — 예전 v2·v3 프로젝트는 그대로)
   const pf = path.join(ctx.dir, 'stab-project.json');
   assert.equal((await call('/api/restore/save', { file: pf })).status, 200);
   assert.equal((await call('/api/restore/open', { file: pf })).status, 200);
@@ -342,12 +350,16 @@ test('P2-direct 한 조각 P2: 영상 원본 그대로(복사 없음) + 음성 �
   assert.equal(r.body.info.audio[0].channels, 2);
   assert.equal(r.body.info.video[0].codec, (await (await import('../engine/media_io.mjs')).inspect(s.video[0].file)).video[0].codec);
   assert.equal(src.origin.length, 3);
-  // 화면 표시: 길이가 같은 카메라 프록시를 그대로 보낸다(다시 변환하지 않음, Range 지원)
+  // D-097: 카메라 프록시는 기록만 유지. 복구 A/B 재생은 고화질 원본으로 변환한다(색/대비 기준 일치).
   assert.equal(src.display_proxy, path.resolve(s.proxy));
-  const vr = await fetch(base + '/api/restore/video', { headers: { Range: 'bytes=0-99' } });
-  assert.equal(vr.status, 206);
-  assert.equal(Number(vr.headers.get('content-range').split('/')[1]), fs.statSync(s.proxy).size, '카메라 프록시가 아닌 다른 파일을 보냄');
-  await vr.arrayBuffer();
+  const vr = await fetch(base + '/api/restore/video');
+  assert.equal(vr.status, 200);
+  const playback = Buffer.from(await vr.arrayBuffer());
+  assert.ok(!playback.equals(fs.readFileSync(s.proxy)), '카메라 프록시를 보정 비교 기준으로 그대로 보냄');
+  const range = await fetch(base + '/api/restore/video', { headers: { Range: 'bytes=0-99' } });
+  assert.equal(range.status, 206);
+  assert.equal(Number(range.headers.get('content-range').split('/')[1]), playback.length);
+  assert.ok(Buffer.from(await range.arrayBuffer()).equals(playback.subarray(0, 100)));
   // 음성 WAV 채널 = 원본 채널 파일(샘플 동일)
   const { decodePcm } = await import('../engine/pcm.mjs');
   const w = await decodePcm(src.audio.path);

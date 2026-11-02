@@ -1,0 +1,13 @@
+ntfs-stat-probe 첫 실행(2026-10-26, 이 PC, Node v24.22.0, %TEMP% NTFS) — 당시 스크립트는 지금 ntfs-stat-probe.mjs의 초판
+(1MiB 파일을 쓰고 지연 없이 바로 열린 핸들로 1바이트 같은 크기 쓰기). 출력 마지막 4줄 그대로:
+
+write-open mtime changed false ctime false
+utimes restore: m same false c differs false
+read changes nothing true
+replace ino differs true
+
+해석: 파일을 막 쓴 직후 같은 시계 틱 안의 두 번째 쓰기는 mtime·ctime이 바뀌지 않을 수 있다(NTFS 시각은 시스템 시계 틱 단위).
+같은 실행에서 쓰기 자체가 감지되지 않았으므로 utimes 행의 'c differs false'도 같은 이유다.
+같은 스크립트를 스크래치 폴더에서 처음 돌렸을 때(15ms 이상 떨어진 쓰기)는 mtime·ctime 모두 바뀌었고,
+개선한 프로브(ntfs-stat-probe.log, 3회 × 지연 0/100ms)에서는 모두 감지됐다 — 같은 틱 충돌은 드물지만 있을 수 있다.
+그래서 D-093은 검사 시작 2.5초 안에 쓰인 파일의 지문을 믿지 않고 재사용 대신 렌더한다(RECENT_WRITE_MS).

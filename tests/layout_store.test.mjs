@@ -21,7 +21,7 @@ test('LAYOUT-1 기본 배치 = FilmCraft 관찰 비율(위 57%, 위쪽 35.7:35.7
   assert.equal(d.splits.restore, undefined, '편집·복구는 같은 분할값(edit)을 함께 쓴다');
   assert.equal(d.splits.export.l, 0.19);
   assert.equal(d.splits.export.c, 0.41);
-  assert.deepEqual(plain(d.tabs), { src: 'src', fx: 'audio', prop: 'info', xtarget: 'timeline' });
+  assert.deepEqual(plain(d.tabs), { src: 'src', side: 'fx', fx: 'audio', prop: 'info', xtarget: 'timeline' });
 });
 
 test('LAYOUT-2 저장값 되읽기 · 범위 밖·잘못된 탭은 그 항목만 기본값', () => {
@@ -31,6 +31,8 @@ test('LAYOUT-2 저장값 되읽기 · 범위 밖·잘못된 탭은 그 항목만
   raw.splits.import.tl = 0.4;
   raw.tabs.fx = 'wb';
   raw.tabs.prop = 'generate'; // 없는 탭
+  raw.tabs.src = 'fx'; // 예전 배치(효과 컨트롤이 원본 자리 탭) — 원본은 늘 보이도록 기본값으로
+  raw.tabs.side = 'info';
   raw.folds = { 'audio:EQ': true, 'x': false, 'y': 'yes' };
   raw.fxDesc = true;
   const { layout, issues } = LS.validate(plain(raw));
@@ -39,6 +41,8 @@ test('LAYOUT-2 저장값 되읽기 · 범위 밖·잘못된 탭은 그 항목만
   assert.equal(layout.splits.import.tl, 0.4);
   assert.equal(layout.tabs.fx, 'wb');
   assert.equal(layout.tabs.prop, 'info');
+  assert.equal(layout.tabs.src, 'src');
+  assert.equal(layout.tabs.side, 'info');
   assert.deepEqual(plain(layout.folds), { 'audio:EQ': true });
   assert.equal(layout.fxDesc, true);
   assert.ok(issues.some((s) => s.includes('edit.bin')));

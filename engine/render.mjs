@@ -95,8 +95,23 @@ export async function verifyProcessedAudio(file, audio, { signal } = {}) {
   return res;
 }
 
+// 취소 정규화(D-099): 임시 파일을 만들기 전 단계(VFR 프레임 시각·음성 시간축 ffprobe 등)에서 끊기면 child_process의 AbortError(ABORT_ERR)가
+// 그대로 올라왔다. 어느 단계에서 끊겨도 부르는 쪽(CLI 130·작업 상태 'cancelled')은 CANCELLED 하나만 본다. 임시 파일 정리는 각 단계가 이미 한다
+export async function renderProject(project, output, opts = {}) {
+  try {
+    return await renderProjectRun(project, output, opts);
+  } catch (e) {
+    if (e?.code !== 'CANCELLED' && (opts.signal?.aborted || e?.name === 'AbortError')) {
+      const c = new EngineError('CANCELLED', '렌더를 취소했습니다. 부분 파일은 삭제했습니다.', 130);
+      c.cause = e;
+      throw c;
+    }
+    throw e;
+  }
+}
+
 // onStage(이름): 지금 단계(화면의 작업 목록 표시, D-088) — inspect · audio · encode · verify · wait_source_hash · finalize · hash_after
-export async function renderProject(project, output, { reportPath, overwrite = false, signal, onProgress, onStage, removedOutput } = {}) {
+async function renderProjectRun(project, output, { reportPath, overwrite = false, signal, onProgress, onStage, removedOutput } = {}) {
   const startedAt = new Date().toISOString();
   // 단계별 걸린 시간(보고서 timings_ms) — 렌더 시작 전 준비가 어디서 걸리는지 재기 위해(D-055)
   const timings = {};
@@ -429,16 +444,38 @@ export async function renderProject(project, output, { reportPath, overwrite = f
   return report;
 }
 
+// 재사용 검사 구간의 입력 파일 안정성(D-093). 해시는 읽은 순간의 내용만 보증하므로, 검사 시작(의존성 해시 전)과 성공 직전에
+// 주 영상·별도 음성·톤 맞추기 기준 파일의 상태 지문 = 장치·파일 번호(교체 검출)·크기·내용 변경 시각·메타데이터 변경 시각·생성 시각(나노초)을 비교한다.
+// 크기만 같다고 같은 파일로 보지 않는다. 출처(origin) 카드 파일은 여기에 넣지 않는다(재사용·렌더 모두 다시 해시하지 않음 — D-090 범위).
+// 내용 변경 시각이 검사 시작 RECENT_WRITE_MS 안(또는 미래)이면 지금 쓰이는 중일 수 있고, 시각 해상도(NTFS 틱 ~16ms, FAT 2초) 안의 쓰기는
+// 시각이 같을 수 있어 지문을 믿지 않는다 → 나머지 확인(바뀐 원본은 MEDIA_MISMATCH)은 그대로 하고, 통과해도 재사용하지 않고 렌더(null).
+const RECENT_WRITE_MS = 2500;
+const reuseGuardFiles = (project) => {
+  const af = project.clips[0].filters.find((f) => f.id === 'audio_restore');
+  return [...new Set([...project.sources.flatMap((s) => [s.path, s.audio?.path]).filter(Boolean).map((f) => path.resolve(f)), ...(isAudioActive(af) ? matchRefPaths(af.params) : [])])];
+};
+async function fileStates(files) {
+  return Promise.all(files.map(async (file) => {
+    try {
+      const s = await fs.promises.stat(file, { bigint: true });
+      return { file, mtime_ms: Number(s.mtimeNs / 1000000n), key: [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs, s.birthtimeNs].join(':') };
+    } catch { return { file, key: null }; }
+  }));
+}
+
 // 변경 없는 복구 결과 재사용(D-089): 출력 파일과 그 보고서가 있고, 보고서가 같은 원본(SHA-256, 사후 확인 '변경 없음')·같은 효과·마스크·구간·엔진·ffmpeg 판으로
 // 만든 것이며, 지금 출력 파일의 SHA-256이 보고서 값과 같으면 그 보고서를 돌려준다(다시 렌더하지 않음). 하나라도 다르거나 읽지 못하면 null(예전처럼 렌더).
 // 의존성(D-090)은 보고서 dependencies와 renderDependencies가 완전히 같아야 한다 — 없는(예전) 보고서는 재사용하지 않는다(같다고 가정하지 않음).
 // 의존성이 같으면 렌더와 같은 원본 확인(validateProject deep: 주 영상·별도 음성의 크기·SHA-256을 지금 파일에서)을 한다. 실패하면 null이 아니라
 // MEDIA_MISMATCH(렌더와 같은 거부) — 바뀐 원본에 맞춰 해시를 고치거나 예전 출력을 성공으로 돌려주지 않는다. 취소되면 CANCELLED(결과를 돌려주지 않음).
 // 제거 성분 파일까지 바라는 렌더는 재사용하지 않는다(그 파일의 해시를 보고서에 두지 않음)
+// 검사 순서(D-093): 파일 상태 지문 → 의존성(기준 파일 해시) → 출력 SHA-256 → 원본 SHA-256(deep) → 기준 파일 다시 해시 → 지문 다시 → 성공.
+// 원본 해시를 출력 해시 뒤에 두어 원본을 읽은 뒤 성공까지의 간격을 줄이고, 그 전체 구간의 변경·삭제·교체는 지문 비교로 MEDIA_MISMATCH.
 export async function reusableRender(project, output, reportPath, { removedOutput, signal } = {}) {
   const cancelled = () => { if (signal?.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다.', 130); };
+  const mismatch = (issues) => new EngineError('MEDIA_MISMATCH', issues.map((i) => i.message).join('\n'), 4, issues);
   const out = path.resolve(output);
-  let r;
+  let r, deps, before, recent;
   try {
     if (removedOutput || project.clips.length !== 1) return null;
     const rp = path.resolve(reportPath);
@@ -446,21 +483,35 @@ export async function reusableRender(project, output, reportPath, { removedOutpu
     r = JSON.parse(fs.readFileSync(rp, 'utf8'));
     if (!r.dependencies || path.resolve(r.output?.path || '') !== out || !r.output.sha256) return null;
     if (!project.sources.every((s) => s.sha256) || !r.sources?.every((s) => s.unchanged)) return null;
-    if (JSON.stringify(r.dependencies) !== JSON.stringify(await renderDependencies(project, out))) return null;
+    const startedAt = Date.now();
+    before = await fileStates(reuseGuardFiles(project));
+    recent = before.some((s) => s.key && s.mtime_ms > startedAt - RECENT_WRITE_MS); // 방금(또는 미래 시각에) 쓰인 파일 — 확인은 그대로 하되 성공 대신 렌더
+    deps = JSON.stringify(await renderDependencies(project, out));
+    if (JSON.stringify(r.dependencies) !== deps) return null;
   } catch { return null; }
   cancelled();
-  const v = await validateProject(project, { deep: true });
-  cancelled();
-  if (!v.ok) throw new EngineError('MEDIA_MISMATCH', v.issues.map((i) => i.message).join('\n'), 4, v.issues);
   let outSha = null;
   try { outSha = await sha256File(out); } catch {}
   cancelled();
-  if (outSha !== r.output.sha256) return null; // 출력 파일이 그 뒤 바뀌었으면 다시 만든다
-  // 원본 해시를 읽는 동안 바뀌지 않았는지(크기) 한 번 더
-  const q = await validateProject(project, { deep: false });
-  if (!q.ok) throw new EngineError('MEDIA_MISMATCH', q.issues.map((i) => i.message).join('\n'), 4, q.issues);
+  if (outSha !== r.output.sha256) return null; // 출력 파일이 그 뒤 바뀌었으면 다시 만든다(렌더가 원본을 다시 확인)
+  // 해시하는 도중 없어진 파일(읽기 오류)도 원본 불일치로
+  const v = await validateProject(project, { deep: true }).catch((e) => {
+    if (e instanceof EngineError) throw e;
+    return { ok: false, issues: [{ code: 'SOURCE_UNREADABLE', message: `재사용 확인 중 원본을 읽지 못했습니다: ${e.message}` }] };
+  });
   cancelled();
-  return { ...r, reused: { at: new Date().toISOString(), note: '같은 원본·같은 설정으로 만든 결과가 이미 있어 다시 렌더하지 않았습니다(원본 SHA-256·출력 SHA-256 다시 확인).' } };
+  if (!v.ok) throw mismatch(v.issues);
+  // 톤 맞추기 기준 파일은 의존성 해시 뒤 오래 기다렸다 — 내용을 다시 읽어 같아야 한다
+  let depsAfter = null;
+  try { depsAfter = JSON.stringify(await renderDependencies(project, out)); } catch {}
+  cancelled();
+  if (depsAfter !== deps) throw mismatch([{ code: 'SOURCE_CHANGED', message: '재사용 확인 중 톤 맞추기 기준 파일이 바뀌었거나 읽을 수 없습니다.' }]);
+  const after = await fileStates(before.map((s) => s.file));
+  const changed = before.filter((s, i) => !s.key || s.key !== after[i].key);
+  if (changed.length) throw mismatch(changed.map((s) => ({ code: 'SOURCE_CHANGED_DURING_CHECK', path: s.file, message: `재사용 확인 중 파일이 바뀌었거나(내용·교체) 없어졌습니다: ${s.file}` })));
+  cancelled();
+  if (recent) return null; // 해시는 맞지만 지문이 시각 해상도 안의 쓰기를 못 볼 수 있다 — 재사용하지 않고 렌더(렌더가 원본을 다시 확인)
+  return { ...r, reused: { at: new Date().toISOString(), note: '같은 원본·같은 설정으로 만든 결과가 이미 있어 다시 렌더하지 않았습니다(원본 SHA-256·출력 SHA-256 다시 확인, 확인하는 동안 원본 파일 상태 변화 없음).' } };
 }
 
 // 같은 렌더를 작업자 스레드에서(서버용). 결과·오류는 renderProject와 같다.

@@ -1,0 +1,640 @@
+{
+ "label": "xdcam_mxf_1080i",
+ "media": "D:/[정제본_영상취재] 20261026 두산 양현진 선수 방출 관련 인터뷰 sk_이희정 정철원.MXF",
+ "started": "2026-10-28T00:21:04.781Z",
+ "host": {
+  "cpu": "Intel(R) Core(TM) i7-4720HQ CPU @ 2.60GHz",
+  "threads": 8,
+  "ram_gb": 16
+ },
+ "denoise": true,
+ "sha256_before": "7453b274094481bbab97d99e3fdfe62ae67eb6bbe84bb1fc0c9490f8266b0d6c",
+ "our_inspect_ms": 751,
+ "our_add_source_ms": 1,
+ "our_meta": {
+  "w": 1920,
+  "h": 1080,
+  "pix_fmt": "yuv422p",
+  "sar": "1:1",
+  "fps": "30000/1001",
+  "field_order": "tt",
+  "interlace": {
+   "interlaced": true,
+   "top_field_first": true
+  },
+  "color": {
+   "range": "tv",
+   "space": null,
+   "trc": "bt709",
+   "prim": null
+  },
+  "frames": 1250,
+  "timecode": "00:00:00;00",
+  "audio": [
+   {
+    "index": 1,
+    "ch": 1,
+    "rate": 48000,
+    "start": 0
+   },
+   {
+    "index": 2,
+    "ch": 1,
+    "rate": 48000,
+    "start": 0
+   }
+  ]
+ },
+ "A": {
+  "steps": [
+   {
+    "name": "off_start_first",
+    "n": 0,
+    "wall_ms": 1073,
+    "timings": {
+     "setup": 257,
+     "decode": 264,
+     "process": 0,
+     "png": 275,
+     "histogram": 15
+    },
+    "cache": {
+     "result_hit": false,
+     "frames_decoded": 3,
+     "frames_from_cache": 0,
+     "decode_spawns": 1,
+     "session_reuse": 0,
+     "png_encodes": 1,
+     "png_spawns": 1,
+     "cache_mb": 12.4
+    },
+    "applied": false
+   },
+   {
+    "name": "off_mid_seek",
+    "n": 625,
+    "wall_ms": 438,
+    "timings": {
+     "setup": 1,
+     "decode": 328,
+     "process": 1,
+     "png": 81,
+     "histogram": 25
+    },
+    "cache": {
+     "result_hit": false,
+     "frames_decoded": 3,
+     "frames_from_cache": 0,
+     "decode_spawns": 1,
+     "session_reuse": 0,
+     "png_encodes": 1,
+     "png_spawns": 0,
+     "cache_mb": 24.9
+    },
+    "applied": false
+   },
+   {
+    "name": "off_end_seek",
+    "n": 1248,
+    "wall_ms": 371,
+    "timings": {
+     "setup": 1,
+     "decode": 292,
+     "process": 0,
+     "png": 63,
+     "histogram": 13
+    },
+    "cache": {
+     "result_hit": false,
+     "frames_decoded": 2,
+     "frames_from_cache": 0,
+     "decode_spawns": 1,
+     "session_reuse": 0,
+     "png_encodes": 1,
+     "png_spawns": 0,
+     "cache_mb": 33.3
+    },
+    "applied": false
+   },
+   {
+    "name": "off_mid_repeat",
+    "n": 625,
+    "wall_ms": 4,
+    "timings": {
+     "result_cache": 1
+    },
+    "cache": {
+     "result_hit": true,
+     "frames_decoded": 0,
+     "frames_from_cache": 0,
+     "decode_spawns": 0,
+     "session_reuse": 0,
+     "png_encodes": 0,
+     "png_spawns": 0,
+     "cache_mb": 33.3
+    },
+    "applied": false
+   },
+   {
+    "name": "on_mid_first",
+    "n": 625,
+    "wall_ms": 17152,
+    "timings": {
+     "setup": 3,
+     "decode": 378,
+     "process": 16690,
+     "png": 63,
+     "histogram": 13
+    },
+    "cache": {
+     "result_hit": false,
+     "frames_decoded": 3,
+     "frames_from_cache": 2,
+     "decode_spawns": 1,
+     "session_reuse": 0,
+     "png_encodes": 1,
+     "png_spawns": 0,
+     "cache_mb": 41.8
+    },
+    "applied": true
+   },
+   {
+    "name": "on_mid_repeat",
+    "n": 625,
+    "wall_ms": 5,
+    "timings": {
+     "result_cache": 2
+    },
+    "cache": {
+     "result_hit": true,
+     "frames_decoded": 0,
+     "frames_from_cache": 0,
+     "decode_spawns": 0,
+     "session_reuse": 0,
+     "png_encodes": 0,
+     "png_spawns": 0,
+     "cache_mb": 41.8
+    },
+    "applied": true
+   },
+   {
+    "name": "on_mid_value_change",
+    "n": 625,
+    "wall_ms": 14660,
+    "timings": {
+     "setup": 2,
+     "decode": 0,
+     "process": 14606,
+     "png": 35,
+     "histogram": 14
+    },
+    "cache": {
+     "result_hit": false,
+     "frames_decoded": 0,
+     "frames_from_cache": 3,
+     "decode_spawns": 0,
+     "session_reuse": 0,
+     "png_encodes": 1,
+     "png_spawns": 0,
+     "cache_mb": 46.3
+    },
+    "applied": true
+   },
+   {
+    "name": "on_start",
+    "n": 0,
+    "wall_ms": 6796,
+    "timings": {
+     "setup": 1,
+     "decode": 0,
+     "process": 6732,
+     "png": 49,
+     "histogram": 12
+    },
+    "cache": {
+     "result_hit": false,
+     "frames_decoded": 0,
+     "frames_from_cache": 2,
+     "decode_spawns": 0,
+     "session_reuse": 0,
+     "png_encodes": 1,
+     "png_spawns": 0,
+     "cache_mb": 50.7
+    },
+    "applied": true
+   },
+   {
+    "name": "on_end",
+    "n": 1248,
+    "wall_ms": 17056,
+    "timings": {
+     "setup": 1,
+     "decode": 271,
+     "process": 16709,
+     "png": 63,
+     "histogram": 11
+    },
+    "cache": {
+     "result_hit": false,
+     "frames_decoded": 3,
+     "frames_from_cache": 2,
+     "decode_spawns": 1,
+     "session_reuse": 0,
+     "png_encodes": 1,
+     "png_spawns": 0,
+     "cache_mb": 59.2
+    },
+    "applied": true
+   }
+  ],
+  "cancel": {
+   "outcome": "CANCELLED",
+   "settle_ms": 9
+  },
+  "stats": {
+   "client": {
+    "sent": 10,
+    "superseded": 0,
+    "cancelled": 1,
+    "worker_restarts": 0,
+    "worker_failures": 0
+   },
+   "worker": {
+    "requests": 10,
+    "result_hits": 2,
+    "decode_spawns": 6,
+    "session_reuse": 0,
+    "frames_decoded": 14,
+    "frames_from_cache": 9,
+    "png_encodes": 7,
+    "png_spawns": 1,
+    "png_fallbacks": 0,
+    "bytes_copied": 58060800,
+    "scope_computes": 0,
+    "cancelled": 0,
+    "cache": {
+     "budget_mb": 978,
+     "mb": 59.2,
+     "peak_mb": 59.2,
+     "bytes": 62043207,
+     "peak_bytes": 62043207,
+     "entries": 23,
+     "evictions": 0,
+     "evicted_mb": 0,
+     "kinds": {
+      "result": {
+       "hits": 2,
+       "misses": 8,
+       "entries": 7,
+       "mb": 17.9
+      },
+      "frame": {
+       "hits": 9,
+       "misses": 8,
+       "entries": 10,
+       "mb": 39.6
+      },
+      "png": {
+       "hits": 4,
+       "misses": 3,
+       "entries": 3,
+       "mb": 1.7
+      },
+      "hist": {
+       "hits": 4,
+       "misses": 3,
+       "entries": 3,
+       "mb": 0
+      }
+     }
+    },
+    "session": null
+   }
+  }
+ },
+ "B": {
+  "steps": [
+   {
+    "name": "off_start_first",
+    "n": 0,
+    "wall_ms": 125,
+    "export_ms": 120,
+    "png_bytes": 1813704,
+    "png": "1920x1080@8"
+   },
+   {
+    "name": "off_mid_seek",
+    "n": 625,
+    "wall_ms": 17417,
+    "export_ms": 17409,
+    "png_bytes": 2479693,
+    "png": "1920x1080@8"
+   },
+   {
+    "name": "off_end_seek",
+    "n": 1248,
+    "wall_ms": 13293,
+    "export_ms": 13287,
+    "png_bytes": 2416955,
+    "png": "1920x1080@8"
+   },
+   {
+    "name": "off_mid_repeat",
+    "n": 625,
+    "wall_ms": 10474,
+    "export_ms": 10469,
+    "png_bytes": 2479693,
+    "png": "1920x1080@8"
+   },
+   {
+    "name": "on_mid_first",
+    "n": 625,
+    "wall_ms": 14895,
+    "setup_decode_ms": 3144,
+    "process_ms": 11696,
+    "png_ms": 55,
+    "applied": true,
+    "steps": [
+     "denoise"
+    ]
+   },
+   {
+    "name": "on_mid_repeat",
+    "n": 625,
+    "wall_ms": 13946,
+    "setup_decode_ms": 2,
+    "process_ms": 13889,
+    "png_ms": 55,
+    "applied": true,
+    "steps": [
+     "denoise"
+    ]
+   },
+   {
+    "name": "on_mid_value_change",
+    "n": 625,
+    "wall_ms": 12798,
+    "setup_decode_ms": 1,
+    "process_ms": 12765,
+    "png_ms": 32,
+    "applied": true,
+    "steps": [
+     "denoise"
+    ]
+   },
+   {
+    "name": "on_start",
+    "n": 0,
+    "wall_ms": 9175,
+    "setup_decode_ms": 1262,
+    "process_ms": 7874,
+    "png_ms": 39,
+    "applied": true,
+    "steps": [
+     "denoise"
+    ]
+   },
+   {
+    "name": "on_end",
+    "n": 1248,
+    "wall_ms": 33946,
+    "setup_decode_ms": 21052,
+    "process_ms": 12855,
+    "png_ms": 39,
+    "applied": true,
+    "steps": [
+     "denoise"
+    ]
+   },
+   {
+    "name": "on_mid_again_for_compare",
+    "n": 625,
+    "wall_ms": 12056,
+    "setup_decode_ms": 2,
+    "process_ms": 12020,
+    "png_ms": 34,
+    "applied": true,
+    "steps": [
+     "denoise"
+    ]
+   }
+  ],
+  "session_start_ms": 142,
+  "server": {
+   "name": "filmcraft",
+   "version": "0.6.0"
+  },
+  "open_ms": 76,
+  "opened": {
+   "item": 1
+  },
+  "source_inspect": {
+   "end": 10594584000000,
+   "fps": 29.97002997002997,
+   "item": 1,
+   "markIn": null,
+   "markOut": null,
+   "markers": [],
+   "media": 1,
+   "playhead": 0,
+   "start": 0,
+   "subclip": null
+  },
+  "perf_after_off": {
+   "cacheBudgetMB": 1073.741824,
+   "cacheHitRate": 0,
+   "cacheHits": 0,
+   "cacheMB": 402.2784,
+   "cacheMisses": 4,
+   "decodeMs": 39875.524,
+   "decodeMsPerSample": 21.244285562067127,
+   "draftFrames": 0,
+   "evicted": 1778,
+   "framesDecoded": 1875,
+   "h264Threads": 8,
+   "hardware": {
+    "backend": "Media Foundation",
+    "declined": 0,
+    "enabled": true,
+    "fallbacks": 0,
+    "frames": 0,
+    "sessions": 0,
+    "softwareFrames": 1875
+   },
+   "liveDecoders": 1,
+   "planePoolMB": 201.1392,
+   "planesReused": 0,
+   "requests": 4,
+   "samplesDecoded": 1877,
+   "samplesSkipped": 0,
+   "seeks": 2
+  },
+  "rgb_to_yuv_ms": {
+   "n": 8,
+   "median": 532
+  },
+  "perf_after_on": {
+   "cacheBudgetMB": 1073.741824,
+   "cacheHitRate": 0.16666666666666666,
+   "cacheHits": 2,
+   "cacheMB": 402.2784,
+   "cacheMisses": 10,
+   "decodeMs": 57503.4985,
+   "decodeMsPerSample": 18.38347138746803,
+   "draftFrames": 0,
+   "evicted": 3029,
+   "framesDecoded": 3126,
+   "h264Threads": 8,
+   "hardware": {
+    "backend": "Media Foundation",
+    "declined": 0,
+    "enabled": true,
+    "fallbacks": 0,
+    "frames": 0,
+    "sessions": 0,
+    "softwareFrames": 3126
+   },
+   "liveDecoders": 1,
+   "planePoolMB": 201.1392,
+   "planesReused": 0,
+   "requests": 12,
+   "samplesDecoded": 3128,
+   "samplesSkipped": 0,
+   "seeks": 3
+  },
+  "switch": {
+   "first_done_ms": 5671,
+   "open_other_done_ms": 5671,
+   "note": "mcp 요청은 한 줄씩 순서대로 — 진행 중 디코드 취소 명령 없음(같은 파일 다시 열기로 측정)"
+  }
+ },
+ "fidelity": {
+  "start": {
+   "n": 0,
+   "same_n": {
+    "y": {
+     "mae": 0.0127,
+     "max": 5,
+     "mae_even_rows": 0.0128,
+     "mae_odd_rows": 0.0126
+    },
+    "cb": {
+     "mae": 0.0093,
+     "max": 6
+    },
+    "cr": {
+     "mae": 0.0066,
+     "max": 3
+    },
+    "depth": 8
+   },
+   "prev": null,
+   "next": 0.4601
+  },
+  "mid": {
+   "n": 625,
+   "same_n": {
+    "y": {
+     "mae": 0.0279,
+     "max": 4,
+     "mae_even_rows": 0.0279,
+     "mae_odd_rows": 0.028
+    },
+    "cb": {
+     "mae": 0.012,
+     "max": 5
+    },
+    "cr": {
+     "mae": 0.0103,
+     "max": 6
+    },
+    "depth": 8
+   },
+   "prev": 0.8748,
+   "next": 0.8097
+  },
+  "end": {
+   "n": 1248,
+   "same_n": {
+    "y": {
+     "mae": 0.022,
+     "max": 3,
+     "mae_even_rows": 0.0221,
+     "mae_odd_rows": 0.0219
+    },
+    "cb": {
+     "mae": 0.0104,
+     "max": 3
+    },
+    "cr": {
+     "mae": 0.0095,
+     "max": 6
+    },
+    "depth": 8
+   },
+   "prev": 3.5046,
+   "next": 3.7767
+  },
+  "processed_mid_A_vs_B": {
+   "y": {
+    "mae": 0.0317,
+    "max": 3,
+    "mae_even_rows": 0.0317,
+    "mae_odd_rows": 0.0317
+   },
+   "cb": {
+    "mae": 0.0144,
+    "max": 5
+   },
+   "cr": {
+    "mae": 0.0123,
+    "max": 7
+   },
+   "depth": 8
+  },
+  "processed_changed_vs_orig_A": {
+   "mae": 0.2624,
+   "max": 2,
+   "mae_even_rows": 0.2667,
+   "mae_odd_rows": 0.2581
+  }
+ },
+ "resources": {
+  "processes": [
+   {
+    "pid": 7296,
+    "name": "ffmpeg.exe",
+    "cpu_s": 0.3,
+    "ws_mb": 24,
+    "peak_mb": 28
+   },
+   {
+    "pid": 14188,
+    "name": "filmcraft-cli.exe",
+    "cpu_s": 177.53,
+    "ws_mb": 605,
+    "peak_mb": 691
+   },
+   {
+    "pid": 22036,
+    "name": "ffmpeg.exe",
+    "cpu_s": 0.27,
+    "ws_mb": 24,
+    "peak_mb": 28
+   },
+   {
+    "pid": 20168,
+    "name": "powershell.exe",
+    "cpu_s": 1.23,
+    "ws_mb": 79,
+    "peak_mb": 79
+   }
+  ],
+  "node_cpu_s": 73.66,
+  "node_rss_mb": 407,
+  "node_peak_rss_mb": 471
+ },
+ "sha256_after": "7453b274094481bbab97d99e3fdfe62ae67eb6bbe84bb1fc0c9490f8266b0d6c",
+ "source_unchanged": true,
+ "finished": "2026-10-28T00:24:50.323Z"
+}

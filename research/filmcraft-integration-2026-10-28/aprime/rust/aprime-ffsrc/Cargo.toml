@@ -1,0 +1,14 @@
+[package]
+name = "filmcraft-aprime-ffsrc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "A′ experiment: a MediaSource fed by an external FFmpeg/restoration sidecar over loopback TCP"
+
+[dependencies]
+filmcraft-time = { workspace = true }
+filmcraft-color = { workspace = true }
+filmcraft-frame = { workspace = true }
+filmcraft-media = { workspace = true }
+serde_json = { workspace = true }

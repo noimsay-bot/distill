@@ -266,8 +266,26 @@
           <div class="nm">${esc(c.label)}</div></div>`;
       }).join('');
     }
+    drawCount();
+  }
+  function drawCount() {
+    const v = TR.view;
     $('binCount').textContent = `${v.p2 ? 'P2 카드 · ' : ''}${v.clips.length}개${TR.picked.size ? ` · ${TR.picked.size}개 고름` : ''}`;
     drawLine();
+  }
+  // 고름·타임라인 표시만 바꿀 때는 미리보기 칸을 다시 만들지 않는다(다시 만들면 썸네일을 다시 받으며 목록이 흔들리고 스크롤 위치가 바뀌었다)
+  function markClips() {
+    const v = TR.view;
+    if (!v) return;
+    const els = $('clipGrid').querySelectorAll('.clip');
+    if (els.length !== v.clips.length) return drawClips();
+    els.forEach((el, i) => {
+      const c = v.clips[i], tl = onTimeline(c.key);
+      el.classList.toggle('sel', TR.picked.has(c.key));
+      el.classList.toggle('tl', tl);
+      el.title = `${c.label}${tl ? ' · 타임라인에 있음' : ''}`;
+    });
+    drawCount();
   }
   function drawLine() {
     const v = TR.view, keys = [...TR.picked];
@@ -304,7 +322,7 @@
       window.seqAddClips?.(shots, index);
       status($('treeStatus'), `타임라인에 ${shots.length}개를 내렸습니다.`, 'ok');
     }
-    drawClips();
+    markClips();
   }
   window.binDeliver = deliver;
   async function sendToTimeline(keys = pickedInOrder(), index) {
@@ -325,7 +343,7 @@
       for (let k = a; k <= b; k++) TR.picked.add(TR.view.clips[k].key);
     } else if (e.ctrlKey) { TR.picked.has(key) ? TR.picked.delete(key) : TR.picked.add(key); TR.anchor = i; }
     else { TR.picked = new Set([key]); TR.anchor = i; }
-    drawClips();
+    markClips();
     $('clipGrid').focus({ preventScroll: true });
     if (TR.picked.size === 1 && !e.shiftKey && !e.ctrlKey) {
       try { const [s] = await binEnsure([key]); if (s && TR.picked.has(key)) { B.selected = s.name; shotInfo(s); window.onBinSelect?.(s); } }
@@ -353,7 +371,7 @@
   }, true);
   $('clipGrid').addEventListener('keydown', (e) => {
     if (!TR.view?.clips.length) return;
-    if (e.ctrlKey && e.key.toLowerCase() === 'a') { e.preventDefault(); e.stopPropagation(); TR.picked = new Set(TR.view.clips.map((c) => c.key)); drawClips(); return; }
+    if (e.ctrlKey && e.key.toLowerCase() === 'a') { e.preventDefault(); e.stopPropagation(); TR.picked = new Set(TR.view.clips.map((c) => c.key)); markClips(); return; }
     const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: Math.max(1, Math.floor($('clipGrid').clientWidth / 110)), ArrowUp: -Math.max(1, Math.floor($('clipGrid').clientWidth / 110)) }[e.key];
     if (step) {
       e.preventDefault(); e.stopPropagation();
@@ -386,7 +404,7 @@
     }
   });
   // 타임라인이 바뀌면(내리기·지우기) 미리보기의 '타임라인에 있음' 표시를 다시 그린다
-  window.binOnTimeline = () => { if (TR.view) drawClips(); };
+  window.binOnTimeline = () => markClips();
   // 복구 모드: 원본 플레이어·복구 레코더·복구 타임라인에 끌어 놓으면 복구 목록에 넣고 연다
   for (const id of ['pPlayer', 'pRecorder', 'pTimeline']) {
     const el = $(id);

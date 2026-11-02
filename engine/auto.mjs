@@ -188,7 +188,8 @@ export async function autoExposure(project, info, n, { mask = null, transferPara
   }
   const proposedMask = mask ? null : { type: 'ellipse', keyframes: [{ frame: n, cx: 0.5, cy: 0.4, rx: 0.15, ry: 0.3, angle: 0 }] };
   const m = mask || proposedMask;
-  const shape = maskShapeAt(m, n);
+  const regionFrame = mask && transferParams.region_mode === 'fixed' ? transferParams.region_frame ?? transferParams.reference_frame ?? n : n;
+  const shape = maskShapeAt(m, regionFrame);
   const ras = rasterizeMask(m.type, shape, f.width, f.height, { feather: 0 });
   if (!ras.w || !ras.h) throw new EngineError('BAD_MASK', '마스크 안에 픽셀이 없습니다.', 2);
   const maskW = Math.max(1, ras.w);
@@ -243,7 +244,7 @@ export async function autoExposure(project, info, n, { mask = null, transferPara
   const relight = ev > 0 ? (fillOnly ? 90 : Math.round(clamp(35 * contrastStops, 30, 90) / 5) * 5) : 0;
   if (lit < 0.2 && ev > 0.5) warnings.push({ code: 'SKIN_TONE_AMBIGUOUS', message: `피부 밝은 면이 ${r1(lit * 100)}%로 낮습니다. 어둡게 찍힌 얼굴인지 원래 피부 톤이 어두운지는 밝기만으로 구분할 수 없습니다 — 피부 톤이 바뀌어 보이면 목표 밝기나 최대 보정을 낮추세요.` });
   if (spec >= 0.95) warnings.push({ code: 'HIGHLIGHT_NEAR_CLIP', message: `피부 가장 밝은 곳(반사)이 ${r1(spec * 100)}%라 하이라이트 보호를 켰습니다.` });
-  const params = { algorithm: EXPOSURE_ALGORITHM_V3, ev, shadows: 0, midtones: 0, contrast: 0, saturation: 0, feather, expand, mix: 100, relight, skin_mask: 100, shading: 50, highlight: spec >= 0.85 ? 70 : 50, target_pct: Math.round(target * 100), max_ev: maxEv };
+  const params = { algorithm: EXPOSURE_ALGORITHM_V3, ev, shadows: 0, midtones: 0, contrast: 0, saturation: 0, feather, expand, mix: 100, relight, skin_mask: 100, shading: 50, highlight: spec >= 0.85 ? 70 : 50, target_pct: Math.round(target * 100), max_ev: maxEv, region_mode: 'fixed', region_frame: regionFrame, reference_frame: n, adaptation_sec: 1.5 };
   return {
     tool: 'expo',
     params,

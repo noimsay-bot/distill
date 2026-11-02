@@ -1,0 +1,6 @@
+# Local diagnostic media and project snapshots; never commit newsroom media.
+*.mp4
+*.png
+*.raw
+state-*.json
+sandbox/

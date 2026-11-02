@@ -1,4 +1,4 @@
-// 작업공간 배치(FilmCraft식): 위 행(소스·효과 컨트롤 | 프로그램 | 속성)과 아래 행(빈 | 도구 | 타임라인 | 미터)을
+// 작업공간 배치(FilmCraft식): 위 행(소스 | 프로그램 | 효과 컨트롤·속성)과 아래 행(빈 | 도구 | 타임라인 | 미터)을
 // 각각 따로 나누고(두 행의 열 경계가 다르다), 경계를 끌어 크기를 바꾸고, 활성 탭·분할값을 저장·복원한다.
 // 저장 형식과 검사는 layout_store.js. 패널 내용·기능은 그대로이고 자리와 크기만 바뀐다.
 (() => {
@@ -78,7 +78,7 @@
     save(); notify();
   });
 
-  // ---------------------------------------------------------------- 패널 묶음 탭(왼쪽 위: 소스 / 효과 컨트롤)
+  // ---------------------------------------------------------------- 패널 묶음 탭(오른쪽 위: 효과 컨트롤 / 속성 — 복구에서 원본·복구 결과를 늘 보면서 조정)
   // 같은 묶음의 패널 중 data-gv가 고른 값인 것만 보인다(편집/복구 모드 숨김은 따로 — only-edit/only-restore)
   function setGroupTab(g, v, { persist = true } = {}) {
     if (!LS.TABS[g]?.includes(v)) return;
@@ -140,6 +140,7 @@
     initFolds();
     setFxDesc(L.fxDesc);
     setGroupTab('src', L.tabs.src, { persist: false });
+    setGroupTab('side', L.tabs.side, { persist: false });
     window.setMode?.(workspace()); // 효과·속성·출력 대상 탭을 기본값으로 다시 고른다
     apply();
     notify();
@@ -167,5 +168,6 @@
   initFolds();
   setFxDesc(L.fxDesc);
   setGroupTab('src', L.tabs.src, { persist: false });
+    setGroupTab('side', L.tabs.side, { persist: false });
   apply();
 })();

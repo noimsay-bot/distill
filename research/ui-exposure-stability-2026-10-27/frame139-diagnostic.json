@@ -1,0 +1,20 @@
+{
+  "previewSourceMatch": [
+    false,
+    true,
+    false
+  ],
+  "randomOutputMatch": [
+    false,
+    true,
+    false
+  ],
+  "previewOutputMatch": [
+    false,
+    true,
+    false
+  ],
+  "sequentialOutputEqualsEngine": true,
+  "sequentialSourceEqualsPreview": true,
+  "engineEqualsPreview": true
+}

@@ -1,0 +1,14 @@
+import fs from 'node:fs';
+import {inspect} from '../../engine/media_io.mjs';
+import {run,requireTool} from '../../engine/tools.mjs';
+import {decodeFrames,previewChainFrame,videoChainSetup,processChainFrame,newChainStats} from '../../engine/video_render.mjs';
+const s=JSON.parse(fs.readFileSync(new URL('state-before.json',import.meta.url))),p=structuredClone(s.project);
+Object.assign(p.clips[0].filters[1].params,{region_mode:'fixed',region_frame:0,reference_frame:0,adaptation_sec:1.5});
+const source=p.sources[0].path,out=new URL('real-stable-corrected.mkv',import.meta.url).pathname.replace(/^\//,'');
+const info=await inspect(source),oi=await inspect(out),chain=await videoChainSetup(p,p.clips[0],info,{strict:true});
+const raw=async(file,v)=>{const r=await run(requireTool('ffmpeg'),['-v','error','-i',file,'-map','0:v:0','-vf','select=between(n\\,138\\,140)','-frames:v','3','-fps_mode','passthrough','-f','rawvideo','-pix_fmt',v.pix_fmt,'pipe:1'],{binary:true});if(r.code)throw Error(r.stderr);return [0,1,2].map(i=>r.stdout.subarray(i*chain.f.frameSize,(i+1)*chain.f.frameSize));};
+const sf=await raw(source,info.video[0]),of=await raw(out,oi.video[0]);
+const pv=await previewChainFrame(p,139,{info}),random=(await decodeFrames(out,oi.video[0],139,1)).frames[0];
+const exact=processChainFrame(chain,[sf[1]],0,139,newChainStats(chain));
+const result={previewSourceMatch:sf.map(b=>b.equals(pv.orig)),randomOutputMatch:of.map(b=>b.equals(random)),previewOutputMatch:of.map(b=>b.equals(pv.out)),sequentialOutputEqualsEngine:of[1].equals(exact),sequentialSourceEqualsPreview:sf[1].equals(pv.orig),engineEqualsPreview:exact.equals(pv.out)};
+fs.writeFileSync(new URL('frame139-diagnostic.json',import.meta.url),JSON.stringify(result,null,2));console.log(JSON.stringify(result));

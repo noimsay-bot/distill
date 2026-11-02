@@ -164,6 +164,8 @@ test('합성 질감 영상 → 분석 → 미리보기 체인 → FFV1 렌더: �
   }
   const rms = Math.sqrt(error / (N - 1));
   assert.ok(rms < .6, `분석 오차 ${rms.toFixed(3)}px`);
+  // 이 시험은 v3 + 헤드룸 보호 켬(D-081 '확인 불가 = 머리가 맨 위' 처리)을 확인한다 — 새 프로젝트 기본은 v4·보호 꺼짐(D-096)이라 명시한다(v4는 tests/headroom_v4.test.mjs)
+  filter.params.algorithm = 'nrs-stabilize-3'; filter.params.headroom_protect = true;
   filter.params.analysis = { ...analysis, version: 1 }; filter.params.max_crop = 8; filter.enabled = true;
   await assert.rejects(videoChainSetup(project, clip, info, { strict: true }), { code: 'STAB_ANALYSIS_STALE' });
   filter.params.analysis = analysis;
@@ -182,7 +184,7 @@ test('합성 질감 영상 → 분석 → 미리보기 체인 → FFV1 렌더: �
   };
   const jd = (a, d) => { let sum = 0; for (let i = 2; i < a.motion.length; i++) if (!a.motion[i][4] && !a.motion[i - 1][4]) sum += (a.motion[i][d] - a.motion[i - 1][d]) ** 2; return Math.sqrt(sum / (a.motion.length - 2)); };
   t.diagnostic(JSON.stringify({ jx: [jd(analysis, 0), jd(afterAnalysis, 0)], jy: [jd(analysis, 1), jd(afterAnalysis, 1)], hr: { ...chain.steps.stabilize.plan.headroom, limited_ranges: undefined }, zoom: chain.steps.stabilize.plan.zoom }));
-  // D-081: 새 프로젝트 기본(v3, 헤드룸 보호 켬)에서 이 화면은 얼굴 검출 정보가 없어 모든 프레임이 '확인 불가 = 머리가 맨 위'다.
+  // D-081: v3 + 헤드룸 보호 켬에서 이 화면은 얼굴 검출 정보가 없어 모든 프레임이 '확인 불가 = 머리가 맨 위'다.
   // 예전에는 0.002 × 높이 허용치(180p 0.36px)만큼 위를 깎으며 세로도 조금 보정해 전체 잔여 흔들림 0.73배로 통과했다 — 그 깎임이 결함이었다.
   // 이제 세로는 보정하지 않고(크롭 창을 위에 붙임, 출력 세로 움직임 = 원본 × 확대) 가로만 보정한다. 인물 없음으로 바꿔 통과시키지 않는다
   const plan = chain.steps.stabilize.plan;

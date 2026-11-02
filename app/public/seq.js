@@ -368,7 +368,8 @@
     for (let c = 0; c < nAudio(); c++) rows.push({ k: `A${c + 1}`, ch: c, y: RULER + VH + c * ah, h: ah });
     return rows;
   }
-  function fitScale(W) { return W / Math.max(total() * 1.05, FPS * 30); } // 최소 30초 폭
+  function fitScale(W) { return W / viewTotal(); }
+  const viewTotal = () => Math.max(total() * 1.05, FPS); // 전체 보기 = 실제 클립 길이 + 5% 여유
   const ppf = (W) => fitScale(W) * Q.zoom;
   const xOf = (t, W) => (t - Q.scroll) * ppf(W);
   const tOf = (x, W) => Q.scroll + x / ppf(W);
@@ -390,6 +391,7 @@
   let dropAt = null; // 끌어 놓기·이동 중 삽입 위치(클립 번호)
   let headsHtml = '';
   function draw() {
+    TimelineView.sync('seq', Q, viewTotal());
     const c = $('seqCanvas');
     if (!c || document.body.classList.contains('mode-restore')) return;
     const g = fit(c), d = devicePixelRatio || 1;
@@ -413,7 +415,7 @@
     g.fillStyle = '#1d1d1d'; g.fillRect(0, 0, W, RULER);
     const spanSec = W / ppf(W) / FPS;
     const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find((s) => (s / spanSec) * W >= 80) || 1200;
-    g.font = '10px "JetBrains Mono", monospace'; g.fillStyle = '#b0b0b0'; g.strokeStyle = '#8d8d8d';
+    g.font = '12px Consolas, monospace'; g.fillStyle = '#bdc5d0'; g.strokeStyle = '#9aa5b3';
     const t0 = Math.floor(Q.scroll / FPS / step) * step;
     for (let s = t0; s * FPS <= Q.scroll + W / ppf(W); s += step) {
       const x = Math.round(xOf(s * FPS, W)) + 0.5;
@@ -436,7 +438,7 @@
         g.fillRect(x0 + 0.5, top, Math.max(1, x1 - x0 - 1), hh);
         if (sel) { g.strokeStyle = '#ebebeb'; g.lineWidth = 1.5; g.strokeRect(x0 + 1, top + 0.5, Math.max(1, x1 - x0 - 2), hh - 1); }
         g.save(); g.beginPath(); g.rect(x0, top, Math.max(0, x1 - x0 - 2), hh); g.clip();
-        g.fillStyle = '#e6e6e6'; g.font = '10px Inter, sans-serif';
+        g.fillStyle = '#e6e6e6'; g.font = '12px "Malgun Gothic", sans-serif';
         if (r.k === 'V1') {
           const im = icon(cl.name);
           if (im.complete && im.naturalWidth) g.drawImage(im, x0 + 2, top + 14, (im.naturalWidth / im.naturalHeight) * (hh - 16), hh - 16);
@@ -570,6 +572,7 @@
     }
     draw();
   }, { passive: false });
+  TimelineView.bind('seq', Q, viewTotal, draw, () => Math.max(0, Math.min(1, xOf(Q.t, box.clientWidth) / Math.max(1, box.clientWidth))));
   // 빈에서 끌어 놓기
   box.addEventListener('dragover', (e) => {
     if (!e.dataTransfer.types.includes('text/shot') && !e.dataTransfer.types.includes('text/shotkeys')) return;
