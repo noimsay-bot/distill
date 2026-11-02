@@ -105,10 +105,12 @@ export function segArgs(shot, info, i, vOut, aOut) {
     const as = Math.max(t0 - AUDIO_MARGIN_SEC, a.first), ae = t1 + AUDIO_MARGIN_SEC;
     fc.push(`[${a.input}:a:0]atrim=start=${(a.base + as).toFixed(6)}:end=${(a.base + ae).toFixed(6)},asetpts=PTS-STARTPTS,aresample=48000${shot.audioFilter ? `,${shot.audioFilter}` : ''}[a]`);
   }
-  const frag = ['-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4'];
+  // -flush_packets 1: 조각(0.5초)마다 바로 파일에 — 만드는 중 흘려보내기(D-108)가 쓴 만큼 읽는다(내용은 같음)
+  const frag = ['-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-flush_packets', '1', '-f', 'mp4'];
   args.push('-filter_complex', fc.join(';'), '-map', '[v]', '-c:v', 'libx264', '-preset', shot.displayFilter ? 'veryfast' : 'ultrafast', '-profile:v', 'high', '-bf', '0',
     '-threads', String(THREADS), '-crf', shot.displayFilter ? '15' : '24', ...(shot.displayFilter ? ['-color_range', 'tv'] : []), '-g', '15', '-fps_mode', 'passthrough', '-an', '-write_tmcd', '0', ...frag, vOut);
-  if (a) args.push('-map', '[a]', '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-vn', ...frag, aOut);
+  // 음성만 있는 파일은 영상 키프레임이 없어 frag_keyframe로는 끝에 한 조각 — 0.25초마다 조각으로(만드는 중 흘려보내기, D-108. 표본·시각은 같음)
+  if (a) args.push('-map', '[a]', '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-vn', '-frag_duration', '250000', ...frag, aOut);
   return args;
 }
 
@@ -120,17 +122,19 @@ const queue = [];
 let running = 0;
 
 const segBase = (dir, i) => path.join(dir, String(i).padStart(5, '0'));
+// 만드는 중(part)·다 만든(final) 파일 — 만드는 중 흘려보내기(D-108)용
+export const segPaths = (dir, i, kind) => { const b = segBase(dir, i); return { part: `${b}.part.${kind}.mp4`, final: `${b}.${kind}.mp4` }; };
 const segDone = (base, info) => fs.existsSync(`${base}.v.mp4`) && (!info.audio || fs.existsSync(`${base}.a.mp4`));
 
 const active = []; // 도는 작업
 function pump(ffmpeg) {
   queue.sort((a, b) => a.prio - b.prio || a.seq - b.seq);
-  // 화면이 기다리는 구간(prio 0)이 자리를 못 얻으면 도는 미리 바꾸기를 멈추고 대기열 뒤로 돌린다(같은 구간은 나중에 다시)
-  if (queue[0]?.prio === 0 && running >= MAX_RUNNING) {
-    const victim = active.filter((j) => j.prio > 0).sort((a, b) => b.prio - a.prio)[0];
-    if (victim) { victim.preempted = true; victim.proc.kill(); }
-  }
+  // 화면이 기다리는 구간(prio 0)이 오면 도는 미리 바꾸기를 멈추고 대기열 뒤로 돌린다(같은 구간은 나중에 다시)
+  // D-108: 자리가 있어도 도는 미리 바꾸기는 모두 멈춘다 — 화면이 기다리는 구간이 CPU를 다 쓰게(멈춘 것은 그 구간이 끝난 뒤 다시)
+  if (queue[0]?.prio === 0) for (const victim of active.filter((j) => j.prio > 0 && !j.preempted)) { victim.preempted = true; victim.proc.kill(); }
   while (running < MAX_RUNNING && queue.length) {
+    // 화면이 기다리는 구간이 도는 동안 미리 바꾸기는 시작하지 않는다(D-108 — 같이 돌면 기다리는 구간이 약 2배 느려짐). 끝나면 이어서
+    if (queue[0].prio > 0 && active.some((x) => x.prio === 0)) break;
     const j = queue.shift();
     running++;
     j.started = true;
@@ -148,19 +152,21 @@ function pump(ffmpeg) {
       running--;
       active.splice(active.indexOf(j), 1);
       if (j.preempted) {
-        fs.rmSync(tv, { force: true }); fs.rmSync(ta, { force: true });
+        try { fs.rmSync(tv, { force: true }); fs.rmSync(ta, { force: true }); } catch {}
         Object.assign(j, { preempted: false, started: false, proc: null });
         queue.push(j);
         return pump(ffmpeg);
       }
       jobs.delete(j.base);
-      if (ok) {
+      // 이름 바꾸기도 실패할 수 있다(그새 원본이 바뀌어 폴더를 비움 등) — 예외로 서버를 멈추지 않고 실패로
+      try {
+        if (!ok) throw new Error(err);
         fs.renameSync(tv, `${j.base}.v.mp4`);
         if (j.info.audio) fs.renameSync(ta, `${j.base}.a.mp4`);
         j.resolve(true);
-      } else {
-        fs.rmSync(tv, { force: true }); fs.rmSync(ta, { force: true });
-        j.resolve(false, err);
+      } catch (e) {
+        try { fs.rmSync(tv, { force: true }); fs.rmSync(ta, { force: true }); } catch {}
+        j.resolve(false, String(e?.message || e));
       }
       pump(ffmpeg);
     };

@@ -154,3 +154,53 @@ test('SEG-5 HTTP: ?seg=info 안내, ?seg=v|a 구간 파일, 고정 간격이 아
     srv.close();
   }
 });
+
+test('SEG-6 만드는 중 흘려보내기(D-108): &stream=1 — 다 만들기 전에 첫 조각이 오고, 받은 바이트 = 다 만든 구간 파일, 이미 있는 구간·잘못된 번호', async () => {
+  const shots = { m: { id: 'seg6', proxy: mxf } };
+  const cache = path.join(dir, 'http6');
+  const srv = http.createServer((req, res) => serveProxy(req, res, shots[new URL(req.url, 'http://x').pathname.slice(1)], cache, { ffmpeg, ffprobe }));
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const t0 = performance.now();
+    const r = await fetch(`${base}/m?seg=v&i=1&stream=1`);
+    assert.equal(r.status, 200);
+    const reader = r.body.getReader();
+    const chunks = [];
+    let first = null;
+    for (;;) {
+      const x = await reader.read();
+      if (x.done) break;
+      if (first == null) first = performance.now() - t0;
+      chunks.push(Buffer.from(x.value));
+    }
+    const total = performance.now() - t0;
+    const got = Buffer.concat(chunks);
+    const shot = shots.m, info = await probeSegSource(ffprobe, shot);
+    // 받은 바이트 = 다 만든 파일(같은 요청을 다시 받으면 파일에서 — 같은 바이트)
+    const again = Buffer.from(await (await fetch(`${base}/m?seg=v&i=1`)).arrayBuffer());
+    assert.ok(got.equals(again), `흘려받은 ${got.length}B ≠ 파일 ${again.length}B`);
+    assert.ok(got.includes(Buffer.from('avcC')));
+    console.log(`  첫 조각 ${Math.round(first)}ms / 끝 ${Math.round(total)}ms, 조각 ${chunks.length}개, 구간 ${info.segFrames}프레임`);
+    assert.ok(chunks.length > 1, '한 번에 다 옴(흘려보내지 않음)');
+    assert.ok(first < total, '첫 조각이 끝보다 먼저 와야 함');
+    // 이미 있는 구간도 stream=1로 받으면 같은 바이트
+    // (예전 결함: 만드는 중 파일을 못 연 사이에 결과가 나오면 500 — 여러 번 받아 본다)
+    for (let k = 0; k < 8; k++) {
+      const r2 = await fetch(`${base}/m?seg=v&i=1&stream=1`);
+      assert.equal(r2.status, 200);
+      assert.ok(Buffer.from(await r2.arrayBuffer()).equals(again));
+    }
+    assert.equal((await fetch(`${base}/m?seg=v&i=9&stream=1`)).status, 400);
+    // 음성도 조각으로(음성만 있는 파일은 frag_keyframe로는 끝에 한 조각이었다 — 0.25초 조각): 새 구간 2를 흘려받아 여러 조각, 바이트 = 파일
+    const ra = await fetch(`${base}/m?seg=a&i=2&stream=1`);
+    const ar = ra.body.getReader(), ac = [];
+    for (;;) { const x = await ar.read(); if (x.done) break; ac.push(Buffer.from(x.value)); }
+    const aFile = Buffer.from(await (await fetch(`${base}/m?seg=a&i=2`)).arrayBuffer());
+    assert.ok(Buffer.concat(ac).equals(aFile));
+    // 구간 2 = 마지막(약 2초 + 앞 여유 0.2초) → 0.25초 조각이면 8개 남짓(예전에는 1개)
+    assert.ok((aFile.toString('latin1').match(/moof/g) || []).length >= 6, '음성 조각이 0.25초마다 나뉘지 않음');
+  } finally {
+    srv.close();
+  }
+});

@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { lowerPriority } from '../../engine/tools.mjs';
-import { probeSegSource, requestSeg, segDir, segManifest } from './proxy_segments.mjs';
+import { probeSegSource, requestSeg, segDir, segManifest, segPaths } from './proxy_segments.mjs';
 
 const pending = new Map(); // 출력 경로 → { tmp, job }
 const running = []; // 지금 만드는 ffmpeg(오래된 순)
@@ -102,9 +102,47 @@ async function serveSeg(req, res, shot, cacheDir, { ffmpeg, ffprobe }, kind) {
   const i = Number(new URL(req.url, 'http://x').searchParams.get('i'));
   if (!info || !Number.isInteger(i) || i < 0 || i >= info.segs || (kind === 'a' && !info.audio)) return json(400, { error: '구간 번호가 맞지 않습니다.', code: 'BAD_SEGMENT' });
   fs.mkdirSync(cacheDir, { recursive: true });
-  const base = await requestSeg(ffmpeg, shot, info, segDir(shot, cacheDir, out), i);
+  const dir = segDir(shot, cacheDir, out);
+  const pending = requestSeg(ffmpeg, shot, info, dir, i);
+  const type = kind === 'a' ? 'audio/mp4' : 'video/mp4';
+  // &stream=1(D-108): 화면이 기다리는 구간 — 다 만들기를 기다리지 않고 ffmpeg가 쓴 조각부터 흘려보낸다(조각 MP4는 앞에서부터만 쓴다)
+  if (new URL(req.url, 'http://x').searchParams.get('stream') === '1') return streamSeg(res, pending, segPaths(dir, i, kind), type);
+  const base = await pending;
   if (!base) return json(500, { error: '구간을 만들지 못했습니다.', code: 'SEGMENT_FAILED' });
-  sendRange(req, res, `${base}.${kind}.mp4`, kind === 'a' ? 'audio/mp4' : 'video/mp4');
+  sendRange(req, res, `${base}.${kind}.mp4`, type);
+}
+
+// 만드는 중인 구간 파일(.part)을 쓰이는 대로 읽어 보낸다. 끝나면(이름이 바뀌어도 열어 둔 파일 그대로) 남은 부분까지, 실패하면 끊는다
+async function streamSeg(res, pending, { part, final }, type) {
+  let result;
+  pending.then((b) => (result = { ok: !!b }), () => (result = { ok: false }));
+  let closed = false;
+  res.on('close', () => (closed = true));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let fd = null, pos = 0, ok = true;
+  try {
+    while (!fd && !closed) {
+      if (result && !result.ok) { ok = false; break; }
+      // 끝난 뒤(결과를 본 뒤)에 연 것은 다 만든 파일 — 그것도 없으면 실패. 만드는 중 파일을 못 열었는데 그새 끝났으면 다 만든 파일로 다시
+      const triedFinal = !!result;
+      try { fd = await fs.promises.open(triedFinal ? final : part, 'r'); } catch { if (triedFinal) { ok = false; break; } if (!result) await wait(20); }
+    }
+    if (fd) res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+    const buf = Buffer.alloc(1 << 20);
+    while (fd && !closed) {
+      const { bytesRead } = await fd.read(buf, 0, buf.length, pos);
+      if (bytesRead) {
+        pos += bytesRead;
+        if (!res.write(Buffer.from(buf.subarray(0, bytesRead)))) await new Promise((r) => res.once('drain', r));
+      } else if (result) { ok = result.ok; break; }
+      else await wait(25);
+    }
+  } finally {
+    await fd?.close().catch(() => {});
+    if (!fd && !res.headersSent) { res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ error: '구간을 만들지 못했습니다.', code: 'SEGMENT_FAILED' })); }
+    else if (ok) res.end();
+    else res.destroy(); // 화면은 끊긴 것을 보고 다 만든 파일로 다시 받는다
+  }
 }
 
 // HTTP로 보내기: 다 만든 파일이면 Range, 만드는 중이면 지금까지 쓴 부분부터 이어서 흘려보낸다
@@ -122,6 +160,8 @@ export async function serveProxy(req, res, shot, cacheDir, tools) {
   let fd = null, pos = 0;
   try {
     for (let i = 0; !fd && !closed && i < 200; i++) { try { fd = await fs.promises.open(st.tmp, 'r'); } catch { if (done) break; await wait(100); } }
+    // 열기 전에 변환이 끝나 이름이 바뀌었으면 다 만든 파일을 처음부터(예전에는 빈 응답 — 부하 중 P2-direct 시험에서 드러남, D-108)
+    if (!fd && done && !closed) try { fd = await fs.promises.open(outPath(shot, cacheDir), 'r'); } catch {}
     const buf = Buffer.alloc(1 << 20);
     while (fd && !closed) {
       const { bytesRead } = await fd.read(buf, 0, buf.length, pos);
