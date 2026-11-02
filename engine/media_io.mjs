@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EngineError, requireTool, run } from './tools.mjs';
+import { mp4VideoTiming } from './mp4_timing.mjs';
 
 const ratio = (s) => {
   const [a, b] = String(s || '0/0').split('/').map(Number);
@@ -91,6 +92,15 @@ async function decodedTimestamps(file, { signal } = {}) {
 
 // 패킷 PTS를 표시 순서로 정렬한다(B-frame 부호화 순서와 구분). 디코드 없이 전체 시간축 검사.
 // CFR도 컨테이너 tick 반올림으로 간격이 1 tick 달라질 수 있으므로 이를 VFR로 오인하지 않는다.
+// MP4/MOV는 표본 표(moov)로 같은 판정(D-110) — 해석하지 못하면 예전처럼 패킷 전체 읽기
+async function packetTimingVfr(file, format, stream) {
+  if (String(format?.format_name || '').split(',').includes('mov')) {
+    const t = mp4VideoTiming(file, stream.id);
+    if (t) return t.vfr;
+  }
+  return variablePacketTiming(file, stream);
+}
+
 export async function variablePacketTiming(file, stream) {
   const r = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', String(stream.index), '-show_entries', 'packet=pts_time', '-of', 'json', file], { timeoutMs: 120000 });
   if (r.code !== 0) throw new EngineError('PROBE_FAILED', '영상 패킷의 시간축을 읽지 못했습니다.', 3);
@@ -179,7 +189,7 @@ async function probeMedia(file, stat) {
     if (st.codec_type === 'video' && st.disposition?.attached_pic !== 1) {
       const rFps = ratio(st.r_frame_rate);
       const aFps = ratio(st.avg_frame_rate);
-      const vfr = (rFps.value > 0 && aFps.value > 0 && Math.abs(rFps.value - aFps.value) / rFps.value > 0.001) || (!(await fixedEditUnitTiming(file, fmt, st)) && await variablePacketTiming(file, st));
+      const vfr = (rFps.value > 0 && aFps.value > 0 && Math.abs(rFps.value - aFps.value) / rFps.value > 0.001) || (!(await fixedEditUnitTiming(file, fmt, st)) && await packetTimingVfr(file, fmt, st));
       const transfer = st.color_transfer || null;
       const v = {
         index: st.index,

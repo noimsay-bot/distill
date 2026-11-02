@@ -1,5 +1,10 @@
 # 테스트 보고서 (TEST_REPORT)
 
+## 세션 2026-11-02 (D-110) — MP4/MOV VFR 판정을 표본 표로
+- 새 시험 `node --test tests/mp4_timing.test.mjs tests/vfr_fixed_rate.test.mjs` → **7/7**: 합성 6종(CFR B-프레임·faststart·MPEG-2 MOV·VFR MP4·VFR MOV·음성 트랙 먼저) 표본 표 판정 = 전체 읽기 = inspect, 표본 수 = nb_frames. 조각 MP4·잘린 파일·MP4 아님·파일 없음·없는 트랙 번호 → null. 실제 기기 표본(DJI·GoPro·휴대폰) 같은 답.
+- 시간: 448MB MPEG-2 MOV 전체 읽기 470ms → 표본 표 3.5ms, 작은 파일 120~153ms → 0.7~1.8ms.
+- 미실행: 느린 카드·USB 리더에서의 실제 열기 시간(로컬 SSD만). 전체 `npm test`는 마지막에.
+
 ## 세션 2026-11-02 (D-109) — 구간 복구 결과 타임라인 연결
 - `node --test tests/restored_clip.test.mjs` → **6/6**(새 RESTORED-range).
 - 브라우저(내장, 4330): 빈에 합성 29.97 MXF(360프레임) → 복구 화면 API 구간 [60,150) 노이즈 렌더(90프레임) → `/api/sequence/restored` range {60,150} → `/api/sequence/build`: 원본 0~29 + 복구 70~139 = 100프레임, MLT 복구 producer 0~89·항목 10~79; 구간 밖 40~100은 400(이유 문구). 편집 화면 프로그램 모니터 t=10/40/99 위치 0.3347/0.6683/2.637초(기대 +0.001초), 20→끝 재생: 경계에서 복구 프록시로 바뀌고 99프레임에서 멈춤.

@@ -2,6 +2,11 @@
 
 기준: `DEVELOPMENT_SPEC.md` §8. 마지막 갱신 2026-11-02.
 
+## 6단계 — MP4/MOV 시간축 검사 빠르게 (2026-11-02, D-110)
+- [x] `engine/mp4_timing.mjs`: moov 표본 표로 VFR 판정(전체 패킷 읽기와 같은 기준), 판정 못 하면 전체 읽기.
+- [x] `media_io.mjs` probeMedia 연결, 시험 `tests/mp4_timing.test.mjs`.
+- [ ] MKV·MTS 등 다른 형식(전체 읽기 그대로).
+
 ## 5단계 — 구간 복구 결과 타임라인 연결 (2026-11-02, D-109)
 - [x] `restored_clip.mjs`: 구간 결과 연결 검사(프레임 수·음성 길이·29.97), 사본 = 구간 길이.
 - [x] `server.mjs` buildSequence: 구간 밖 클립 거부, 위치 −range.in.
