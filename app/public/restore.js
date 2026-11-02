@@ -198,7 +198,7 @@ window.openShotForRestore = (name) => guarded($('anStatus'), async () => {
   stopVideoOnly();
   stop();
   clearPreview();
-  srcVideo.removeAttribute('src'); srcVideo.dataset.src = ''; srcVideo.load();
+  window.detachProxyVideo(srcVideo); srcVideo.dataset.src = '';
   setViewerAr('');
   $('srcImg').removeAttribute('src');
   window.setMode('restore');
@@ -369,7 +369,7 @@ async function opened(v) {
   stopVideoOnly();
   stop();
   clearPreview();
-  srcVideo.removeAttribute('src'); srcVideo.dataset.src = ''; srcVideo.load();
+  window.detachProxyVideo(srcVideo); srcVideo.dataset.src = '';
   setViewerAr('');
   apply(v);
   const src = v.project?.sources[0];
@@ -786,7 +786,8 @@ const srcVideo = $('srcVideo');
 function prepareVideo() {
   if (!hasVideo()) return;
   const want = `/api/restore/video?sha=${srcKey()}`;
-  if (srcVideo.dataset.src !== want) { srcVideo.dataset.src = want; srcVideo.src = want; }
+  // 구간 재생(D-106): 지금 위치의 구간부터 받는다. 서버가 구간을 쓰지 않으면 예전처럼 주소 그대로
+  if (srcVideo.dataset.src !== want) { srcVideo.dataset.src = want; window.attachProxyVideo(srcVideo, want, { at: T.t || 0 }); }
 }
 function liveVideo(on) {
   $('viewer').classList.toggle('playing', on);

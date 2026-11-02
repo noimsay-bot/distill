@@ -151,13 +151,14 @@
   }
   $('pSource').addEventListener('pointerdown', () => { if (Q.mon !== 'src') setMon('src', { show: false }); });
   $('pMonitor').addEventListener('pointerdown', () => { if (Q.mon !== 'tl') setMon('tl', { show: false }); });
-  function loadName(m, v = video) {
+  // at = 처음 보일 프레임: 구간 재생(seg_player.js, D-106)이면 그 구간부터 받는다
+  function loadName(m, v = video, at = 0) {
     return new Promise((resolve) => {
       if (v.dataset.name === m.key && v.readyState >= 1) return resolve();
       v.dataset.name = m.key;
-      v.src = m.url;
       v.onloadedmetadata = () => resolve();
       v.onerror = () => resolve();
+      window.attachProxyVideo(v, m.url, { at: at / FPS });
     });
   }
   // 찾기가 끝나(그 프레임이 준비되어) seeked가 오면 풀린다. 오지 않아도 2초 뒤 풀린다
@@ -170,7 +171,7 @@
     });
   }
   async function seekVideo(m, frame) {
-    await loadName(m);
+    await loadName(m, video, frame);
     video.currentTime = Math.max(0, frame / FPS + 0.001);
   }
   async function showTimelineFrame() {
@@ -196,7 +197,7 @@
     // 위치는 바로 정한다 — 영상(프록시)을 아직 불러오는 중이어도 I/O·시간코드는 고른 프레임 기준(영상이 준비되면 그 자리로)
     Q.srcPos = f;
     showSourcePos(f);
-    await loadName(media(s), srcVid);
+    await loadName(media(s), srcVid, f);
     if (Q.srcPos === f) srcVid.currentTime = f / FPS + 0.001;
   }
   function showSourcePos(f = srcFrame()) {
@@ -247,7 +248,7 @@
   function prepare(clip) {
     if (prep?.clip === clip) return prep;
     const v = other();
-    prep = { clip, v, ready: loadName(media(clip), v).then(() => seekTo(v, clip.in)) };
+    prep = { clip, v, ready: loadName(media(clip), v, clip.in).then(() => seekTo(v, clip.in)) };
     return prep;
   }
   function prepareAfter(h) {
@@ -259,7 +260,7 @@
       if (!Q.src) return;
       Q.playing = true;
       $('srcPlay').textContent = '❚❚';
-      await loadName(media(Q.src), srcVid);
+      await loadName(media(Q.src), srcVid, Q.srcPos || 0);
       await srcVid.play().catch(() => {});
       const loop = () => {
         if (!Q.playing) return;

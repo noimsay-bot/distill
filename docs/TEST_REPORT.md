@@ -1,5 +1,15 @@
 # 테스트 보고서 (TEST_REPORT)
 
+## 세션 2026-11-02 (D-106) — 표시 프록시 구간 변환
+- 새 시험 `node --test tests/proxy_segments.test.mjs` → **5/5**: SEG-1 안내(150프레임 구간·VFR 제외), SEG-2 구간 영상 = 원본 프레임 [i·N,(i+1)·N) 첫·가운데·끝 대조와 프레임 수·첫 PTS 0, SEG-3 음성 첫 내용 표본 = 안내 식 + 1024표본(같은 파일·따로 받은 음성, 상호상관 어긋남 0표본, 상관 0.95), SEG-4 대기열(미리 바꾸기 잡힘·같은 구간 한 번), SEG-5 HTTP.
+- 시험 중 고친 것: 초 단위 `trim=start`가 경계를 걸친 앞 프레임을 넣어 한 프레임 어긋남 → `start_pts/end_pts`. 미리 바꾸기가 두 자리를 차지해 먼 탐색이 5.1초 → 선점 추가 후 1.7~2.0초. 붙이는 중인 구간을 다시 받던 것 → `queued` 표시.
+- SEG-4 첫 판은 전체 시험 부하에서 실패(미리 바꾸기 30초 안에 안 끝남). CPU 8개 바쁜 루프 부하에서 재현: Windows가 BELOW_NORMAL 미리 바꾸기에 60초 동안 시간을 주지 않음(의도한 양보). 시험을 '잡혀 있음 + 화면 요청 때 그 작업을 그대로 씀'으로 바꿈 → 평상시 5/5, 같은 부하에서 통과(11.8초).
+- 관련 회귀 `node --test tests/proxy_segments.test.mjs tests/restore_api.test.mjs tests/playback_quality.test.mjs tests/layout_store.test.mjs tests/sequence.test.mjs tests/restored_clip.test.mjs tests/source_browser.test.mjs tests/timeline_view.test.mjs` → 41/41.
+- 전체 `npm test`: 1회차 290/291(SEG-4 위 내용) → 수정 뒤 **291/291 통과**(21분46초).
+- 브라우저(내장, 4330 시험 서버): 복구 화면 실제 조작(타임라인 2:30 → 재생 2:34, 음성 미터 −18dB), 편집 소스 모니터 프레임 4200 = 140.141초 1.9초, 프로그램 모니터 프레임 5000 1.25초, 145.5→160.5초 재생 15.000/15.047초·waiting 0·버린 프레임 0·버퍼 한 덩어리.
+- 전후 측정 `research/proxy-segments-2026-11-02/`(bench.mjs, bench-result.json, REPORT.md).
+- 미실행·미검증: 브라우저 안 음성 표본 단위 위치, 긴 재생 버퍼 버리기, 실제 P2·30분 원본, `npm run test:quality`(표시 전용 변경 — 렌더·품질 경로 안 바뀜).
+
 ## 세션 2026-11-02 (D-105) — 미커밋 D-093~D-104 전체 시험·시험 두 가지 수정
 - 1회차 `npm test`(12:06~12:25): **287개 중 285 통과 / 2 실패**.
   - `M1-preview`(tests/engine.test.mjs): "구간 밖 잡음 샘플 미리듣기 결과가 다름(0.00179)". 단독 실행에서도 재현. 원인 = D-101의 디코드 여유 0.1초로 far 버퍼가 0.1초에서 시작하는데 비교 기준 wide는 0.2초 시작 → STFT 프레임 위치 차이. 기준을 0.1~7초로 맞춤(`engine/checks.mjs`).

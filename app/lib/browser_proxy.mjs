@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { lowerPriority } from '../../engine/tools.mjs';
+import { probeSegSource, requestSeg, segDir, segManifest } from './proxy_segments.mjs';
 
 const pending = new Map(); // 출력 경로 → { tmp, job }
 const running = []; // 지금 만드는 ffmpeg(오래된 순)
@@ -79,16 +80,37 @@ export async function proxyState(shot, cacheDir, { ffmpeg, ffprobe }) {
   return state;
 }
 
-function sendRange(req, res, file) {
+function sendRange(req, res, file, type = 'video/mp4') {
   const size = fs.statSync(file).size;
   const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/);
   const start = range?.[1] ? Number(range[1]) : 0, end = range?.[2] ? Number(range[2]) : size - 1;
-  res.writeHead(range ? 206 : 200, { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, 'Cache-Control': 'no-store', ...(range && { 'Content-Range': `bytes ${start}-${end}/${size}` }) });
+  res.writeHead(range ? 206 : 200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, 'Cache-Control': 'no-store', ...(range && { 'Content-Range': `bytes ${start}-${end}/${size}` }) });
   fs.createReadStream(file, { start, end }).pipe(res);
+}
+
+// 구간 변환(D-106, proxy_segments.mjs): ?seg=info = 안내(mode 'seg'이면 구간으로, 'file'이면 예전처럼 이 주소를 그대로 재생),
+// ?seg=v|a&i=N = 구간 N의 영상·음성. 바로 재생되는 원본·다 만든 전체 프록시·고정 간격이 아닌 영상은 'file'
+async function serveSeg(req, res, shot, cacheDir, { ffmpeg, ffprobe }, kind) {
+  const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+  if (!shot?.proxy || !fs.existsSync(shot.proxy) || (shot.audio && !fs.existsSync(shot.audio))) return json(404, { error: '재생할 영상을 준비하지 못했습니다.', code: 'NO_VIDEO' });
+  const playable = !shot.displayFilter && await browserPlayable(ffprobe, shot.proxy);
+  const out = outPath(shot, cacheDir);
+  const newest = Math.max(fs.statSync(shot.proxy).mtimeMs, shot.audio ? fs.statSync(shot.audio).mtimeMs : 0);
+  const full = fs.existsSync(out) && fs.statSync(out).mtimeMs >= newest;
+  const info = playable || full ? null : await probeSegSource(ffprobe, shot);
+  if (kind === 'info') return json(200, info ? segManifest(info) : { mode: 'file' });
+  const i = Number(new URL(req.url, 'http://x').searchParams.get('i'));
+  if (!info || !Number.isInteger(i) || i < 0 || i >= info.segs || (kind === 'a' && !info.audio)) return json(400, { error: '구간 번호가 맞지 않습니다.', code: 'BAD_SEGMENT' });
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const base = await requestSeg(ffmpeg, shot, info, segDir(shot, cacheDir, out), i);
+  if (!base) return json(500, { error: '구간을 만들지 못했습니다.', code: 'SEGMENT_FAILED' });
+  sendRange(req, res, `${base}.${kind}.mp4`, kind === 'a' ? 'audio/mp4' : 'video/mp4');
 }
 
 // HTTP로 보내기: 다 만든 파일이면 Range, 만드는 중이면 지금까지 쓴 부분부터 이어서 흘려보낸다
 export async function serveProxy(req, res, shot, cacheDir, tools) {
+  const seg = new URL(req.url, 'http://x').searchParams.get('seg');
+  if (seg === 'info' || seg === 'v' || seg === 'a') return serveSeg(req, res, shot, cacheDir, tools, seg);
   const st = shot && (await proxyState(shot, cacheDir, tools));
   if (!st) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '재생할 영상을 준비하지 못했습니다.', code: 'NO_VIDEO' })); return; }
   if (st.file) return sendRange(req, res, st.file);

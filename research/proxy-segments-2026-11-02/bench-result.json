@@ -1,0 +1,113 @@
+{
+  "media": "C:/Users/Jnote/AppData/Local/Temp/claude/C--Users-Jnote-Desktop-news-editor/144e554a-18fa-4675-8e16-598d20c79f7f/scratchpad/seg/long.mxf",
+  "at": 150,
+  "n": 5,
+  "legacy": {
+    "edit": {
+      "first_ms": 784,
+      "reach_ms": 20905,
+      "runs": [
+        {
+          "first_ms": 825,
+          "reach_ms": 27611
+        },
+        {
+          "first_ms": 784,
+          "reach_ms": 18915
+        },
+        {
+          "first_ms": 790,
+          "reach_ms": 25438
+        },
+        {
+          "first_ms": 700,
+          "reach_ms": 20345
+        },
+        {
+          "first_ms": 761,
+          "reach_ms": 20905
+        }
+      ]
+    },
+    "restore": {
+      "first_ms": 703,
+      "reach_ms": 53883,
+      "runs": [
+        {
+          "first_ms": 703,
+          "reach_ms": 63830
+        },
+        {
+          "first_ms": 775,
+          "reach_ms": 69244
+        },
+        {
+          "first_ms": 697,
+          "reach_ms": 53883
+        },
+        {
+          "first_ms": 727,
+          "reach_ms": 53381
+        },
+        {
+          "first_ms": 680,
+          "reach_ms": 53372
+        }
+      ]
+    }
+  },
+  "seg": {
+    "edit": {
+      "first_ms": 1301,
+      "seek_ms": 1298,
+      "runs": [
+        {
+          "first_ms": 2170,
+          "seek_ms": 1587
+        },
+        {
+          "first_ms": 1455,
+          "seek_ms": 1298
+        },
+        {
+          "first_ms": 1063,
+          "seek_ms": 1396
+        },
+        {
+          "first_ms": 1301,
+          "seek_ms": 1248
+        },
+        {
+          "first_ms": 1118,
+          "seek_ms": 1065
+        }
+      ]
+    },
+    "restore": {
+      "first_ms": 1521,
+      "seek_ms": 1420,
+      "runs": [
+        {
+          "first_ms": 2354,
+          "seek_ms": 2587
+        },
+        {
+          "first_ms": 1955,
+          "seek_ms": 2363
+        },
+        {
+          "first_ms": 1521,
+          "seek_ms": 1313
+        },
+        {
+          "first_ms": 1355,
+          "seek_ms": 1420
+        },
+        {
+          "first_ms": 1489,
+          "seek_ms": 1386
+        }
+      ]
+    }
+  }
+}
