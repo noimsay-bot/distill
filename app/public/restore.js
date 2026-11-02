@@ -819,8 +819,9 @@ function drawRec() {
   if (!$('viewer').style.aspectRatio) setViewerAr(`${srcVideo.videoWidth} / ${srcVideo.videoHeight}`);
 }
 // ---------------------------------------------------------------- 재생용 보정 미리보기 영상(D-094)
-// 영상 효과는 프레임마다 계산이 무거워(4K 1~2초/장) 재생하면서 만들 수 없다. 작업 구간(I~O, 최대 15초)을 렌더와 같은 효과 체인으로
+// 영상 효과는 프레임마다 계산이 무거워(4K 1~2초/장) 재생하면서 만들 수 없다. 작업 구간(I~O)을 렌더와 같은 효과 체인으로
 // 미리 처리한 표시용 영상(서버 /api/restore/pv-build)을 원본과 같은 시각으로 함께 재생한다. 정지하면 예전처럼 그 프레임을 원래 크기로 계산해 보인다.
+// 길이 제한 없음(D-112): 서버가 약 5초 조각으로 재생 위치부터 만들고, 여기서는 조각을 MediaSource로 이어 붙인다(seg_player.js — 위치를 옮기면 그 조각부터)
 // 효과·마스크·작업 구간이 바뀌면 다시 만든다(만드는 동안은 진행률만 — 원본을 대신 보이지 않는다)
 const pvVideo = $('pvVideo');
 let pvSig = null, pvVidTimer = null, pvWatch = null;
@@ -829,16 +830,24 @@ function setRecLive(text) {
   if (b.textContent !== text) b.textContent = text;
   b.style.display = text ? '' : 'none';
 }
-const pvReady = () => S.pv?.status === 'ready' && pvVideo.dataset.k === S.pv.key;
+const pvReady = () => !!S.pv?.key && pvVideo.dataset.k === S.pv.key;
+// 보정 영상이 그 시각(작업 구간 기준 초)을 받아 두었는지
+const pvHas = (rel) => { const b = pvVideo.buffered; for (let i = 0; i < b.length; i++) if (rel >= b.start(i) - 0.001 && rel < b.end(i) - 0.001) return true; return false; };
 // 원본 시각 t에 맞춰 보정 영상을 따라가게 하고, 보일 수 없으면 그 이유(문구)를 돌려준다
 function pvFollow(t) {
   const pv = S.pv;
   if (!pv) return '보정 영상 준비 중 — 효과를 바꾸면 작업 구간(I~O)을 보정한 영상을 만듭니다';
-  if (pv.status === 'building') return `보정 영상 만드는 중 ${Math.round((pv.progress || 0) * 100)}% — 끝나면 재생 중에도 복구 결과가 보입니다`;
   if (pv.status === 'failed') return `보정 영상을 만들지 못했습니다: ${pv.error?.message || ''}`;
+  if (!pv.key) return '보정 영상 준비 중…';
   if (!pvReady()) return '보정 영상 불러오는 중…';
   const t0 = frameTime(pv.start_frame), dur = (pv.count * pv.fps_den) / pv.fps_num, rel = t - t0;
-  if (rel < -0.001 || rel >= dur) { if (!pvVideo.paused) pvVideo.pause(); return '작업 구간(I~O) 밖 — 보정 영상은 작업 구간만 만듭니다(최대 15초). I / O로 구간을 옮기세요'; }
+  if (rel < -0.001 || rel >= dur) { if (!pvVideo.paused) pvVideo.pause(); return '작업 구간(I~O) 밖 — 보정 영상은 작업 구간만 만듭니다. I / O로 구간을 옮기세요'; }
+  if (!pvHas(rel)) {
+    // 아직 없는 조각: 그 시각으로 옮겨 두면 재생기가 그 조각을 달라고 하고, 서버는 거기서부터 만든다
+    if (!pvVideo.seeking && Math.abs(pvVideo.currentTime - rel) > 0.3) pvVideo.currentTime = Math.max(0, rel + 0.001);
+    const i = Math.min(pv.segs - 1, Math.floor((rel * pv.fps_num) / pv.fps_den / pv.seg_frames));
+    return `보정 영상 만드는 중 — 조각 ${i + 1}/${pv.segs}${i === pv.making ? ` ${Math.round((pv.seg_progress || 0) * 100)}%` : ''} (끝나면 재생 중에도 복구 결과가 보입니다)`;
+  }
   // 원본 재생 위치를 따라간다: 멈춰 있거나 크게 어긋나면 그 시각으로, 조금 어긋나면 재생 속도(±10%)로 서서히(위치를 자주 옮기면 끊긴다)
   const drift = pvVideo.currentTime - rel;
   if (!pvVideo.seeking && (srcVideo.paused ? Math.abs(drift) > 0.5 / (pv.fps_num / pv.fps_den) : Math.abs(drift) > 0.3)) { pvVideo.currentTime = Math.max(0, rel + 0.001); pvVideo.playbackRate = srcVideo.playbackRate; }
@@ -850,8 +859,11 @@ function pvFollow(t) {
 pvVideo.addEventListener('seeked', drawRec);
 pvVideo.addEventListener('loadeddata', drawRec);
 function syncPvSource() {
-  if (S.pv?.status === 'ready' && pvVideo.dataset.k !== S.pv.key) { pvVideo.dataset.k = S.pv.key; pvVideo.src = `/api/restore/pv-video?k=${S.pv.key}`; }
-  if (!S.pv && pvVideo.dataset.k) { pvVideo.removeAttribute('src'); pvVideo.dataset.k = ''; pvVideo.load(); }
+  if (S.pv?.key && S.pv.status !== 'failed' && pvVideo.dataset.k !== S.pv.key) {
+    pvVideo.dataset.k = S.pv.key;
+    window.attachProxyVideo(pvVideo, `/api/restore/pv-video?k=${S.pv.key}`, { at: Math.max(0, srcVideo.currentTime - frameTime(S.pv.start_frame)) });
+  }
+  if ((!S.pv?.key || S.pv.status === 'failed') && pvVideo.dataset.k) { window.detachProxyVideo(pvVideo); pvVideo.dataset.k = ''; }
 }
 function schedulePv() {
   if (mode !== 'restore' || !S.project || !hasVideo() || !effectsOn()) { pvSig = null; clearTimeout(pvVidTimer); return; }
@@ -867,7 +879,7 @@ function schedulePv() {
   clearTimeout(pvVidTimer);
   // 값을 끌며 바꾸는 동안 매번 만들지 않게 잠깐 기다렸다가
   pvVidTimer = setTimeout(async () => {
-    try { S.pv = (await api('/api/restore/pv-build', { start_frame: a, end_frame: b, max_width: width })).pv; }
+    try { S.pv = (await api('/api/restore/pv-build', { start_frame: a, end_frame: b, max_width: width, at_frame: frameAtTime(srcVideo.currentTime || T.t) })).pv; syncPvSource(); }
     catch (e) { S.pv = { status: 'failed', error: { message: e.message } }; pvSig = null; }
     watchPv();
     drawRec();

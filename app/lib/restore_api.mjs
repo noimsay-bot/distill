@@ -58,7 +58,7 @@ import { autoFaceMask, detectHeads, faceDetectorAvailable } from '../../engine/f
 import { isStabV2, maskTopFn, planStabilizationV2 } from '../../engine/stabilize_v2.mjs';
 import { magicWand } from '../../engine/wand.mjs';
 import { browserPlayable, serveProxy } from './browser_proxy.mjs';
-import { CHAIN_PREVIEW_MAX_SEC, CHAIN_PREVIEW_VERSION, chainPreviewDisplayFilter, renderChainPreviewIsolated } from '../../engine/chain_preview.mjs';
+import { CHAIN_PREVIEW_VERSION, chainPreviewDisplayFilter, renderChainPreviewIsolated } from '../../engine/chain_preview.mjs';
 
 const IMPLEMENTED = new Set(['audio_restore', 'masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
 const VIDEO_FILTERS = new Set(['masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
@@ -222,37 +222,106 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
   // 작업 구간 + 영상 효과·마스크 + 원본 + 표시 폭이 같으면 같은 영상(key). 다르면 이전 만들기를 끊고 새로 만든다.
   // 만드는 동안·실패 시 화면은 원본을 보정본처럼 보이지 않는다(상태만 표시). 원본·프로젝트·렌더 결과에는 쓰지 않는다
   const pvDir = path.join(workDir, 'restore-pv');
-  function resetPv() { st.pvAbort?.abort(); st.pvAbort = null; st.pv = null; }
+  // 길이 제한 없음(D-112): 작업 구간을 약 5초 조각으로 나눠, 화면이 재생·찾는 위치의 조각부터 한 작업자에서 이어 만든다(한 번에 최대 PV_BATCH 조각 —
+  // 보지 않는 먼 곳까지 계산하지 않게). 다 만든 조각은 효과가 같으면 다시 쓰고, 화면은 조각을 MediaSource로 이어 붙인다(seg_player.js).
+  // 아직 없는 조각을 달라고 하면 그 조각부터 다시 만든다(진행 중이던 만들기는 끊고, 끝난 조각은 그대로).
+  const PV_SEG_SEC = 5, PV_BATCH = 6;
+  let pvRun = null; // { pv(화면에 보내는 상태), snapshot, dir, N, ready: Set, waiters: Map(조각 → [{resolve, reject}]), builder, prepared }
+  function resetPv() {
+    const run = pvRun;
+    pvRun = null;
+    st.pv = null;
+    if (run) { run.builder?.ac.abort(); for (const ws of run.waiters.values()) for (const w of ws) w.reject(new EngineError('STALE', '보정 영상이 바뀌었습니다.', 2)); run.waiters.clear(); }
+  }
+  const pvSegFile = (run, i) => path.join(run.dir, `${run.pv.key}_${i}.mp4`);
+  function pvBuild(run, from) {
+    const { pv, N } = run;
+    let to = from + 1;
+    while (to < pv.segs && to < from + PV_BATCH && !run.ready.has(to)) to++;
+    run.builder?.ac.abort();
+    const b = { ac: new AbortController(), from, to, next: from };
+    run.builder = b;
+    pv.status = 'building'; pv.building = [from, to]; pv.making = from;
+    const start = pv.start_frame + from * N, count = Math.min(pv.count, to * N) - from * N;
+    (async () => {
+      await run.prepared;
+      if (b.ac.signal.aborted) throw new EngineError('CANCELLED', '취소했습니다.', 130);
+      return renderChainPreviewIsolated(run.snapshot, {
+        start, count, output: path.join(run.dir, `${pv.key}_`), maxWidth: pv.width, signal: b.ac.signal, segFrames: N, segIndex: from,
+        onProgress: (x) => { if (run.builder === b) pv.seg_progress = Math.max(0, Math.min(0.99, (x * count - (b.next - from) * N) / N)); },
+        onSegment: (i) => {
+          if (pvRun !== run) return;
+          // 같은 원본의 예전 효과 조각은 지운다(지금 효과 것만 남김)
+          if (!run.ready.size) for (const n of fs.readdirSync(run.dir)) if (!n.startsWith(`${pv.key}_`)) { try { fs.rmSync(path.join(run.dir, n), { force: true }); } catch {} }
+          run.ready.add(i); b.next = i + 1; if (run.builder === b) { pv.seg_progress = 0; pv.making = i + 1 < b.to ? i + 1 : null; }
+          pv.built = [...run.ready].sort((x, y) => x - y); pv.progress = pv.built.length / pv.segs;
+          for (const w of run.waiters.get(i) || []) w.resolve(pvSegFile(run, i));
+          run.waiters.delete(i);
+        },
+      });
+    })().then(() => {
+      if (pvRun !== run || run.builder !== b) return;
+      run.builder = null; pv.status = 'ready'; pv.building = null; pv.making = null;
+      const left = [...run.waiters.keys()].filter((i) => !run.ready.has(i)).sort((x, y) => x - y); // 그사이 다른 곳을 기다리는 요청
+      if (left.length) pvBuild(run, left[0]);
+    }, (e) => {
+      if (pvRun !== run || run.builder !== b || e.code === 'CANCELLED') return;
+      run.builder = null;
+      Object.assign(pv, { status: 'failed', building: null, making: null, error: { code: e.code || 'INTERNAL', message: e.message } });
+      for (const ws of run.waiters.values()) for (const w of ws) w.reject(e);
+      run.waiters.clear();
+    });
+  }
+  // 조각 i가 필요하다: 있으면 그대로, 만드는 중인 범위(아직 안 지난 쪽)면 기다림, 아니면 거기서부터 새로 만든다
+  function pvWant(run, i) {
+    if (run.ready.has(i) || run.pv.status === 'failed') return;
+    const b = run.builder;
+    if (b && b.next <= i && i < b.to) return;
+    pvBuild(run, i);
+  }
+  function pvSegment(run, i, req) {
+    if (run.ready.has(i)) return Promise.resolve(pvSegFile(run, i));
+    if (run.pv.status === 'failed') return Promise.reject(new EngineError(run.pv.error?.code || 'PREVIEW_FAILED', run.pv.error?.message || '보정 영상을 만들지 못했습니다.', 5));
+    return new Promise((resolve, reject) => {
+      const w = { resolve, reject };
+      if (!run.waiters.has(i)) run.waiters.set(i, []);
+      run.waiters.get(i).push(w);
+      // 화면이 기다리기를 그만두면(연결 끊김) 목록에서 뺀다 — 아무도 안 보는 조각을 만들러 가지 않게
+      req.on('close', () => { const ws = run.waiters.get(i); if (!ws) return; const k = ws.indexOf(w); if (k >= 0) ws.splice(k, 1); if (!ws.length) run.waiters.delete(i); });
+      pvWant(run, i);
+    });
+  }
   function startPv(proj, body) {
     const clip = proj.clips[0], v = st.info?.video[0];
     if (!v) throw new EngineError('NO_VIDEO', '영상이 있는 원본을 먼저 여세요.', 2);
     const total = clip.out_frame_exclusive ?? 0;
     const a = Math.max(0, Math.floor(Number(body.start_frame) || 0));
-    const maxCount = Math.floor(CHAIN_PREVIEW_MAX_SEC * v.fps_num / v.fps_den);
-    const b = Math.min(total, Math.floor(Number(body.end_frame) || 0), a + maxCount); // 끝 프레임 제외, 15초까지
+    const b = Math.min(total, Math.floor(Number(body.end_frame) || 0)); // 끝 프레임 제외
     if (!(b > a)) throw new EngineError('BAD_PARAM', '보정 미리보기 구간이 비어 있습니다(작업 구간 I~O를 확인하세요).', 2);
     const width = Math.max(320, Math.min(1920, Math.round(Number(body.max_width) || 960)));
+    const N = Math.max(1, Math.round((PV_SEG_SEC * v.fps_num) / v.fps_den));
+    const segs = Math.ceil((b - a) / N);
+    const at = Math.min(segs - 1, Math.max(0, Math.floor(((Number(body.at_frame) || a) - a) / N))); // 화면 위치의 조각부터
     const video = clip.filters.filter((x) => VIDEO_FILTERS.has(x.id));
-    const key = crypto.createHash('sha256').update(JSON.stringify({ v: CHAIN_PREVIEW_VERSION, src: srcKey(proj.sources[0]), sha: proj.sources[0].sha256, video, masks: proj.masks, a, b, width })).digest('hex').slice(0, 20);
-    if (st.pv?.key === key && ['building', 'ready'].includes(st.pv.status)) return; // 같은 영상을 이미 만들었거나 만드는 중
+    const key = crypto.createHash('sha256').update(JSON.stringify({ v: CHAIN_PREVIEW_VERSION, seg: N, src: srcKey(proj.sources[0]), sha: proj.sources[0].sha256, video, masks: proj.masks, a, b, width })).digest('hex').slice(0, 20);
+    if (pvRun?.pv.key === key && pvRun.pv.status !== 'failed') { pvWant(pvRun, at); return; } // 같은 영상 — 화면 위치의 조각만 챙긴다
     resetPv();
-    const ac = new AbortController();
-    const pv = { key, status: 'building', progress: 0, start_frame: a, count: b - a, fps_num: v.fps_num, fps_den: v.fps_den, width, started_at: Date.now(), error: null };
-    st.pv = pv; st.pvAbort = ac;
-    const snapshot = structuredClone(proj);
-    const dir = srcDir(pvDir, proj), file = path.join(dir, `${key}.mp4`);
-    (async () => {
+    const pv = { key, status: 'building', progress: 0, seg_progress: 0, start_frame: a, count: b - a, fps_num: v.fps_num, fps_den: v.fps_den, width, seg_frames: N, segs, built: [], building: null, making: null, started_at: Date.now(), error: null };
+    const run = { pv, N, snapshot: structuredClone(proj), dir: srcDir(pvDir, proj), ready: new Set(), waiters: new Map(), builder: null };
+    fs.mkdirSync(run.dir, { recursive: true });
+    for (let i = 0; i < segs; i++) if (fs.existsSync(pvSegFile(run, i))) run.ready.add(i); // 같은 효과로 예전에 만든 조각
+    pv.built = [...run.ready]; pv.progress = pv.built.length / segs;
+    run.prepared = (async () => {
       await ensureHashed(proj); // 흔들림 분석은 확인된 원본 SHA-256에 묶여 있다
-      snapshot.sources.forEach((s, i) => { s.sha256 = proj.sources[i].sha256; });
-      if (ac.signal.aborted) throw new EngineError('CANCELLED', '취소했습니다.', 130);
-      if (fs.existsSync(file)) return { file };
-      return renderChainPreviewIsolated(snapshot, { start: a, count: b - a, output: file, maxWidth: width, signal: ac.signal, onProgress: (x) => (pv.progress = x) });
-    })().then((r) => {
-      if (st.pv !== pv) return;
-      Object.assign(pv, { status: 'ready', progress: 1, file: r.file, made_at: Date.now() });
-      // 같은 원본의 예전 미리보기 영상은 지운다(지금 것만 남김)
-      for (const n of fs.readdirSync(dir)) if (n !== path.basename(r.file)) { try { fs.rmSync(path.join(dir, n), { force: true }); } catch {} }
-    }, (e) => { if (st.pv === pv) Object.assign(pv, { status: e.code === 'CANCELLED' ? 'cancelled' : 'failed', error: { code: e.code || 'INTERNAL', message: e.message } }); });
+      run.snapshot.sources.forEach((s, i) => { s.sha256 = proj.sources[i].sha256; });
+    })();
+    run.prepared.catch(() => {});
+    pvRun = run; st.pv = pv;
+    if (run.ready.size === segs) { pv.status = 'ready'; return; }
+    let from = at;
+    while (run.ready.has(from) && from < segs - 1) from++; // 화면 위치 조각이 이미 있으면 그다음 없는 조각부터
+    if (run.ready.has(from)) from = [...Array(segs).keys()].find((i) => !run.ready.has(i));
+    pvBuild(run, from);
   }
   // 처리하는 동안 다른 파일로 바뀌었으면 그 결과는 버린다
   const stillActive = (proj) => { if (st.project !== proj) throw new EngineError('STALE', '다른 파일로 바뀌어 이전 요청을 버렸습니다.', 2); };
@@ -788,9 +857,19 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
       return true;
     }
     if (p === '/api/restore/pv-video') {
-      const pv = st.pv;
-      if (!pv || pv.status !== 'ready' || pv.key !== url.searchParams.get('k') || !fs.existsSync(pv.file)) { sendJson(res, 404, { error: '보정 미리보기 영상이 없습니다.', code: 'NO_PV' }); return true; }
-      sendRange(req, res, pv.file, 'video/mp4');
+      // 조각 재생(D-112): seg=info → 조각 안내, seg=v&i=번호 → 그 조각(아직 없으면 만들 때까지 기다림). 한 파일 재생은 없다
+      const run = pvRun, pv = run?.pv;
+      const none = () => sendJson(res, 404, { error: '보정 미리보기 영상이 없습니다.', code: 'NO_PV' });
+      if (!pv || pv.key !== url.searchParams.get('k')) { none(); return true; }
+      const seg = url.searchParams.get('seg');
+      if (seg === 'info') { sendJson(res, 200, { mode: 'seg', seg_frames: run.N, fps_num: pv.fps_num, fps_den: pv.fps_den, segs: pv.segs, duration: (pv.count * pv.fps_den) / pv.fps_num, audio: null }); return true; }
+      const i = Number(url.searchParams.get('i'));
+      if (seg !== 'v' || !Number.isInteger(i) || i < 0 || i >= pv.segs) { sendJson(res, 400, { error: '조각 번호가 올바르지 않습니다.', code: 'BAD_PARAM' }); return true; }
+      let file;
+      try { file = await pvSegment(run, i, req); } catch (e) { if (!res.headersSent && !res.destroyed) sendJson(res, e.code === 'STALE' ? 404 : 500, { error: e.message, code: e.code || 'PREVIEW_FAILED' }); return true; }
+      if (res.destroyed) return true;
+      if (pvRun !== run) { none(); return true; }
+      sendRange(req, res, file, 'video/mp4');
       return true;
     }
     const audio = p.match(/^\/api\/restore\/audio\/(orig|processed|removed)$/);

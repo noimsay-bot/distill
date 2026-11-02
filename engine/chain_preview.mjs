@@ -32,7 +32,9 @@ export function chainPreviewDisplayFilter(v, il, size) {
 
 // start: 첫 프레임 번호, count: 프레임 수. 반환 { file, start, count, fps_num, fps_den, width, height, skipped }
 // lossless(시험용): 표시 변환 없이 처리 결과를 원래 픽셀 형식 그대로 FFV1(.mkv)로 — 렌더·정지 미리보기와 픽셀 비교에 쓴다
-export async function renderChainPreview(project, { start, count, output, maxWidth = 960, info = null, signal, onProgress, lossless = false } = {}) {
+// segFrames(D-112, 길이 제한 없는 재생용): segFrames 프레임마다 따로 끝맺은 조각 MP4(MediaSource용, 각 첫 프레임 시각 0) `${output}${번호}.mp4` —
+//   번호는 segIndex부터. 처리·디코드는 한 번 이어서(구간 경계의 시간축 이웃도 렌더와 같은 범위), 인코더만 조각마다 새로. 다 만든 조각마다 onSegment(번호, 파일)
+export async function renderChainPreview(project, { start, count, output, maxWidth = 960, info = null, signal, onProgress, lossless = false, segFrames = 0, segIndex = 0, onSegment = null } = {}) {
   const clip = project.clips[0];
   const src = project.sources.find((s) => s.id === clip.source_id);
   if (!isVideoChainActive(clip)) throw new EngineError('NO_VIDEO_EFFECT', '켜진 영상 효과가 없어 보정 미리보기 영상을 만들지 않습니다.', 2);
@@ -43,7 +45,7 @@ export async function renderChainPreview(project, { start, count, output, maxWid
   if (!Number.isInteger(start) || !Number.isInteger(count) || start < 0 || count < 1 || (total && start + count > total))
     throw new EngineError('BAD_PARAM', `미리보기 구간이 올바르지 않습니다(프레임 ${start} + ${count}, 전체 ${total}).`, 2);
   const maxFrames = Math.ceil(CHAIN_PREVIEW_MAX_SEC * v.fps_num / v.fps_den);
-  if (count > maxFrames) throw new EngineError('BAD_PARAM', `보정 미리보기 영상은 ${CHAIN_PREVIEW_MAX_SEC}초까지 만듭니다. 작업 구간(I~O)을 줄이세요.`, 2);
+  if (!segFrames && count > maxFrames) throw new EngineError('BAD_PARAM', `보정 미리보기 영상은 ${CHAIN_PREVIEW_MAX_SEC}초까지 만듭니다. 작업 구간(I~O)을 줄이세요.`, 2);
   const chain = await videoChainSetup(project, clip, info, { strict: true, signal });
   const { f, radius: R } = chain;
   const end = start + count; // 처리할 마지막 프레임 + 1
@@ -52,32 +54,51 @@ export async function renderChainPreview(project, { start, count, output, maxWid
   const disp = displaySize(f.width, f.height, maxWidth);
   const ffmpeg = requireTool('ffmpeg');
   const out = path.resolve(output);
-  const tmp = `${out}.part${process.pid}${lossless ? '.mkv' : '.mp4'}`;
+  if (segFrames && lossless) throw new EngineError('BAD_PARAM', '조각 보정 영상은 표시용(H.264)만 만듭니다.', 2);
+  let segNo = segIndex;
+  const segFile = (i) => `${out}${i}.mp4`;
+  let tmp = segFrames ? `${segFile(segNo)}.part${process.pid}` : `${out}.part${process.pid}${lossless ? '.mkv' : '.mp4'}`;
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const seek = !v.vfr && lo > 0 ? ['-ss', (((lo - 0.5) * v.fps_den) / v.fps_num).toFixed(6)] : [];
   const select = v.vfr ? ['-vf', `select=gte(n\\,${lo})`] : [];
   const decArgs = ['-v', 'error', '-nostdin', ...seek, '-i', src.path, '-map', `0:${v.index}`, ...select, '-frames:v', String(want), '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', v.pix_fmt, 'pipe:1'];
-  const encArgs = ['-v', 'error', '-nostdin', '-y', '-f', 'rawvideo', '-pix_fmt', f.pixFmt, '-s', `${f.width}x${f.height}`, '-framerate', `${v.fps_num}/${v.fps_den}`, ...colorArgs(v), '-i', 'pipe:0',
-    ...(lossless ? [...setparamsFilter(v, chain.il.interlaced ? chain.il.top_field_first ? 'tff' : 'bff' : 'prog'), '-c:v', 'ffv1', '-level', '3', ...colorArgs(v), '-fps_mode', 'passthrough', '-an', '-f', 'matroska', tmp]
-      : ['-vf', chainPreviewDisplayFilter(v, chain.il, disp), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '15', ...colorArgs({ ...v, color_range: 'tv' }), '-g', '15', '-fps_mode', 'passthrough', '-an', '-movflags', '+faststart', '-f', 'mp4', tmp])];
+  // 조각: B-프레임 없이(첫 프레임 표시 시각 = 0 — 화면이 조각 시작 시각으로만 옮겨 붙인다, 표시 프록시 조각과 같음)
+  const container = segFrames ? ['-bf', '0', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4'] : ['-movflags', '+faststart', '-f', 'mp4'];
+  const encArgs = (dst) => ['-v', 'error', '-nostdin', '-y', '-f', 'rawvideo', '-pix_fmt', f.pixFmt, '-s', `${f.width}x${f.height}`, '-framerate', `${v.fps_num}/${v.fps_den}`, ...colorArgs(v), '-i', 'pipe:0',
+    ...(lossless ? [...setparamsFilter(v, chain.il.interlaced ? chain.il.top_field_first ? 'tff' : 'bff' : 'prog'), '-c:v', 'ffv1', '-level', '3', ...colorArgs(v), '-fps_mode', 'passthrough', '-an', '-f', 'matroska', dst]
+      : ['-vf', chainPreviewDisplayFilter(v, chain.il, disp), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '15', ...colorArgs({ ...v, color_range: 'tv' }), '-g', '15', '-fps_mode', 'passthrough', '-an', ...container, dst])];
 
   const pool = createPool(chain, workerCount());
-  let dec, enc;
+  let dec, enc, encClosed, decErr = '', encErr = '';
+  const openEnc = () => {
+    enc = spawn(ffmpeg, encArgs(tmp), { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+    enc.stderr.on('data', (d) => (encErr = (encErr + d).slice(-4000)));
+    encClosed = new Promise((r) => enc.on('close', r));
+    enc.stdin.on('error', () => {});
+  };
   try {
     dec = spawn(ffmpeg, decArgs, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    enc = spawn(ffmpeg, encArgs, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+    openEnc();
   } catch (e) {
     dec?.kill();
     await pool.close();
     throw e;
   }
-  let decErr = '', encErr = '';
   dec.stderr.on('data', (d) => (decErr = (decErr + d).slice(-4000)));
-  enc.stderr.on('data', (d) => (encErr = (encErr + d).slice(-4000)));
-  const decClosed = new Promise((r) => dec.on('close', r)), encClosed = new Promise((r) => enc.on('close', r));
+  const decClosed = new Promise((r) => dec.on('close', r));
   const kill = () => { dec.kill(); enc.kill(); };
   signal?.addEventListener('abort', kill, { once: true });
-  enc.stdin.on('error', () => {});
+  // 조각 하나 끝맺기: 인코더를 닫고 이름을 바꾼 뒤 알린다(받는 쪽은 다 쓴 파일만 본다)
+  const finishSeg = async () => {
+    enc.stdin.end();
+    const ec = await encClosed;
+    if (signal?.aborted) throw cancelled();
+    if (ec !== 0) throw new EngineError('PREVIEW_FAILED', `보정 미리보기 조각 ${segNo}을 만들지 못했습니다. ${encErr.slice(-300)}`, 5);
+    fs.renameSync(tmp, segFile(segNo));
+    onSegment?.(segNo, segFile(segNo));
+    segNo++;
+    tmp = `${segFile(segNo)}.part${process.pid}`;
+  };
 
   const win = new Map(); // 절대 프레임 번호 → 원본(공유 메모리)
   const results = new Map();
@@ -96,6 +117,7 @@ export async function renderChainPreview(project, { start, count, output, maxWid
   const cancelled = () => new EngineError('CANCELLED', '보정 미리보기 영상 만들기를 취소했습니다.', 130);
   const writeNext = async () => {
     if (signal?.aborted) throw cancelled();
+    if (segFrames && written > 0 && written % segFrames === 0) { await finishSeg(); openEnc(); }
     const n = start + written;
     const r = await results.get(n);
     results.delete(n);
@@ -140,6 +162,13 @@ export async function renderChainPreview(project, { start, count, output, maxWid
     throw signal?.aborted ? cancelled() : e;
   }
   await pool.close();
+  if (segFrames && written === count && !signal?.aborted) {
+    try { await finishSeg(); } catch (e) { fs.rmSync(tmp, { force: true }); signal?.removeEventListener('abort', kill); dec.kill(); await decClosed; throw e; }
+    const dc = await decClosed;
+    signal?.removeEventListener('abort', kill);
+    if (dc !== 0) throw new EngineError('PREVIEW_FAILED', `보정 미리보기 영상을 만들지 못했습니다. ${decErr.trim().slice(-300)}`, 5);
+    return { segments: [segIndex, segNo], start, count, fps_num: v.fps_num, fps_den: v.fps_den, width: disp.width, height: disp.height, skipped: chain.skipped, version: CHAIN_PREVIEW_VERSION };
+  }
   enc.stdin.end();
   const [dc, ec] = await Promise.all([decClosed, encClosed]);
   signal?.removeEventListener('abort', kill);
@@ -153,7 +182,7 @@ export async function renderChainPreview(project, { start, count, output, maxWid
 }
 
 // 같은 일을 작업자 스레드에서(서버용). signal 취소 → 작업자에 abort, 결과·오류는 renderChainPreview와 같다.
-export async function renderChainPreviewIsolated(project, { signal, onProgress, ...opts } = {}) {
+export async function renderChainPreviewIsolated(project, { signal, onProgress, onSegment, ...opts } = {}) {
   const inspectSeed = await inspectCacheEntries(project.sources.flatMap((s) => [s.path, s.audio?.path]));
   return new Promise((resolve, reject) => {
     const w = new Worker(new URL('./chain_preview_worker.mjs', import.meta.url), { workerData: { project, opts, inspectSeed }, execArgv: [] });
@@ -163,6 +192,7 @@ export async function renderChainPreviewIsolated(project, { signal, onProgress, 
     const done = () => { settled = true; signal?.removeEventListener('abort', abort); };
     w.on('message', (m) => {
       if ('progress' in m) return onProgress?.(m.progress);
+      if ('segment' in m) return onSegment?.(m.segment, m.file);
       done();
       m.ok ? resolve(m.result) : reject(new EngineError(m.error.code || 'PREVIEW_FAILED', m.error.message, 5));
       w.terminate();

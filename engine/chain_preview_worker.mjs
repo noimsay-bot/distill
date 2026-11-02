@@ -7,7 +7,7 @@ const ac = new AbortController();
 parentPort.on('message', (m) => { if (m === 'abort') ac.abort(); });
 seedInspectCache(workerData.inspectSeed);
 try {
-  const r = await renderChainPreview(workerData.project, { ...workerData.opts, signal: ac.signal, onProgress: (f) => parentPort.postMessage({ progress: f }) });
+  const r = await renderChainPreview(workerData.project, { ...workerData.opts, signal: ac.signal, onProgress: (f) => parentPort.postMessage({ progress: f }), onSegment: (i, file) => parentPort.postMessage({ segment: i, file }) });
   parentPort.postMessage({ ok: true, result: r });
 } catch (e) {
   parentPort.postMessage({ ok: false, error: { code: e.code, message: e.message } });
