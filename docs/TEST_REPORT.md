@@ -1,5 +1,10 @@
 # 테스트 보고서 (TEST_REPORT)
 
+## 세션 2026-11-02 (D-109) — 구간 복구 결과 타임라인 연결
+- `node --test tests/restored_clip.test.mjs` → **6/6**(새 RESTORED-range).
+- 브라우저(내장, 4330): 빈에 합성 29.97 MXF(360프레임) → 복구 화면 API 구간 [60,150) 노이즈 렌더(90프레임) → `/api/sequence/restored` range {60,150} → `/api/sequence/build`: 원본 0~29 + 복구 70~139 = 100프레임, MLT 복구 producer 0~89·항목 10~79; 구간 밖 40~100은 400(이유 문구). 편집 화면 프로그램 모니터 t=10/40/99 위치 0.3347/0.6683/2.637초(기대 +0.001초), 20→끝 재생: 경계에서 복구 프록시로 바뀌고 99프레임에서 멈춤.
+- 미실행: 화면 클릭으로 하는 '타임라인 클립에 넣기'(내장 브라우저 창이 가려져 클릭 입력 불가 — 같은 함수를 스크립트로 확인), 전체 `npm test`(마지막에).
+
 ## 세션 2026-11-02 (D-108) — 첫 화면 빠르게
 - `node --test tests/proxy_segments.test.mjs` → **6/6**(새 SEG-6: stream=1 첫 조각 180~480ms·끝 530~1015ms·조각 35개, 받은 바이트 = 다 만든 파일, 이미 있는 구간 8회 반복 200, 음성 흘려받기 바이트 같음·조각 ≥ 6, 잘못된 번호 400). SEG-3(음성 표본 위치) 그대로 통과.
 - 관련 회귀 `node --test tests/playback_quality.test.mjs tests/restored_clip.test.mjs tests/restore_api.test.mjs tests/proxy_segments.test.mjs` → 1·2회차에서 P2-direct(예전 전체 프록시 빈 응답 경합)·SEG 파일 끝 처리되지 않은 예외(이름 바꾸기 ENOENT) 발견 → 수정 후 **29/29**.

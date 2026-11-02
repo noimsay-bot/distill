@@ -37,6 +37,9 @@
   const T = store.get('nrs.tracks', null) || { mute: [false, false, false, false], off: [false, false, false, false] };
   const saveTracks = () => { store.set('nrs.tracks', T); applyMonitorGains(); draw(); };
   const len = (c) => c.out - c.in + 1;
+  // 구간 복구 결과(D-109): 복구 파일 0초 = 샷 프레임 range.in — 재생 미디어 안 위치 = 샷 프레임 − off
+  const off = (c) => c?.restored?.range?.in || 0;
+  const inRange = (c, r) => !r || (c.in >= r.in && c.out < r.out);
   const total = () => Q.clips.reduce((s, c) => s + len(c), 0);
   const startOf = (i) => Q.clips.slice(0, i).reduce((s, c) => s + len(c), 0);
   const at = (t) => {
@@ -92,10 +95,11 @@
     changed();
   }
   window.seqSelectedShot = () => Q.clips.find((c) => c.id === Q.sel)?.name || null;
-  window.seqClipCount = (name) => Q.clips.filter((c) => c.name === name).length;
-  // 복구 결과를 그 샷의 모든 클립에 넣는다(in/out 그대로, 되돌리기 가능). 반환: 바뀐 클립 수
+  // range = 구간 복구 결과의 샷 프레임 [in, out) — 그 안에 다 들어가는 클립만 센다
+  window.seqClipCount = (name, range) => Q.clips.filter((c) => c.name === name && inRange(c, range)).length;
+  // 복구 결과를 그 샷의 클립에 넣는다(in/out 그대로, 되돌리기 가능). 구간 결과는 그 구간 안 클립만. 반환: 바뀐 클립 수
   window.seqSetRestored = (name, link) => {
-    const list = Q.clips.filter((c) => c.name === name);
+    const list = Q.clips.filter((c) => c.name === name && inRange(c, link.range));
     if (!list.length) return 0;
     commit('restored');
     for (const c of list) c.restored = link;
@@ -179,7 +183,7 @@
     $('monEmpty').style.display = h ? 'none' : '';
     $('monTc').textContent = tc(Q.t);
     $('monName').textContent = h ? `${h.i + 1}. ${h.clip.label} · ${tc(h.clip.in + h.local)}` : '';
-    if (h) await seekVideo(media(h.clip), h.clip.in + h.local);
+    if (h) await seekVideo(media(h.clip), h.clip.in + h.local - off(h.clip));
     draw();
   }
   window.onBinSelect = (shot) => {
@@ -248,7 +252,7 @@
   function prepare(clip) {
     if (prep?.clip === clip) return prep;
     const v = other();
-    prep = { clip, v, ready: loadName(media(clip), v, clip.in).then(() => seekTo(v, clip.in)) };
+    prep = { clip, v, ready: loadName(media(clip), v, clip.in - off(clip)).then(() => seekTo(v, clip.in - off(clip))) };
     return prep;
   }
   function prepareAfter(h) {
@@ -277,7 +281,7 @@
     $('monPlay').textContent = '❚❚';
     const gen = ++playGen;
     let h = at(Q.t);
-    await seekVideo(media(h.clip), h.clip.in + h.local);
+    await seekVideo(media(h.clip), h.clip.in + h.local - off(h.clip));
     if (gen !== playGen) return;
     await video.play().catch(() => {});
     prepareAfter(h);
@@ -292,7 +296,7 @@
       let lastMt = null;
       const cb = (now, md) => {
         if (!Q.playing || gen !== playGen || h !== mine || v !== video) return;
-        const end = (mine.clip.out + 1) / FPS, dur = lastMt != null && md.mediaTime > lastMt ? md.mediaTime - lastMt : 1 / FPS;
+        const end = (mine.clip.out + 1 - off(mine.clip)) / FPS, dur = lastMt != null && md.mediaTime > lastMt ? md.mediaTime - lastMt : 1 / FPS;
         lastMt = md.mediaTime;
         // 다음 프레임이 클립 끝을 넘으면: 끝 시각(지금 프레임이 화면에 나가는 시각 기준)에 넘긴다
         if (md.mediaTime + dur * 1.5 >= end) {
@@ -305,7 +309,7 @@
     watchEnd();
     const loop = async () => {
       if (!Q.playing || gen !== playGen || switching) return;
-      const f = video.currentTime * FPS;
+      const f = video.currentTime * FPS + off(h.clip); // 샷 프레임
       if (due || (!rvfc && f >= h.clip.out + 0.5) || f >= h.clip.out + 1.5 || video.ended) {
         // 마지막 조건(1.5프레임 넘음)은 프레임 콜백이 오지 않을 때(탭이 숨겨짐 등)의 안전장치
         due = false;
@@ -526,8 +530,10 @@
         mv = (ev) => {
           const df = Math.round((ev.clientX - e.clientX) / ppf(W));
           const cl = Q.clips[h.i];
-          if (h.zone === 'trimIn') cl.in = Math.max(0, Math.min(c0.out, c0.in + df));
-          else cl.out = Math.min((cl.frames || shotOf(cl.name)?.frames || c0.out + 1) - 1, Math.max(c0.in, c0.out + df));
+          // 구간 복구 결과가 연결된 클립은 그 구간 밖으로 늘리지 않는다(D-109)
+          const r = cl.restored?.range;
+          if (h.zone === 'trimIn') cl.in = Math.max(r ? r.in : 0, Math.min(c0.out, c0.in + df));
+          else cl.out = Math.min((r ? r.out : cl.frames || shotOf(cl.name)?.frames || c0.out + 1) - 1, Math.max(c0.in, c0.out + df));
           moved = true;
           Q.t = startOf(h.i) + (h.zone === 'trimIn' ? 0 : len(cl) - 1);
           showTimelineFrame();

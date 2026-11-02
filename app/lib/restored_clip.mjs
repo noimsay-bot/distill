@@ -2,6 +2,9 @@
 // - 복구 렌더는 샷 전체(작업용 묶음 파일 또는 원본 파일)를 프레임 그대로 처리한다 → 클립의 in/out(샷 기준 프레임)을 그대로 쓴다.
 // - 연결할 때: 렌더 보고서(같은 이름 .restoration_report.json)의 출력 SHA-256 = 파일, 원본 불변, 보고서 원본 = 이 샷,
 //   영상 패킷 수·음성 길이 = 복구한 원본, 음성 채널 수 = 샷인지 확인한다. 하나라도 다르면 연결하지 않는다.
+// - 구간 렌더(D-107, 보고서 range_frames.full = false) 연결(D-109): 영상 패킷 수 = 구간 프레임 수, 음성 길이 = 구간 길이(원본 음성 끝에서는 거기까지).
+//   복구 원본이 타임라인과 같은 29.97 고정 간격일 때만(원본 프레임 = 샷 프레임). 연결 정보 range = 샷 프레임 [in, out) — 그 안에 다 들어가는 클립만 쓰고,
+//   출력·재생 때 클립 in/out에서 range.in을 뺀다. 음성만 구간 렌더한 결과는 아직 연결하지 않는다.
 // - 출력할 때: 연결 당시 크기·수정 시각이 다르면 SHA-256을 다시 계산해 바뀐 파일은 거부한다.
 // - 타임라인용 샷 사본: 영상 = 복구 파일(음성만 복구한 .wav면 원본 영상), 채널 = 복구 파일 음성을 채널별 WAV로(32비트 부동소수점, 샘플 그대로).
 //   원본 샷과 같은 배치 규칙(shotxml.mjs)을 그대로 쓴다. 원본 파일은 읽지도 바꾸지도 않는다.
@@ -62,7 +65,17 @@ export async function linkRestored(shot, file, { ffprobe, restoreSrcDir }) {
   if (!fs.existsSync(srcPath)) fail('RESTORED_SOURCE_MISSING', `복구한 원본(작업용 파일)이 없어 대조할 수 없습니다: ${srcPath}`);
   const info = await inspect(file);
   const hasVideo = info.video.length > 0;
-  if (hasVideo) {
+  const rf = report.range_frames;
+  let range = null;
+  if (rf && rf.full === false) {
+    if (!hasVideo) fail('RESTORED_RANGE_AUDIO_ONLY', '음성만 구간 렌더한 결과는 아직 타임라인에 연결하지 않습니다. 샷 전체를 렌더하거나 영상 효과를 켜서 구간 렌더하세요.');
+    const sv = (await inspect(srcPath)).video[0];
+    if (!sv || Math.abs(sv.fps_num / sv.fps_den - FPS) > 1e-6) fail('RESTORED_RANGE_FPS', `복구 원본이 29.97 고정 간격이 아니라(${sv ? `${sv.fps_num}/${sv.fps_den}` : '영상 없음'}) 구간 결과를 샷 프레임에 맞출 수 없습니다. 샷 전체를 렌더하세요.`);
+    if (!(Number.isInteger(rf.in) && Number.isInteger(rf.out_exclusive) && rf.in >= 0 && rf.out_exclusive > rf.in && rf.out_exclusive <= shot.frames)) fail('RESTORED_BAD_REPORT', `보고서의 구간(${rf.in}~${rf.out_exclusive})이 샷(${shot.frames}프레임)과 맞지 않습니다.`);
+    range = { in: rf.in, out: rf.out_exclusive };
+    const n = await countVideoPackets(ffprobe, file);
+    if (n !== range.out - range.in) fail('RESTORED_FRAMES', `구간 복구 결과 영상 프레임 수(${n})가 구간(${range.out - range.in})과 다릅니다.`);
+  } else if (hasVideo) {
     const [n, m] = [await countVideoPackets(ffprobe, file), await countVideoPackets(ffprobe, srcPath)];
     if (n !== m) fail('RESTORED_FRAMES', `복구 결과 영상 프레임 수(${n})가 복구한 원본(${m})과 다릅니다. 샷 전체를 렌더한 결과만 넣을 수 있습니다.`);
   }
@@ -72,13 +85,15 @@ export async function linkRestored(shot, file, { ffprobe, restoreSrcDir }) {
     if (!a) fail('RESTORED_NO_AUDIO', '복구 결과에 음성이 없습니다.');
     if (shot.source !== 'file' && a.channels !== want) fail('RESTORED_CHANNELS', `복구 결과 음성 채널 수(${a.channels})가 샷(${want})과 다릅니다.`);
     // 원본 음성이 영상보다 짧을 수 있다(타임라인에서는 모자란 부분을 무음으로 채움)
-    const ref = (await audioSeconds(ffprobe, srcPath)) ?? shot.frames / FPS;
+    const full = (await audioSeconds(ffprobe, srcPath)) ?? shot.frames / FPS;
+    // 구간이면 구간 길이(원본 음성이 구간 끝 전에 끝나면 거기까지)
+    const ref = range ? Math.max(0, Math.min((range.out - range.in) / FPS, full - range.in / FPS)) : full;
     const dur = (await audioSeconds(ffprobe, file)) ?? 0;
     if (Math.abs(dur - ref) > 1 / FPS + 1e-3) fail('RESTORED_DURATION', `복구 결과 음성 길이(${dur.toFixed(3)}초)가 복구한 원본(${ref.toFixed(3)}초)과 1프레임 넘게 다릅니다.`);
   } else if (!hasVideo) fail('RESTORED_NO_VIDEO', '복구 결과에 영상도 음성도 없습니다.');
   const st = fs.statSync(file);
   return {
-    file, sha256, size: st.size, mtime_ms: Math.round(st.mtimeMs), report: reportPath, has_video: hasVideo, frames: shot.frames,
+    file, sha256, size: st.size, mtime_ms: Math.round(st.mtimeMs), report: reportPath, has_video: hasVideo, frames: shot.frames, ...(range && { range }),
     effects: (report.filters || []).filter((f) => f.enabled).map((f) => f.id), linked_at: new Date().toISOString(),
   };
 }
@@ -111,7 +126,9 @@ export async function restoredShot(shot, link, dir, { ffmpeg }) {
   const out = path.join(dir, 'restored', tag);
   fs.mkdirSync(out, { recursive: true });
   const used = usedChannels(shot);
-  const sec = (shot.frames / FPS).toFixed(6);
+  // 구간 결과(D-109): 사본은 구간 길이의 샷 — 출력은 클립 in/out에서 range.in을 뺀 위치를 쓴다(buildSequence)
+  const frames = link.range ? link.range.out - link.range.in : shot.frames;
+  const sec = (frames / FPS).toFixed(6);
   const inputs = [];
   for (const [k, ch] of used.entries()) {
     const wav = path.join(out, `ch${ch + 1}.wav`);
@@ -128,7 +145,8 @@ export async function restoredShot(shot, link, dir, { ffmpeg }) {
   return {
     ...shot,
     restored: { sha256: link.sha256, file: link.file },
-    video: link.has_video ? [{ file: link.file, frames: shot.frames }] : shot.video,
+    frames,
+    video: link.has_video ? [{ file: link.file, frames }] : shot.video,
     channels: shot.channels.map((c, i) => ({ ...c, inputs: inputs[i] ? [inputs[i]] : [] })),
     mltDir: out,
   };

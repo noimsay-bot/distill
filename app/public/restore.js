@@ -2297,11 +2297,12 @@ const fileShots = { path: null, names: [] };
 function toSeqTarget() {
   const j = S.job, src = S.project?.sources[0];
   if (!j?.finished || !j.ok || !src || j.report?.sources[0]?.path !== src.path) return null;
-  if (j.report.range_frames && !j.report.range_frames.full) return null; // 구간 렌더는 샷 전체가 아니라 연결하지 않는다(D-107)
+  // 구간 렌더 결과(D-109)는 그 구간 안에 다 들어가는 클립에만 넣는다(서버가 29.97·프레임 수를 다시 확인)
+  const rf = j.report.range_frames, range = rf && !rf.full ? { in: rf.in, out: rf.out_exclusive } : undefined;
   const names = src.shot ? [src.shot] : fileShots.path === src.path ? fileShots.names : [];
   for (const shot of names) {
-    const n = window.seqClipCount?.(shot) || 0;
-    if (n) return { shot, n, file: j.report.output.path, byFile: !src.shot };
+    const n = window.seqClipCount?.(shot, range) || 0;
+    if (n) return { shot, n, file: j.report.output.path, byFile: !src.shot, range };
   }
   return null;
 }
@@ -2318,7 +2319,7 @@ function renderToSeq() {
   const t = toSeqTarget();
   $('toSeqRow').style.display = t ? '' : 'none';
   if (t) $('toSeqBtn').textContent = `편집 타임라인 클립에 넣기 (${t.n}개)`;
-  if (t) $('toSeqBtn').title = t.byFile ? `빈의 샷 ${t.shot}과 같은 원본 파일이라 그 샷의 클립에 넣습니다.` : '';
+  if (t) $('toSeqBtn').title = (t.byFile ? `빈의 샷 ${t.shot}과 같은 원본 파일이라 그 샷의 클립에 넣습니다.` : '') + (t.range ? ` 구간 결과: ${t.range.in}~${t.range.out - 1}프레임 안의 클립만.` : '');
 }
 $('toSeqBtn').onclick = () => guarded($('toSeqStatus'), async () => {
   const t = toSeqTarget();
@@ -2326,7 +2327,8 @@ $('toSeqBtn').onclick = () => guarded($('toSeqStatus'), async () => {
   status($('toSeqStatus'), '복구 결과 확인 중…');
   const link = await api('/api/sequence/restored', { name: t.shot, file: t.file });
   const n = window.seqSetRestored(t.shot, link);
-  status($('toSeqStatus'), `타임라인 클립 ${n}개가 이제 복구 결과를 씁니다(구간 그대로). 원본은 바뀌지 않았고, 편집 모드의 '원본으로'로 되돌릴 수 있습니다.`, 'ok');
+  const part = link.range ? ` 복구한 구간(${link.range.in}~${link.range.out - 1}프레임) 안의 클립만 바꿨고, 그 클립은 구간 밖으로 늘릴 수 없습니다.` : '';
+  status($('toSeqStatus'), `타임라인 클립 ${n}개가 이제 복구 결과를 씁니다(구간 그대로).${part} 원본은 바뀌지 않았고, 편집 모드의 '원본으로'로 되돌릴 수 있습니다.`, 'ok');
 });
 $('cancelBtn').onclick = async () => apply(await api('/api/restore/cancel', {}), { meta: false });
 async function pollJob() {

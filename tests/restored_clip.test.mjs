@@ -233,3 +233,41 @@ test('RESTORED-byfile 파일로 연 작업의 원본 → 같은 파일 한 조�
   // 같은 결과를 다른 샷에 넣으려 하면 거부(보고서 원본이 그 샷이 아님)
   await assert.rejects(linkRestored(other, out, { ffprobe: tools.ffprobe, restoreSrcDir }), (e) => e.code === 'RESTORED_OTHER_SHOT');
 });
+
+test('RESTORED-range 구간 복구 결과(D-109): 구간 프레임 [30,60) 연결 → 사본 = 구간 길이, 클립 위치 −30, 29.97이 아니거나 프레임 수가 다르면 거부', async () => {
+  const src = path.join(ctx.dir, 'range_src.mov'), src25 = path.join(ctx.dir, 'range_src25.mov');
+  for (const [file, rate] of [[src, '30000/1001'], [src25, '25']])
+    assert.equal((await run(tools.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=size=160x90:rate=${rate}`, '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '3', '-c:v', 'mpeg2video', '-q:v', '3', '-c:a', 'pcm_s16le', file])).code, 0);
+  const frames = await packets(src);
+  const shot = { id: 'rangeshot', label: 'RANGE', source: 'file', hasAudio: true, frames, video: [{ file: src, frames }], channels: [{ role: 'mixed', inputs: [] }] };
+  const before = await sha256File(src);
+  const renderRange = async (file, out, a, b) => {
+    const p = createProject('r');
+    await addSource(p, file);
+    Object.assign(p.clips[0].filters.find((x) => x.id === 'video_denoise'), { enabled: true, params: { algorithm: 'nrs-temporal-spatial-2', strength: 30, chroma: 30, spatial: 10, temporal_radius: 1, mix: 100 } });
+    Object.assign(p.clips[0], { in_frame: a, out_frame_exclusive: b });
+    await renderProject(p, out, { reportPath: reportPathFor(out) });
+    return out;
+  };
+  const out = await renderRange(src, path.join(ctx.dir, 'range_restored.mkv'), 30, 60);
+  const link = await linkRestored(shot, out, { ffprobe: tools.ffprobe, restoreSrcDir });
+  assert.deepEqual(link.range, { in: 30, out: 60 });
+  assert.equal(link.frames, frames, '샷 길이 확인용 frames는 샷 그대로');
+  const rs = await restoredShot(shot, link, path.join(ctx.dir, 'rangedir'), tools);
+  assert.equal(rs.frames, 30);
+  assert.deepEqual(rs.video, [{ file: out, frames: 30 }]);
+  const w = await decodePcm(rs.channels[0].inputs[0]);
+  assert.ok(Math.abs(w.channels[0].length - Math.round((30 / (30000 / 1001)) * 48000)) <= 1, `음성 길이 ${w.channels[0].length}`);
+  // 복구 파일 안의 클립 위치 = 샷 프레임 − 30 (서버 buildSequence와 같은 계산)
+  const r = buildProject([{ shot: { ...rs, name: `rangeshot_r${link.sha256.slice(0, 8)}` }, kind: 'sync', mltPath: 'C:/x/r.mlt', range: [35 - 30, 54 - 30] }], {});
+  assert.equal(r.total, 20);
+  // 보고서 구간만 바꾼(프레임 수가 맞지 않는) 결과·29.97이 아닌 원본은 연결하지 않는다
+  const rp = JSON.parse(fs.readFileSync(reportPathFor(out), 'utf8'));
+  fs.writeFileSync(reportPathFor(out), JSON.stringify({ ...rp, range_frames: { in: 30, out_exclusive: 70, full: false } }));
+  await assert.rejects(linkRestored(shot, out, { ffprobe: tools.ffprobe, restoreSrcDir }), { code: 'RESTORED_FRAMES' });
+  fs.writeFileSync(reportPathFor(out), JSON.stringify(rp));
+  const f25 = await packets(src25);
+  const out25 = await renderRange(src25, path.join(ctx.dir, 'range25.mkv'), 10, 40);
+  await assert.rejects(linkRestored({ ...shot, id: 's25', frames: f25, video: [{ file: src25, frames: f25 }] }, out25, { ffprobe: tools.ffprobe, restoreSrcDir }), { code: 'RESTORED_RANGE_FPS' });
+  assert.equal(await sha256File(src), before);
+});

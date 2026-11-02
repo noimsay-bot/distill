@@ -326,10 +326,14 @@ async function buildSequence(body) {
     const kind = c.kind === 'sync' ? 'sync' : 'sketch';
     if (c.restored) {
       if (c.restored.frames !== shot.frames) throw new Error(`${i + 1}번째 클립의 복구 결과가 지금 샷 길이와 다릅니다. 원본으로 되돌리세요.`);
+      // 구간 복구 결과(D-109): 클립이 그 구간 안에 다 들어가야 하고, 복구 파일에서는 range.in만큼 앞 위치
+      const r = c.restored.range;
+      if (r && !(a >= r.in && b < r.out)) throw new Error(`${i + 1}번째 클립(${a}~${b})이 복구한 구간(${r.in}~${r.out - 1}) 밖을 씁니다. 클립을 구간 안으로 줄이거나 원본으로 되돌리세요.`);
       const rs = await restoredShot(shot, c.restored, shotDir(shot), { ffmpeg: FFMPEG });
       rememberRestored(c.restored);
       const { mltPath } = await shotForTimeline(rs, kind, { channels: body.tracks || null });
-      items.push({ shot: { ...rs, name: `${shot.id}_r${c.restored.sha256.slice(0, 8)}` }, kind: 'sync', analysis: state.analysis[shot.id], mltPath, range: [a, b], caption: `${i + 1}. ${shot.label} (복구)` });
+      const off = r ? r.in : 0;
+      items.push({ shot: { ...rs, name: `${shot.id}_r${c.restored.sha256.slice(0, 8)}` }, kind: 'sync', analysis: state.analysis[shot.id], mltPath, range: [a - off, b - off], caption: `${i + 1}. ${shot.label} (복구)` });
       continue;
     }
     const { mltPath } = await shotForTimeline(shot, kind, { channels: body.tracks || null });
