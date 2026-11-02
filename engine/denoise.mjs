@@ -57,8 +57,10 @@ const weightTable = (sigma, max) => {
 
 // frames: 이웃 프레임 Buffer 배열(가운데 = 처리할 프레임), center: 가운데 인덱스
 // 반환: 새 Buffer
-export function denoiseFrame(frames, center, f, params, { interlaced = false } = {}, stats = newDenoiseStats()) {
-  if (isDenoiseV2(params)) return denoiseFrameV2(frames, center, f, params, { interlaced }, stats);
+// motion(v2만, 미리보기 D-111): (이웃 번호 k, 계산 함수) → 블록 정합 결과. 정합은 원본 휘도 두 장(+ 인터레이스)에만 달려 있고 강도·공간·섞기 값과
+// 무관하므로 미리보기가 원본 프레임 키로 재사용한다(결과 바이트 같음). 렌더는 넘기지 않는다
+export function denoiseFrame(frames, center, f, params, { interlaced = false, motion = null } = {}, stats = newDenoiseStats()) {
+  if (isDenoiseV2(params)) return denoiseFrameV2(frames, center, f, params, { interlaced, motion }, stats);
   const p = full(params);
   const cur = planesOf(frames[center], f);
   // 장면 전환 이웃 제외(가운데에서 바깥으로, 한 번 끊기면 그 너머도 제외)
@@ -209,6 +211,7 @@ export function blockMotion(cur, nb, w, h, { B = BLOCK(w), range = 32, evenY = f
   //   저해상도에서 촘촘한 반복 질감이 겹쳐 보여 엉뚱한 곳에 멈춘 블록을 바로잡는다(맞는 움직임이 이웃으로 번져 감)
   const found = [];
   for (let k = 0; k < bw * bh; k++) if (mv[2 * k] !== NOMV) found.push(k);
+  const seen = new Int32Array(64);
   for (let pass = 0; pass < 3 && found.length; pass++) {
     const good = [...found].sort((p, q) => sad[p] - sad[q]).slice(0, Math.max(1, Math.ceil(found.length / 3))), cnt = new Map();
     for (const k of good) { const key = `${mv[2 * k]},${mv[2 * k + 1]}`; cnt.set(key, (cnt.get(key) || 0) + 1); }
@@ -218,12 +221,19 @@ export function blockMotion(cur, nb, w, h, { B = BLOCK(w), range = 32, evenY = f
       const k = by * bw + bx, base = [[first[2 * k], first[2 * k + 1]], med];
       for (const q of [bx > 0 && k - 1, bx < bw - 1 && k + 1, by > 0 && k - bw, by < bh - 1 && k + bw]) if (q !== false && first[2 * q] !== NOMV) base.push([first[2 * q], first[2 * q + 1]]);
       let best = mv[2 * k] === NOMV ? null : [mv[2 * k], mv[2 * k + 1]], bs = sad[k];
+      // 같은 후보를 두 번 재면 결과가 바뀌지 않는다(같은 값은 '0.98배보다 작음'을 다시 넘지 못함) — 이웃 블록 움직임이 같으면 후보가 겹쳐 건너뛴다(D-111, 결과 같음)
+      let ns = 0;
       for (const [cx, cy] of base) {
         if (cx === NOMV) continue;
         for (const oy of evenY ? [-2, 0, 2] : [-1, 0, 1]) for (const ox of [-1, 0, 1]) {
           const dx = cx + ox, dy = cy + oy;
           if (evenY && dy % 2) continue;
           if (Math.abs(dx) > range + 2 || Math.abs(dy) > range + 2) continue;
+          const key = (dx + 1024) * 2048 + dy + 1024;
+          let dup = false;
+          for (let t = 0; t < ns; t++) if (seen[t] === key) { dup = true; break; }
+          if (dup) continue;
+          seen[ns++] = key;
           const v = sadAt(F1, F2, 1, bx, by, dx, dy);
           if (v < bs * 0.98) { bs = v; best = [dx, dy]; }
         }
@@ -241,21 +251,23 @@ export function blockMotion(cur, nb, w, h, { B = BLOCK(w), range = 32, evenY = f
   }
   return { mv, sad, B, bw, bh };
 }
-// 3×3 평균(가장자리는 있는 것만) — 구조 문턱용
+// 3×3 평균(가장자리는 있는 것만) — 구조 문턱용. 값이 정수 코드라 가로 3합 → 세로 3합(D-111)도 합이 정확히 같다(예전 9번 더하기와 같은 결과)
 function box3(a, w, h) {
-  const o = new Float32Array(w * h);
+  const o = new Float32Array(w * h), r = new Float64Array(w * h);
   for (let y = 0; y < h; y++) {
-    const y0 = Math.max(0, y - 1), y1 = Math.min(h - 1, y + 1);
+    const row = y * w;
+    for (let x = 0; x < w; x++) r[row + x] = a[row + x] + (x > 0 ? a[row + x - 1] : 0) + (x < w - 1 ? a[row + x + 1] : 0);
+  }
+  for (let y = 0; y < h; y++) {
+    const ny = (y > 0) + 1 + (y < h - 1), row = y * w;
     for (let x = 0; x < w; x++) {
-      const x0 = Math.max(0, x - 1), x1 = Math.min(w - 1, x + 1);
-      let s = 0;
-      for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) s += a[j * w + i];
-      o[y * w + x] = s / ((y1 - y0 + 1) * (x1 - x0 + 1));
+      const nx = (x > 0) + 1 + (x < w - 1);
+      o[row + x] = (r[row + x] + (y > 0 ? r[row - w + x] : 0) + (y < h - 1 ? r[row + w + x] : 0)) / (ny * nx);
     }
   }
   return o;
 }
-export function denoiseFrameV2(frames, center, f, params, { interlaced = false } = {}, stats = newDenoiseStats()) {
+export function denoiseFrameV2(frames, center, f, params, { interlaced = false, motion = null } = {}, stats = newDenoiseStats()) {
   const p = full(params);
   const cur = planesOf(frames[center], f);
   const use = [];
@@ -273,8 +285,9 @@ export function denoiseFrameV2(frames, center, f, params, { interlaced = false }
   const nbs = use.map((k) => planesOf(frames[k], f));
   // 이웃마다 블록 정합(휘도) + 블록 신뢰도. 휘도 강도가 0이어도 색을 위해 정합은 같은 문턱(휘도 잡음 기준 최소 1코드)으로
   const gateY = 1.6 * (Math.max(sigY, 3) / 3) + 0.5;
-  const motions = sigY > 0 || sigC > 0 ? nbs.map((q) => {
-    const m = blockMotion(cur.y, q.y, W, H, { evenY: interlaced });
+  const motions = sigY > 0 || sigC > 0 ? nbs.map((q, qi) => {
+    const find = () => blockMotion(cur.y, q.y, W, H, { evenY: interlaced });
+    const m = motion ? motion(use[qi], find) : find();
     const ok = new Uint8Array(m.bw * m.bh);
     for (let k = 0; k < ok.length; k++) {
       stats.blocks++;
@@ -374,13 +387,19 @@ export function denoiseFrameV2(frames, center, f, params, { interlaced = false }
         }
       }
       // ② 블록 유효 σ
-      const sEff = new Float32Array(m.bw * m.bh).fill(sn), vals = Array.from({ length: m.bw * m.bh }, () => []);
-      for (let i = 0; i < n; i++) if (R[i] === R[i]) vals[LB[i]].push(R[i]);
-      for (let k = 0; k < vals.length; k++) {
-        const a = vals[k];
+      // 블록별 값 모으기: 블록 번호로 한 번 분류해 형식 배열에서 정렬(예전 블록마다 JS 배열 + 비교 함수 정렬과 같은 값·같은 순서, D-111 — 1080 색 처리 시간 대부분이었다)
+      const nb = m.bw * m.bh, sEff = new Float32Array(nb).fill(sn), cnt = new Int32Array(nb + 1);
+      for (let i = 0; i < n; i++) if (R[i] === R[i]) cnt[LB[i] + 1]++;
+      for (let k = 0; k < nb; k++) cnt[k + 1] += cnt[k];
+      const all = new Float32Array(cnt[nb]), fill = cnt.slice(0, nb), devAll = new Float32Array(cnt[nb]);
+      for (let i = 0; i < n; i++) if (R[i] === R[i]) all[fill[LB[i]]++] = R[i];
+      for (let k = 0; k < nb; k++) {
+        const a = all.subarray(cnt[k], cnt[k + 1]);
         if (a.length < 8) continue;
-        a.sort((p, r) => p - r);
-        const med = a[a.length >> 1], dev = a.map((v) => Math.abs(v - med)).sort((p, r) => p - r);
+        a.sort();
+        const med = a[a.length >> 1], dev = devAll.subarray(cnt[k], cnt[k + 1]);
+        for (let t = 0; t < a.length; t++) dev[t] = Math.abs(a[t] - med);
+        dev.sort();
         // 정수 코드라 같은 값이 몰려 있다 — 그 값의 반올림 구간(0은 [0, 0.5]) 안에서 몇 번째인지로 연속 값(묶음 자료 분위수). 8bit σ1 잡음이 0으로 재지던 것
         const q = dev.length / 4, v = dev[Math.floor(q)];
         let lo = Math.floor(q), hi = lo + 1;
@@ -391,14 +410,29 @@ export function denoiseFrameV2(frames, center, f, params, { interlaced = false }
         stats.chroma_sigma_sum += sEff[k]; stats.chroma_sigma_n++;
       }
       // ③ 가로·세로 창 평균(누적합, 값 없는 표본은 빼고 셈)
+      // 창 합을 밀어 가며(D-111): R은 정수 코드 차라 합·개수가 예전 창마다 더하기와 정확히 같다
       const meanH = new Float32Array(n), cntH = new Uint8Array(n), meanV = new Float32Array(n), cntV = new Uint8Array(n);
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const ok = (i) => R[i] === R[i];
+      for (let y = 0; y < h; y++) {
+        const row = y * w;
         let s = 0, c = 0;
-        for (let t = -L; t <= L; t++) { const xx = x + t; if (xx < 0 || xx >= w) continue; const r = R[y * w + xx]; if (r === r) { s += r; c++; } }
-        meanH[y * w + x] = c ? s / c : 0; cntH[y * w + x] = c;
-        s = 0; c = 0;
-        for (let t = -L; t <= L; t++) { const yy = y + t * vs; if (yy < 0 || yy >= h) continue; const r = R[yy * w + x]; if (r === r) { s += r; c++; } }
-        meanV[y * w + x] = c ? s / c : 0; cntV[y * w + x] = c;
+        for (let xx = 0; xx <= Math.min(w - 1, L); xx++) if (ok(row + xx)) { s += R[row + xx]; c++; }
+        for (let x = 0; x < w; x++) {
+          meanH[row + x] = c ? s / c : 0; cntH[row + x] = c;
+          const out = x - L, inn = x + L + 1;
+          if (out >= 0 && ok(row + out)) { s -= R[row + out]; c--; }
+          if (inn < w && ok(row + inn)) { s += R[row + inn]; c++; }
+        }
+      }
+      for (let x = 0; x < w; x++) for (let ph = 0; ph < vs; ph++) {
+        let s = 0, c = 0;
+        for (let t = 0; t <= L; t++) { const yy = ph + t * vs; if (yy < h && ok(yy * w + x)) { s += R[yy * w + x]; c++; } }
+        for (let y = ph; y < h; y += vs) {
+          meanV[y * w + x] = c ? s / c : 0; cntV[y * w + x] = c;
+          const out = y - L * vs, inn = y + (L + 1) * vs;
+          if (out >= 0 && ok(out * w + x)) { s -= R[out * w + x]; c--; }
+          if (inn < h && ok(inn * w + x)) { s += R[inn * w + x]; c++; }
+        }
       }
       for (let i = 0; i < n; i++) {
         const r = R[i];

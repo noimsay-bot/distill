@@ -1,5 +1,12 @@
 # 테스트 보고서 (TEST_REPORT)
 
+## 세션 2026-11-02 (D-111) — 노이즈 미리보기 빠르게(결과 같음)
+- 새 시험 `node --test tests/denoise_reuse.test.mjs` → **3/3**: 바꾸기 전 코드(b95fbce) 출력 해시 3종 고정, 정합 재사용 = 새로 계산(값 5종 × 2형식, 정합 4번만), 정지 프레임 미리보기 값 변경 때 정합 재계산 0·처리 PNG = previewVideoFrame.
+- 일회 대조(시험 밖): 바꾸기 전 `engine/denoise.mjs`와 24가지 조합 출력·통계 같음.
+- 관련 회귀: `frame_preview`·`partial_render`·`denoise_chroma`·`preview_noise_edge`·`engine` → 통과(15/15, 37/37).
+- 시간(1080i MXF, 디코드 캐시): 노이즈 값 변경 13.9 → 2.1초, 첫 미리보기 12.8 → 8.3초, 노이즈+WB+노출 값 변경 14.0 → 2.4초.
+- 미실행: 브라우저 화면에서 슬라이더 끌기 체감, 4K 재측정(처음 49초).
+
 ## 세션 2026-11-02 (D-110) — MP4/MOV VFR 판정을 표본 표로
 - 새 시험 `node --test tests/mp4_timing.test.mjs tests/vfr_fixed_rate.test.mjs` → **7/7**: 합성 6종(CFR B-프레임·faststart·MPEG-2 MOV·VFR MP4·VFR MOV·음성 트랙 먼저) 표본 표 판정 = 전체 읽기 = inspect, 표본 수 = nb_frames. 조각 MP4·잘린 파일·MP4 아님·파일 없음·없는 트랙 번호 → null. 실제 기기 표본(DJI·GoPro·휴대폰) 같은 답.
 - 시간: 448MB MPEG-2 MOV 전체 읽기 470ms → 표본 표 3.5ms, 작은 파일 120~153ms → 0.7~1.8ms.

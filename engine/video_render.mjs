@@ -484,10 +484,11 @@ function cachedCore(chain, mask, n) {
 }
 
 // frames: 이웃 포함 원본 프레임들, center: 처리할 프레임 위치, n: 원본 프레임 번호
-export function processChainFrame(chain, frames, center, n, stats) {
+// memo.motion: 노이즈 v2 블록 정합 재사용(미리보기만 — denoiseFrame 참고)
+export function processChainFrame(chain, frames, center, n, stats, memo = null) {
   const { f, steps } = chain;
   let buf = frames[center], afterWb = null, faceMask = null, wbFace = null;
-  if (steps.denoise) buf = denoiseFrame(frames, center, f, steps.denoise.params, { interlaced: chain.il.interlaced }, stats.denoise);
+  if (steps.denoise) buf = denoiseFrame(frames, center, f, steps.denoise.params, { interlaced: chain.il.interlaced, motion: memo?.motion || null }, stats.denoise);
   if (steps.wb) {
     steps.wb.items.forEach((s, i) => {
       if (s.kind === 'v3') {

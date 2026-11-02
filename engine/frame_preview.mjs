@@ -27,7 +27,7 @@ const cancelled = () => new EngineError('CANCELLED', '미리보기를 취소했�
 // reuse=false(계측 전용, NRS_PREVIEW_REUSE=0): 캐시·디코더 이어 읽기·지속 PNG 변환을 모두 끈다 — 작업자로 옮긴 효과(응답성)와 재사용 효과(계산량)를 따로 재려고
 export function createFramePreview({ budgetBytes = 512 * 1048576, reuse = true } = {}) {
   const cache = new ByteLru(reuse ? budgetBytes : 0);
-  const counters = { requests: 0, result_hits: 0, decode_spawns: 0, session_reuse: 0, frames_decoded: 0, frames_from_cache: 0, png_encodes: 0, png_spawns: 0, png_fallbacks: 0, bytes_copied: 0, scope_computes: 0, cancelled: 0 };
+  const counters = { requests: 0, result_hits: 0, decode_spawns: 0, session_reuse: 0, frames_decoded: 0, frames_from_cache: 0, png_encodes: 0, png_spawns: 0, png_fallbacks: 0, bytes_copied: 0, scope_computes: 0, cancelled: 0, motion_computes: 0, motion_hits: 0 };
   let session = null, idleTimer = null, last = null;
   const pngPipes = new Map(); // 형식·크기·색 표기 → PngPipe(최대 4개)
 
@@ -135,7 +135,14 @@ export function createFramePreview({ budgetBytes = 512 * 1048576, reuse = true }
       memo: { key: fk, get: (k) => cache.get(k, 'anchor'), set: (k, a) => cache.set(k, a, a.fixedMask ? a.fixedMask.a.byteLength + a.base.B.byteLength + (a.times?.length || 0) * 8 + a.curve.length * 32 + 1024 : ANCHOR_BYTES, 'anchor') },
     };
     const { chain, frames, center, stats, active, orig } = await previewSetup(project, n, { info, signal, mark, io });
-    const out = active ? processChainFrame(chain, frames, center, n, stats) : orig;
+    // 노이즈 v2 블록 정합: 원본 프레임 두 장(현재·이웃)과 필드 처리로만 정해진다 — 슬라이더를 바꿔도 다시 찾지 않는다(D-111)
+    const motion = (k, find) => {
+      const mk = `${fk(n)}|mv|${fk(n - center + k)}|${chain.il.interlaced ? 'i' : 'p'}`;
+      let m = cache.get(mk, 'motion');
+      if (!m) { counters.motion_computes++; m = find(); cache.set(mk, m, m.mv.byteLength + m.sad.byteLength + 64, 'motion'); } else counters.motion_hits++;
+      return m;
+    };
+    const out = active ? processChainFrame(chain, frames, center, n, stats, { motion }) : orig;
     const warnings = [...chain.warnings, ...(active ? chainWarnings(chain, stats) : [])];
     mark('process');
     if (signal?.aborted) throw cancelled();
@@ -186,7 +193,7 @@ export function createFramePreview({ budgetBytes = 512 * 1048576, reuse = true }
     scheduleIdle();
     return { ...meta, key: resKey, timings_ms: timings, cache: delta(before, false), images };
   }
-  const delta = (b, resultHit) => ({ result_hit: resultHit, frames_decoded: counters.frames_decoded - b.frames_decoded, frames_from_cache: counters.frames_from_cache - b.frames_from_cache, decode_spawns: counters.decode_spawns - b.decode_spawns, session_reuse: counters.session_reuse - b.session_reuse, png_encodes: counters.png_encodes - b.png_encodes, png_spawns: counters.png_spawns - b.png_spawns, cache_mb: Math.round(cache.bytes / 104857.6) / 10 });
+  const delta = (b, resultHit) => ({ result_hit: resultHit, frames_decoded: counters.frames_decoded - b.frames_decoded, frames_from_cache: counters.frames_from_cache - b.frames_from_cache, decode_spawns: counters.decode_spawns - b.decode_spawns, session_reuse: counters.session_reuse - b.session_reuse, png_encodes: counters.png_encodes - b.png_encodes, png_spawns: counters.png_spawns - b.png_spawns, motion_computes: counters.motion_computes - b.motion_computes, motion_hits: counters.motion_hits - b.motion_hits, cache_mb: Math.round(cache.bytes / 104857.6) / 10 });
 
   // 마지막으로 만든 프레임의 스코프(원본 | 처리). 화면이 스코프 탭을 볼 때만 부른다. 원본 스코프는 효과와 무관하게 재사용
   // resultKey(render가 돌려준 결과 키 key): 그 사이 다른 프레임·파일을 만들었거나 초기화했으면 STALE — 다른 프레임의 스코프를 돌려주지 않는다
