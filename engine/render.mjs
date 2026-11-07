@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { AUDIO_ALGORITHM, audioProcessor, isAudioActive, separationChannels } from './audio.mjs';
+import { AUDIO_ALGORITHM, audioProcessor, isAudioActive, needsFullContext, separationChannels } from './audio.mjs';
 import { DFN_ENGINE, DFN_SHA256, DFN_VERSION, dfnSeparate } from './separation.mjs';
 import { loudnessMeter } from './loudness.mjs';
 import { decodePcmToChannelFiles, interleaveF32Files, readMonoF32, writeMonoF32 } from './pcm.mjs';
@@ -111,7 +111,7 @@ export async function renderProject(project, output, opts = {}) {
 }
 
 // onStage(이름): 지금 단계(화면의 작업 목록 표시, D-088) — inspect · audio · encode · verify · wait_source_hash · finalize · hash_after
-async function renderProjectRun(project, output, { reportPath, overwrite = false, signal, onProgress, onStage, removedOutput } = {}) {
+async function renderProjectRun(project, output, { reportPath, overwrite = false, signal, onProgress, onStage, removedOutput, contextClip = null } = {}) {
   const startedAt = new Date().toISOString();
   // 단계별 걸린 시간(보고서 timings_ms) — 렌더 시작 전 준비가 어디서 걸리는지 재기 위해(D-055)
   const timings = {};
@@ -212,7 +212,31 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
     // 처리 버퍼 첫 표본의 미디어 시각(D-081): 키프레임·잡음 샘플·구간 바이패스 위치 기준. 예전 0/range.start는 음성이 늦게 시작하면 그만큼 어긋났다
     const audioStartSec = pcm.startSec ?? audioTl.start - audioTl.origin;
     audioTime = { media_start_seconds: audioStartSec, media_origin_seconds: audioTl.origin, samples: pcm.frames, sample_rate: pcm.sampleRate };
-    const proc = audioProcessor(pcm.sampleRate, audioFilter.params, { clipStartSec: audioStartSec, matchRefs });
+    // 부분 구간 문맥(D-115): 잡음 샘플이 구간 밖이거나 앞 문맥에 따라 결과가 달라지는 처리(학습형 분리·음량 단계)면
+    // 원래 클립(contextClip — 복구 화면의 작업 구간 렌더가 넘김)의 음성 전체를 그 클립 전체 렌더와 같게 디코드·처리하고 구간 표본만 잘라 쓴다
+    // (미리듣기와 같은 원칙 — 전체 렌더의 그 구간과 같은 표본). contextClip이 없으면 클립 자체가 문맥(예전과 같음).
+    // 잘라 낸 원본 표본이 구간만 디코드한 표본과 하나라도 다르면 거부(fail closed)
+    let ctx = null;
+    if (!range.full && contextClip) {
+      const ap = audioFilter.params || {};
+      const sr = pcm.sampleRate, endSec = audioStartSec + pcm.frames / sr;
+      const nps = [ap.noise_profile, ...(ap.channel_params || []).map((c) => c?.noise_profile)].filter(Boolean);
+      const outside = nps.some((np) => np.start_sec < audioStartSec - 1e-9 || np.end_sec > endSec + 1e-9);
+      if (outside || needsFullContext(ap)) {
+        const cr = clipRange({ ...clip, in_frame: contextClip.in_frame, out_frame_exclusive: contextClip.out_frame_exclusive }, src);
+        const all = await decodePcmToChannelFiles(sourceAudioPath(src), `${dec}.ctx`, cr.full ? { signal } : { start: cr.start, end: cr.end, signal }).catch((e) => { cleanup(); throw e; });
+        tempFiles.push(...all.files);
+        const allStart = all.startSec ?? audioTl.start - audioTl.origin;
+        const off = Math.round((audioStartSec - allStart) * sr);
+        if (all.sampleRate !== sr || all.channels !== pcm.channels || off < 0 || off + pcm.frames > all.frames || Math.abs((audioStartSec - allStart) * sr - off) > 0.01) {
+          cleanup();
+          throw new EngineError('AUDIO_SYNC_MISMATCH', `구간 음성(${audioStartSec.toFixed(6)}초부터 ${pcm.frames}표본)을 원래 클립 음성 안에서 찾지 못했습니다.`, 5);
+        }
+        ctx = { ...all, startSec: allStart, off, reason: outside ? 'noise_profile' : 'full_context' };
+      }
+    }
+    if (ctx) audioTime.context = { reason: ctx.reason, media_start_seconds: ctx.startSec, samples: ctx.frames, offset_samples: ctx.off };
+    const proc = audioProcessor(pcm.sampleRate, audioFilter.params, { clipStartSec: ctx ? ctx.startSec : audioStartSec, matchRefs });
     const lin = loudnessMeter(pcm.channels, pcm.sampleRate), lout = loudnessMeter(pcm.channels, pcm.sampleRate);
     const chFiles = [], remFiles = [];
     const sepChannels = new Set(separationChannels(audioFilter.params, pcm.channels));
@@ -221,10 +245,19 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
         if (signal?.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다. 부분 파일은 삭제했습니다.', 130);
         const x = readMonoF32(pcm.files[c], pcm.frames);
         fs.rmSync(pcm.files[c], { force: true });
+        // 부분 구간 문맥(D-115): 처리 입력 = 원본 음성 전체, 결과는 구간 표본만
+        let xin = x;
+        if (ctx) {
+          xin = readMonoF32(ctx.files[c], ctx.frames);
+          fs.rmSync(ctx.files[c], { force: true });
+          const part = xin.subarray(ctx.off, ctx.off + pcm.frames);
+          if (!Buffer.from(part.buffer, part.byteOffset, part.byteLength).equals(Buffer.from(x.buffer, x.byteOffset, x.byteLength))) throw new EngineError('AUDIO_SYNC_MISMATCH', `구간 음성 표본이 원본 음성 전체의 같은 자리와 다릅니다(CH${c + 1}).`, 5);
+        }
         // 학습형 분리(D-073): 이 채널의 클립 전체를 엔진에 — 미리듣기와 같은 입력(캐시)
-        const sep = sepChannels.has(c) ? await dfnSeparate(x, pcm.sampleRate, { signal }) : undefined;
+        const sep = sepChannels.has(c) ? await dfnSeparate(xin, pcm.sampleRate, { signal }) : undefined;
         if (signal?.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다. 부분 파일은 삭제했습니다.', 130);
-        const o = proc.channel(c, x, sep);
+        const oin = proc.channel(c, xin, sep);
+        const o = ctx ? oin.subarray(ctx.off, ctx.off + pcm.frames) : oin;
         if (sep) sepRuns.push({ channel: c + 1, ...sep.info });
         lin.add(c, x);
         lout.add(c, o);

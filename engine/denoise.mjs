@@ -165,45 +165,63 @@ export function blockMotion(cur, nb, w, h, { B = BLOCK(w), range = 32, evenY = f
   const integ = (A) => { const I = new Float64Array((A.w + 1) * (A.h + 1)); for (let y = 0; y < A.h; y++) { let r = 0; for (let x = 0; x < A.w; x++) { r += A.a[y * A.w + x]; I[(y + 1) * (A.w + 1) + x + 1] = I[y * (A.w + 1) + x + 1] + r; } } return I; };
   const meanOf = (A, I, x0, y0, x1, y1) => (I[y1 * (A.w + 1) + x1] - I[y0 * (A.w + 1) + x1] - I[y1 * (A.w + 1) + x0] + I[y0 * (A.w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
   const bw = Math.ceil(w / B), bh = Math.ceil(h / B), mv = new Int16Array(bw * bh * 2).fill(NOMV), sad = new Float32Array(bw * bh).fill(Infinity);
-  const F1 = { a: cur, w, h }, F2 = { a: nb, w, h };
+  // 원해상도도 Float32로(정수 코드 그대로 — 값·계산 같음): 차 계산이 한 가지 배열형만 받아 빨라진다(D-113, 예전에는 Uint16/Float32가 섞여 느린 경로)
+  const F1 = { a: cur instanceof Float32Array ? cur : Float32Array.from(cur), w, h }, F2 = { a: nb instanceof Float32Array ? nb : Float32Array.from(nb), w, h };
   const II = dc ? new Map([[Q1, integ(Q1)], [Q2, integ(Q2)], [H1, integ(H1)], [H2, integ(H2)], [F1, integ(F1)], [F2, integ(F2)]]) : null;
-  const sadAt = (A, Bp, s, bx, by, dx, dy) => {
+  // limit: 평균 절대 차가 이 값 이상이면 어차피 쓰지 않는 후보 — 줄 단위로 합이 넘으면 Infinity(값을 쓰는 곳은 limit 미만만 본다).
+  // 음이 아닌 수를 더해 가는 합은 줄지 않으므로(부동소수점 덧셈도 단조) 넘은 뒤 끝까지 더해도 limit 미만이 될 수 없다 — 결과 같음(D-113)
+  const sadAt = (A, Bp, s, bx, by, dx, dy, limit = Infinity) => {
     const bs = B / s, x0 = bx * bs, y0 = by * bs, x1 = Math.min(A.w, x0 + bs), y1 = Math.min(A.h, y0 + bs);
     if (x1 <= x0 || y1 <= y0) return Infinity;
     if (x0 + dx < 0 || y0 + dy < 0 || x1 + dx > Bp.w || y1 + dy > Bp.h) return Infinity;
     const off = dc ? meanOf(A, II.get(A), x0, y0, x1, y1) - meanOf(Bp, II.get(Bp), x0 + dx, y0 + dy, x1 + dx, y1 + dy) : 0;
+    const np = (x1 - x0) * (y1 - y0), aa = A.a, ba = Bp.a, aw = A.w, bw2 = Bp.w;
     let t = 0;
-    for (let y = y0; y < y1; y++) { const r1 = y * A.w, r2 = (y + dy) * Bp.w + dx; for (let x = x0; x < x1; x++) { const d = A.a[r1 + x] - Bp.a[r2 + x] - off; t += d < 0 ? -d : d; } }
-    return t / ((x1 - x0) * (y1 - y0));
+    for (let y = y0; y < y1; y++) {
+      const r1 = y * aw, r2 = (y + dy) * bw2 + dx;
+      for (let x = x0; x < x1; x++) { const d = aa[r1 + x] - ba[r2 + x] - off; t += d < 0 ? -d : d; }
+      if (t / np >= limit) return Infinity;
+    }
+    return t / np;
   };
+  // 1/4 해상도 전부 탐색 후보(모든 블록이 같다 — 블록마다 다시 만들지 않음, 순서는 예전과 같은 dy 바깥·dx 안쪽)
+  const QC = new Int32Array((2 * qr + 1) * (2 * qr + 1) * 2);
+  { let n = 0; for (let dy = -qr; dy <= qr; dy++) for (let dx = -qr; dx <= qr; dx++) { QC[2 * n] = dx; QC[2 * n + 1] = dy; n++; } }
+  const cbuf = new Int32Array(32), FOY = evenY ? [-2, 0, 2] : [-1, 0, 1];
   for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
     const k = by * bw + bx;
-    const preds = [[0, 0]];
-    if (bx > 0 && mv[2 * (k - 1)] !== NOMV) preds.push([mv[2 * (k - 1)], mv[2 * (k - 1) + 1]]);
-    if (by > 0 && mv[2 * (k - bw)] !== NOMV) preds.push([mv[2 * (k - bw)], mv[2 * (k - bw) + 1]]);
-    const near = (dx, dy, s) => Math.min(...preds.map(([px, py]) => Math.abs(dx * s - px) + Math.abs(dy * s - py)));
-    const pick = (cands, A, Bp, s) => {
-      let best = null, bs = Infinity, bn = Infinity;
-      for (const [dx, dy] of cands) {
-        const v = sadAt(A, Bp, s, bx, by, dx, dy);
+    // 예측(0, 왼쪽, 위) — 거리 = 가장 가까운 예측까지 |dx|+|dy| (예전 Math.min(...map)과 같은 값, 배열 만들기 없음)
+    const lx = bx > 0 && mv[2 * (k - 1)] !== NOMV, ux = by > 0 && mv[2 * (k - bw)] !== NOMV;
+    const p1x = lx ? mv[2 * (k - 1)] : 0, p1y = lx ? mv[2 * (k - 1) + 1] : 0, p2x = ux ? mv[2 * (k - bw)] : 0, p2y = ux ? mv[2 * (k - bw) + 1] : 0;
+    const near = (dx, dy, s) => {
+      const X = dx * s, Y = dy * s;
+      let m = Math.abs(X) + Math.abs(Y);
+      if (lx) { const v = Math.abs(X - p1x) + Math.abs(Y - p1y); if (v < m) m = v; }
+      if (ux) { const v = Math.abs(X - p2x) + Math.abs(Y - p2y); if (v < m) m = v; }
+      return m;
+    };
+    // 후보는 [dx0, dy0, dx1, dy1, …] 평평한 배열, n쌍. 고른 후보의 값은 고를 때 끝까지 잰 값(한계 안 — 예전의 다시 재기와 같은 값)
+    const pick = (cands, n, A, Bp, s) => {
+      let bx0 = 0, by0 = 0, found = false, bv = Infinity, bs = Infinity, bn = Infinity;
+      for (let c = 0; c < n; c++) {
+        const dx = cands[2 * c], dy = cands[2 * c + 1];
+        const v = sadAt(A, Bp, s, bx, by, dx, dy, bs * 1.02 * (1 + 1e-12) + 1e-9);
         if (!Number.isFinite(v)) continue;
         const nd = near(dx, dy, s);
-        if (v < bs * 0.98 || (v <= bs * 1.02 && nd < bn)) { if (v < bs) bs = v; best = [dx, dy]; bn = nd; }
+        if (v < bs * 0.98 || (v <= bs * 1.02 && nd < bn)) { if (v < bs) bs = v; bx0 = dx; by0 = dy; bv = v; found = true; bn = nd; }
       }
-      return best && { best, v: sadAt(A, Bp, s, bx, by, best[0], best[1]) };
+      return found ? { best: [bx0, by0], v: bv } : null;
     };
-    const q = [];
-    for (let dy = -qr; dy <= qr; dy++) for (let dx = -qr; dx <= qr; dx++) q.push([dx, dy]);
-    let r = B >= 8 ? pick(q, Q1, Q2, 4) : null;
-    const base = r ? [2 * r.best[0], 2 * r.best[1]] : [0, 0];
-    const hc = [];
-    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) hc.push([base[0] + ox, base[1] + oy]);
-    r = pick(hc, H1, H2, 2) || r;
-    const fbase = r ? [2 * r.best[0], 2 * r.best[1]] : [0, 0];
-    const fc = [];
-    for (const oy of evenY ? [-2, 0, 2] : [-1, 0, 1]) for (const ox of [-1, 0, 1]) if (!evenY || (fbase[1] + oy) % 2 === 0) fc.push([fbase[0] + ox, fbase[1] + oy]);
-    if (evenY && fbase[1] % 2) fc.push([fbase[0], fbase[1] - 1], [fbase[0], fbase[1] + 1]);
-    const fr = pick(fc, F1, F2, 1);
+    let r = B >= 8 ? pick(QC, QC.length >> 1, Q1, Q2, 4) : null;
+    const b0 = r ? 2 * r.best[0] : 0, b1 = r ? 2 * r.best[1] : 0;
+    let n = 0;
+    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { cbuf[2 * n] = b0 + ox; cbuf[2 * n + 1] = b1 + oy; n++; }
+    r = pick(cbuf, n, H1, H2, 2) || r;
+    const f0 = r ? 2 * r.best[0] : 0, f1 = r ? 2 * r.best[1] : 0;
+    n = 0;
+    for (const oy of FOY) for (const ox of [-1, 0, 1]) if (!evenY || (f1 + oy) % 2 === 0) { cbuf[2 * n] = f0 + ox; cbuf[2 * n + 1] = f1 + oy; n++; }
+    if (evenY && f1 % 2) { cbuf[2 * n] = f0; cbuf[2 * n + 1] = f1 - 1; n++; cbuf[2 * n] = f0; cbuf[2 * n + 1] = f1 + 1; n++; }
+    const fr = pick(cbuf, n, F1, F2, 1);
     if (!fr || !Number.isFinite(fr.v)) continue;
     mv[2 * k] = fr.best[0]; mv[2 * k + 1] = fr.best[1]; sad[k] = fr.v;
   }
@@ -212,6 +230,25 @@ export function blockMotion(cur, nb, w, h, { B = BLOCK(w), range = 32, evenY = f
   const found = [];
   for (let k = 0; k < bw * bh; k++) if (mv[2 * k] !== NOMV) found.push(k);
   const seen = new Int32Array(64);
+  // 반복 사이 같은 후보 값 기억(D-113): 블록마다 (후보 → 값). 같은 입력의 같은 계산이라 다시 재도 같은 값 — 다시 재지 않는다.
+  //   끝까지 잰 값은 그대로, 한계에서 멈춘 후보(Infinity)는 '그 한계 이상'만 안다 — 지금 한계가 그 이하일 때만 그대로 탈락으로 쓴다
+  // cVal: 끝까지 잰 값, 아니면 Infinity이고 cLim = 멈춘 한계(그 이상인 것만 앎)
+  const CM = 64, cKey = new Int32Array(bw * bh * CM), cVal = new Float64Array(bw * bh * CM), cLim = new Float64Array(bw * bh * CM), cN = new Uint8Array(bw * bh);
+  const cachedSad = (k, bx, by, dx, dy, key, limit) => {
+    const o = k * CM, n = cN[k];
+    for (let t = 0; t < n; t++) {
+      if (cKey[o + t] !== key) continue;
+      const v = cVal[o + t];
+      if (v !== Infinity) return v; // 끝까지 잰 값
+      if (limit <= cLim[o + t]) return Infinity; // 예전 한계 이상인 것은 알고, 지금 한계가 그 이하 → 탈락 그대로
+      const r = sadAt(F1, F2, 1, bx, by, dx, dy, limit);
+      cVal[o + t] = r; cLim[o + t] = limit;
+      return r;
+    }
+    const r = sadAt(F1, F2, 1, bx, by, dx, dy, limit);
+    if (n < CM) { cKey[o + n] = key; cVal[o + n] = r; cLim[o + n] = limit; cN[k] = n + 1; }
+    return r;
+  };
   for (let pass = 0; pass < 3 && found.length; pass++) {
     const good = [...found].sort((p, q) => sad[p] - sad[q]).slice(0, Math.max(1, Math.ceil(found.length / 3))), cnt = new Map();
     for (const k of good) { const key = `${mv[2 * k]},${mv[2 * k + 1]}`; cnt.set(key, (cnt.get(key) || 0) + 1); }
@@ -234,7 +271,7 @@ export function blockMotion(cur, nb, w, h, { B = BLOCK(w), range = 32, evenY = f
           for (let t = 0; t < ns; t++) if (seen[t] === key) { dup = true; break; }
           if (dup) continue;
           seen[ns++] = key;
-          const v = sadAt(F1, F2, 1, bx, by, dx, dy);
+          const v = cachedSad(k, bx, by, dx, dy, key, bs * 0.98);
           if (v < bs * 0.98) { bs = v; best = [dx, dy]; }
         }
       }
@@ -266,6 +303,21 @@ function box3(a, w, h) {
     }
   }
   return o;
+}
+// v2가 블록 정합을 찾을 이웃 프레임 위치(denoiseFrameV2와 같은 규칙 — 장면 전환에서 끊음). 정합이 필요 없으면(강도·색 0) 빈 목록.
+// 미리보기가 이웃 정합을 미리 여러 작업자로 나눠 계산할 때 쓴다(D-113, motion_pool.mjs)
+export function denoiseMotionNeighbors(frames, center, f, params) {
+  const p = full(params);
+  if (!(p.strength > 0 || p.chroma > 0) || !(p.temporal_radius > 0)) return [];
+  const cy = planesOf(frames[center], f).y, use = [];
+  for (const dir of [-1, 1]) {
+    for (let k = center + dir; k >= 0 && k < frames.length; k += dir) {
+      if (Math.abs(k - center) > p.temporal_radius) break;
+      if (lumaDiff(cy, planesOf(frames[k], f).y, f) > CUT_THRESHOLD) break;
+      use.push(k);
+    }
+  }
+  return use;
 }
 export function denoiseFrameV2(frames, center, f, params, { interlaced = false, motion = null } = {}, stats = newDenoiseStats()) {
   const p = full(params);

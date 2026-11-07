@@ -71,15 +71,28 @@ export async function videoTimestamps(file, { signal } = {}) {
   return timestampCache.get(key).slice();
 }
 async function packetTimestamps(file, { signal } = {}) {
-  const r = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=nb_frames,field_order:packet=pts_time,flags', '-of', 'json', file], { signal });
+  const r = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=nb_frames,field_order,r_frame_rate,duration:format=duration:packet=pts_time,flags', '-of', 'json', file], { signal });
   if (r.code !== 0) return null;
   const j = JSON.parse(r.stdout);
   const s = j.streams?.[0] || {};
   const pts = (j.packets || []).filter((p) => !String(p.flags || '').includes('D')).map((p) => Number(p.pts_time)).sort((a, b) => a - b);
-  const n = Number(s.nb_frames);
-  const oneToOne = n > 0 ? pts.length === n : s.field_order === 'progressive';
-  if (!oneToOne || !pts.length || pts.some((p, i) => !Number.isFinite(p) || (i && p <= pts[i - 1]))) return null;
+  if (!packetsAreFrames(pts, s, j.format?.duration)) return null;
   return pts;
+}
+// 패킷 표시 시각 목록이 프레임 하나씩인지(디코드 없이 쓸 수 있는지). s = ffprobe 스트림(nb_frames·field_order·r_frame_rate·duration)
+export function packetsAreFrames(pts, s, formatDuration) {
+  const n = Number(s.nb_frames);
+  let oneToOne = n > 0 ? pts.length === n : s.field_order === 'progressive';
+  // 프레임 수가 헤더에 없는 인터레이스(P2 AVC-Intra MXF 등, D-116): 패킷 수 = 길이 × 프레임레이트(정수에 0.01 안)이고
+  // 간격이 모두 한 프레임(±0.1ms)이면 패킷 하나 = 프레임 하나로 본다. 필드마다 패킷이면 수가 두 배·간격이 반이라 여기서 걸러져 예전처럼 디코드한다.
+  // 예전에는 바로 전체 디코드로 갔다(7분 1080i AVC-Intra 286초)
+  if (!oneToOne && !(n > 0) && pts.length > 1) {
+    const fr = ratio(s.r_frame_rate).value, dur = Number(formatDuration ?? s.duration);
+    const want = dur * fr, step = 1 / fr;
+    oneToOne = fr > 0 && Number.isFinite(want) && pts.length === Math.round(want) && Math.abs(want - Math.round(want)) < 0.01
+      && pts.every((p, i) => !i || Math.abs(p - pts[i - 1] - step) < 1e-4);
+  }
+  return oneToOne && pts.length > 0 && pts.every((p, i) => Number.isFinite(p) && (!i || p > pts[i - 1]));
 }
 async function decodedTimestamps(file, { signal } = {}) {
   const r = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=best_effort_timestamp_time', '-of', 'json', file], { signal });

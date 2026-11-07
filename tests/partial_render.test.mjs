@@ -85,6 +85,35 @@ test('PR-audio: 음성 효과를 켠 부분 구간 — 처리 음성이 구간 �
   assert.ok(rep.pipeline.some((x) => /highpass/i.test(x)) || rep.audio_stats, '음성 처리 기록');
 });
 
+// 실제 P2 카드(D-115)에서 찾음: 자동 제안의 잡음 샘플이 작업 구간 밖이면 구간 렌더가 BAD_PARAM으로 거부됐다.
+// 이제 원본 음성 전체를 전체 렌더와 같게 처리하고 구간만 잘라 낸다 → 전체 렌더 결과의 그 구간과 표본까지 같다
+test('PR-noise: 잡음 샘플이 구간 밖 — 구간 음성 = 전체 렌더 같은 구간(표본 같음), 영상 프레임도 같음', async () => {
+  const ap = { algorithm: 'nrs-spectral-attenuation-2', strength: 60, noise_profile: { start_sec: 0.5, end_sec: 1.5 }, tonal_suppress: 40 };
+  const withAudio = async (name, range) => { const p = await project(name, mxf, range); Object.assign(fx(p, 'audio_restore'), { enabled: true, params: { ...fx(p, 'audio_restore').params, ...ap } }); return p; };
+  const f32 = (file) => { const b = ff(['-i', file, '-map', '0:a:0', '-f', 'f32le', '-acodec', 'pcm_f32le', '-']); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
+  const fullOut = path.join(dir, 'full_noise.mkv'), partOut = path.join(dir, 'part_noise.mkv');
+  await renderProject(await withAudio('fn', null), fullOut);
+  // 원래 클립(원본 전체 300프레임)이 문맥 — 복구 화면 구간 렌더가 넘기는 것과 같게
+  const rep = await renderProject(await withAudio('pn', [200, 260]), partOut, { contextClip: { in_frame: 0, out_frame_exclusive: 300 } });
+  assert.equal(rep.audio_time.context?.reason, 'noise_profile');
+  const fa = f32(fullOut), pa = f32(partOut), s0 = Math.round((200 / FPS) * SR);
+  assert.equal(pa.length, Math.round((260 / FPS) * SR) - s0);
+  let bad = -1;
+  for (let i = 0; i < pa.length; i++) if (pa[i] !== fa[s0 + i]) { bad = i; break; }
+  assert.equal(bad, -1, `음성 표본 ${bad}이 전체 렌더와 다름`);
+  assert.deepEqual(frameHashes(partOut), full.video.slice(200, 260));
+  assert.ok(Math.abs(rep.frame_check.audio.output_start_seconds) < 0.0006);
+  // 구간 안의 잡음 샘플이면 예전처럼 구간만 처리(문맥 없음)
+  const inside = await withAudio('pi', [10, 70]);
+  fx(inside, 'audio_restore').params.noise_profile = { start_sec: 0.5, end_sec: 1.5 };
+  const r2 = await renderProject(inside, path.join(dir, 'part_inside.mkv'), { contextClip: { in_frame: 0, out_frame_exclusive: 300 } });
+  // 원래 클립을 모르면(contextClip 없음) 클립 밖 잡음 샘플은 예전처럼 거부
+  await assert.rejects(renderProject(await withAudio('pq', [200, 260]), path.join(dir, 'part_nocontext.mkv')), { code: 'BAD_PARAM' });
+  assert.equal(r2.audio_time.context, undefined);
+  assert.equal(await sha256File(mxf), srcSha);
+  assert.ok(fs.readdirSync(dir).every((n) => !n.includes('.audio') && !n.endsWith('.ctx')), '임시 파일 없음');
+});
+
 test('PR-reject: 고정 간격이 아닌 영상·원본 밖 구간은 부분 렌더를 거부하고 임시 파일을 남기지 않는다', async () => {
   await assert.rejects(renderProject(await project('vfr', vfr, [10, 40]), path.join(dir, 'vfr_part.mkv')), { code: 'TIMESTAMP_UNSUPPORTED' });
   await assert.rejects(renderProject(await project('oob', mxf, [250, 301]), path.join(dir, 'oob.mkv')), { code: 'BAD_RANGE' });

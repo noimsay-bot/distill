@@ -1,0 +1,493 @@
+{
+  "card": {
+    "load_ms": 883,
+    "shots": 207
+  },
+  "sha_before": "eb6045e95eced207fef0ee4019144ecde21bcadeedd09705245f0308a2d7b6e9",
+  "open": {
+    "open_ms": 25,
+    "hashed_ms": 34,
+    "frames": 12587,
+    "audio": [
+      {
+        "ch": 4,
+        "sr": 48000,
+        "fmt": "s32"
+      }
+    ],
+    "working_copy": {
+      "note": "P2: 영상 원본 그대로(복사 없음) + 음성 4채널(voice/ambient/voice/ambient)을 작업용 WAV pcm_s24le로 · 음성 4채널 20159340샘플 = 원본 채널 길이(1프레임 이내) (이전에 만든 음성 파일 다시 씀)",
+      "shot": "01047D"
+    },
+    "display_proxy": true
+  },
+  "fx": {
+    "dn": {
+      "ms": 2505,
+      "params": {
+        "algorithm": "nrs-temporal-spatial-2",
+        "strength": 24,
+        "chroma": 0,
+        "spatial": 20,
+        "temporal_radius": 2,
+        "mix": 100
+      },
+      "measured": {
+        "luma_noise_pct": 0.47000000000000003,
+        "chroma_noise_pct": 0.13,
+        "bands": {
+          "dark": {
+            "blocks": 949,
+            "luma_pct": 0.49000000000000005
+          },
+          "mid": {
+            "blocks": 2609,
+            "luma_pct": 0.49000000000000005
+          },
+          "bright": {
+            "blocks": 1032,
+            "luma_pct": 0.38
+          }
+        },
+        "blocks_used": 4590,
+        "blocks_aligned": 6120,
+        "blocks_total": 6120,
+        "frames": [
+          11988,
+          11989
+        ],
+        "method": "aligned-blocks"
+      },
+      "warnings": []
+    },
+    "wb": {
+      "ms": 941,
+      "params": {
+        "reference": {
+          "frame": 11988,
+          "box": null,
+          "needed": {
+            "temperature": -6.9,
+            "tint": -27.3
+          },
+          "confidence": "auto",
+          "n_valid": 97125
+        },
+        "look": {
+          "temperature": 2.1,
+          "tint": 8.2
+        },
+        "strength": 50
+      },
+      "measured": {
+        "method": "neutral-candidates",
+        "neutral_candidates_pct": 25,
+        "cells": 16,
+        "needed": {
+          "temperature": -6.9,
+          "tint": -27.3,
+          "clamped": false
+        },
+        "frame": 11988
+      },
+      "warnings": []
+    },
+    "audio": {
+      "channels": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "measured": {
+        "CH1": {
+          "strength": 42,
+          "noise_floor_dbfs": -58.7,
+          "speech_level_dbfs": -37.3,
+          "snr_db": 21.3,
+          "analyzed_sec": 180,
+          "channels": [
+            1
+          ],
+          "tonal_peaks": [
+            {
+              "hz": 176,
+              "db": 9.3
+            },
+            {
+              "hz": 188,
+              "db": 8.7
+            },
+            {
+              "hz": 2344,
+              "db": 7.2
+            },
+            {
+              "hz": 1535,
+              "db": 5.6
+            },
+            {
+              "hz": 4934,
+              "db": 5.3
+            },
+            {
+              "hz": 1582,
+              "db": 5.2
+            },
+            {
+              "hz": 2648,
+              "db": 5.2
+            },
+            {
+              "hz": 879,
+              "db": 5.1
+            }
+          ],
+          "tone": {
+            "presence_deficit_db": 4,
+            "boom_excess_db": 4.3
+          }
+        },
+        "CH2": {
+          "strength": 54,
+          "noise_floor_dbfs": -51.3,
+          "speech_level_dbfs": -34.9,
+          "snr_db": 16.4,
+          "analyzed_sec": 180,
+          "channels": [
+            2
+          ],
+          "tonal_peaks": [
+            {
+              "hz": 117,
+              "db": 9.9
+            },
+            {
+              "hz": 686,
+              "db": 8.7
+            },
+            {
+              "hz": 633,
+              "db": 7.5
+            },
+            {
+              "hz": 176,
+              "db": 7
+            },
+            {
+              "hz": 264,
+              "db": 5.8
+            },
+            {
+              "hz": 164,
+              "db": 5.7
+            },
+            {
+              "hz": 1705,
+              "db": 5.7
+            },
+            {
+              "hz": 19096,
+              "db": 5.2
+            }
+          ],
+          "tone": {
+            "presence_deficit_db": 4.2,
+            "boom_excess_db": 2.4
+          }
+        },
+        "CH3": {
+          "strength": 74,
+          "noise_floor_dbfs": -38.7,
+          "speech_level_dbfs": -30.1,
+          "snr_db": 8.5,
+          "analyzed_sec": 180,
+          "channels": [
+            3
+          ],
+          "tonal_peaks": [
+            {
+              "hz": 949,
+              "db": 11.4
+            },
+            {
+              "hz": 580,
+              "db": 9
+            },
+            {
+              "hz": 18521,
+              "db": 8.8
+            },
+            {
+              "hz": 15732,
+              "db": 7.9
+            },
+            {
+              "hz": 19178,
+              "db": 7.7
+            },
+            {
+              "hz": 18580,
+              "db": 7
+            },
+            {
+              "hz": 193,
+              "db": 6.4
+            },
+            {
+              "hz": 117,
+              "db": 6.1
+            }
+          ],
+          "tone": {
+            "presence_deficit_db": 4.5,
+            "boom_excess_db": 3.5
+          }
+        },
+        "CH4": {
+          "strength": 54,
+          "noise_floor_dbfs": -51.3,
+          "speech_level_dbfs": -34.8,
+          "snr_db": 16.4,
+          "analyzed_sec": 180,
+          "channels": [
+            4
+          ],
+          "tonal_peaks": [
+            {
+              "hz": 117,
+              "db": 9.9
+            },
+            {
+              "hz": 686,
+              "db": 8.7
+            },
+            {
+              "hz": 633,
+              "db": 7.5
+            },
+            {
+              "hz": 176,
+              "db": 7
+            },
+            {
+              "hz": 264,
+              "db": 5.8
+            },
+            {
+              "hz": 164,
+              "db": 5.7
+            },
+            {
+              "hz": 1705,
+              "db": 5.7
+            },
+            {
+              "hz": 19096,
+              "db": 5
+            }
+          ],
+          "tone": {
+            "presence_deficit_db": 4.2,
+            "boom_excess_db": 2.4
+          }
+        }
+      }
+    }
+  },
+  "frame": [
+    {
+      "frame": 11988,
+      "ms": 7563,
+      "timings": {
+        "setup": 796,
+        "decode": 941,
+        "motion": 2152,
+        "process": 1757,
+        "png": 1561,
+        "histogram": 40
+      },
+      "cache": {
+        "result_hit": false,
+        "frames_decoded": 7,
+        "frames_from_cache": 0,
+        "decode_spawns": 1,
+        "session_reuse": 0,
+        "png_encodes": 2,
+        "png_spawns": 1,
+        "motion_computes": 4,
+        "motion_hits": 0,
+        "cache_mb": 47.4
+      }
+    },
+    {
+      "frame": 12025,
+      "ms": 4753,
+      "timings": {
+        "setup": 5,
+        "decode": 577,
+        "motion": 2129,
+        "process": 1030,
+        "png": 968,
+        "histogram": 22
+      },
+      "cache": {
+        "result_hit": false,
+        "frames_decoded": 37,
+        "frames_from_cache": 0,
+        "decode_spawns": 0,
+        "session_reuse": 1,
+        "png_encodes": 2,
+        "png_spawns": 0,
+        "motion_computes": 4,
+        "motion_hits": 0,
+        "cache_mb": 94.7
+      }
+    },
+    {
+      "frame": 4196,
+      "ms": 4716,
+      "timings": {
+        "setup": 4,
+        "decode": 630,
+        "motion": 1481,
+        "process": 1224,
+        "png": 1327,
+        "histogram": 26
+      },
+      "cache": {
+        "result_hit": false,
+        "frames_decoded": 7,
+        "frames_from_cache": 0,
+        "decode_spawns": 1,
+        "session_reuse": 0,
+        "png_encodes": 2,
+        "png_spawns": 0,
+        "motion_computes": 4,
+        "motion_hits": 0,
+        "cache_mb": 142.1
+      }
+    },
+    {
+      "frame": 11988,
+      "again": true,
+      "ms": 34
+    }
+  ],
+  "pv": {
+    "range": [
+      11688,
+      12587
+    ],
+    "segs_total": 6,
+    "seg_frames": 150,
+    "first_ms": 279688,
+    "total_ms": 642742,
+    "segs": [
+      {
+        "i": 2,
+        "ms": 279688,
+        "bytes": 3139601
+      },
+      {
+        "i": 3,
+        "ms": 189449,
+        "bytes": 3796094
+      },
+      {
+        "i": 0,
+        "ms": 173515,
+        "bytes": 2984100
+      }
+    ],
+    "built": [
+      0,
+      2,
+      3
+    ],
+    "bytes_per_sec": 661320
+  },
+  "render": {
+    "ms": 378004,
+    "range": [
+      11988,
+      12138
+    ],
+    "out": "01047D_range_11988_12138.mkv",
+    "frames_expected": 150,
+    "nb_frames": null,
+    "duration": 5.005,
+    "field_order": "tb",
+    "codec": "ffv1",
+    "pix_fmt": "yuv420p10le",
+    "audio": [
+      {
+        "codec": "pcm_s24le",
+        "ch": 4,
+        "sr": 48000,
+        "dur": null
+      }
+    ],
+    "report_range": {
+      "in": 11988,
+      "out_exclusive": 12138,
+      "full": false
+    },
+    "frame_check": {
+      "decoded": 150,
+      "output": 150,
+      "source_packets": 12587,
+      "range_frames": {
+        "in": 11988,
+        "out_exclusive": 12138
+      },
+      "interlace_source": {
+        "interlaced": true,
+        "top_field_first": true
+      },
+      "interlace_output": {
+        "interlaced": true,
+        "top_field_first": true
+      },
+      "audio": {
+        "source_start_seconds": 0,
+        "output_start_seconds": 0,
+        "start_error_seconds": 0,
+        "source_end_seconds": 5.005,
+        "output_end_seconds": 5.004666666666666,
+        "end_error_seconds": 0.000333,
+        "tolerance_seconds": 0.00101,
+        "output_timeline_issues": 0,
+        "samples_source": 240240,
+        "samples_output": 240240,
+        "channels_source": 4,
+        "channels_output": 4,
+        "sample_rate_output": 48000
+      }
+    },
+    "warnings": [],
+    "timings_ms": {
+      "validate_quick": 233,
+      "inspect": 1,
+      "setup": 8141,
+      "audio_decode": 562,
+      "audio_process": 170483,
+      "audio_removed": 1,
+      "source_hash_before": 204392,
+      "encode": 176767,
+      "verify_output": 8246,
+      "wait_source_hash": 0,
+      "hash_after": 12768,
+      "video_detail": {
+        "decode_wait_ms": 6238,
+        "worker_wait_ms": 168232,
+        "encoder_wait_ms": 1265,
+        "assemble_ms": 20,
+        "assembled_mb": 685.2,
+        "frame_mb": 4.4
+      }
+    }
+  },
+  "sha_after": "eb6045e95eced207fef0ee4019144ecde21bcadeedd09705245f0308a2d7b6e9",
+  "sha_same": true
+}

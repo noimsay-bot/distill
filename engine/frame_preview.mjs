@@ -8,7 +8,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { lumaHistogram, maskShapeAt, pixelFormat, rasterizeMask } from './exposure.mjs';
+import { denoiseMotionNeighbors, isDenoiseV2 } from './denoise.mjs';
+import { lumaHistogram, maskShapeAt, pixelFormat, planesOf, rasterizeMask } from './exposure.mjs';
+import { createMotionPool } from './motion_pool.mjs';
 import { ByteLru, DecoderSession, PngPipe, rawToPngBuffer } from './preview_cache.mjs';
 import { computeScopes } from './scopes.mjs';
 import { warpFrame } from './stabilize.mjs';
@@ -25,9 +27,11 @@ const sha1 = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 2
 const cancelled = () => new EngineError('CANCELLED', '미리보기를 취소했습니다.', 130);
 
 // reuse=false(계측 전용, NRS_PREVIEW_REUSE=0): 캐시·디코더 이어 읽기·지속 PNG 변환을 모두 끈다 — 작업자로 옮긴 효과(응답성)와 재사용 효과(계산량)를 따로 재려고
-export function createFramePreview({ budgetBytes = 512 * 1048576, reuse = true } = {}) {
+// motionWorkers: 노이즈 v2 이웃 정합을 나눠 계산할 작업자 수(0 = 이 스레드에서 차례로, 예전과 같음)
+export function createFramePreview({ budgetBytes = 512 * 1048576, reuse = true, motionWorkers = undefined } = {}) {
   const cache = new ByteLru(reuse ? budgetBytes : 0);
-  const counters = { requests: 0, result_hits: 0, decode_spawns: 0, session_reuse: 0, frames_decoded: 0, frames_from_cache: 0, png_encodes: 0, png_spawns: 0, png_fallbacks: 0, bytes_copied: 0, scope_computes: 0, cancelled: 0, motion_computes: 0, motion_hits: 0 };
+  const motionPool = motionWorkers === 0 ? null : createMotionPool(motionWorkers ? { size: motionWorkers } : {});
+  const counters = { requests: 0, result_hits: 0, decode_spawns: 0, session_reuse: 0, frames_decoded: 0, frames_from_cache: 0, png_encodes: 0, png_spawns: 0, png_fallbacks: 0, bytes_copied: 0, scope_computes: 0, cancelled: 0, motion_computes: 0, motion_hits: 0, motion_parallel: 0 };
   let session = null, idleTimer = null, last = null;
   const pngPipes = new Map(); // 형식·크기·색 표기 → PngPipe(최대 4개)
 
@@ -136,12 +140,28 @@ export function createFramePreview({ budgetBytes = 512 * 1048576, reuse = true }
     };
     const { chain, frames, center, stats, active, orig } = await previewSetup(project, n, { info, signal, mark, io });
     // 노이즈 v2 블록 정합: 원본 프레임 두 장(현재·이웃)과 필드 처리로만 정해진다 — 슬라이더를 바꿔도 다시 찾지 않는다(D-111)
+    const mkOf = (k) => `${fk(n)}|mv|${fk(n - center + k)}|${chain.il.interlaced ? 'i' : 'p'}`;
+    const fresh = new Map(); // 이번 요청에서 작업자들이 미리 찾은 정합(새로 계산으로 센다 — 재사용이 아님)
     const motion = (k, find) => {
-      const mk = `${fk(n)}|mv|${fk(n - center + k)}|${chain.il.interlaced ? 'i' : 'p'}`;
-      let m = cache.get(mk, 'motion');
+      const mk = mkOf(k);
+      let m = fresh.get(mk);
+      if (m) return m;
+      m = cache.get(mk, 'motion');
       if (!m) { counters.motion_computes++; m = find(); cache.set(mk, m, m.mv.byteLength + m.sad.byteLength + 64, 'motion'); } else counters.motion_hits++;
       return m;
     };
+    // 처음 보는 프레임: 이웃 정합(반경 2면 4개)을 작업자 여러 개로 동시에 찾는다(D-113 — 같은 함수·같은 입력이라 결과 같음)
+    const dn = active && chain.steps.denoise;
+    if (dn && motionPool && isDenoiseV2(dn.params)) {
+      const ks = denoiseMotionNeighbors(frames, center, f, dn.params).filter((k) => !cache.get(mkOf(k), 'motion'));
+      if (ks.length > 1) {
+        const cy = planesOf(frames[center], f).y;
+        const ms = await Promise.all(ks.map((k) => motionPool.run(cy, planesOf(frames[k], f).y, f.width, f.height, { evenY: chain.il.interlaced })));
+        if (signal?.aborted) throw cancelled();
+        ks.forEach((k, i) => { const m = ms[i], mk = mkOf(k); counters.motion_computes++; counters.motion_parallel++; fresh.set(mk, m); cache.set(mk, m, m.mv.byteLength + m.sad.byteLength + 64, 'motion'); });
+        mark('motion');
+      }
+    }
     const out = active ? processChainFrame(chain, frames, center, n, stats, { motion }) : orig;
     const warnings = [...chain.warnings, ...(active ? chainWarnings(chain, stats) : [])];
     mark('process');
@@ -220,6 +240,7 @@ export function createFramePreview({ budgetBytes = 512 * 1048576, reuse = true }
     render, scopes,
     // 파일 전환·종료: 디코더(ffmpeg)를 닫는다. clearCache면 캐시도 비운다
     reset({ clearCache = false } = {}) { closeSession(); closePipes(); last = null; if (clearCache) cache.clear(); },
+    close() { closeSession(); closePipes(); motionPool?.close(); },
     stats: () => ({ ...counters, cache: cache.stats(), session: session && !session.dead ? { next: session.next } : null }),
   };
 }

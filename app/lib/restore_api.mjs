@@ -58,6 +58,7 @@ import { autoFaceMask, detectHeads, faceDetectorAvailable } from '../../engine/f
 import { isStabV2, maskTopFn, planStabilizationV2 } from '../../engine/stabilize_v2.mjs';
 import { magicWand } from '../../engine/wand.mjs';
 import { browserPlayable, serveProxy } from './browser_proxy.mjs';
+import { capCacheSoon } from './cache_cap.mjs';
 import { CHAIN_PREVIEW_VERSION, chainPreviewDisplayFilter, renderChainPreviewIsolated } from '../../engine/chain_preview.mjs';
 
 const IMPLEMENTED = new Set(['audio_restore', 'masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
@@ -309,6 +310,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     const pv = { key, status: 'building', progress: 0, seg_progress: 0, start_frame: a, count: b - a, fps_num: v.fps_num, fps_den: v.fps_den, width, seg_frames: N, segs, built: [], building: null, making: null, started_at: Date.now(), error: null };
     const run = { pv, N, snapshot: structuredClone(proj), dir: srcDir(pvDir, proj), ready: new Set(), waiters: new Map(), builder: null };
     fs.mkdirSync(run.dir, { recursive: true });
+    capCacheSoon(pvDir, [run.dir]); // 보정 조각 디스크 상한(D-114) — 지금 원본 것은 지우지 않음
     for (let i = 0; i < segs; i++) if (fs.existsSync(pvSegFile(run, i))) run.ready.add(i); // 같은 효과로 예전에 만든 조각
     pv.built = [...run.ready]; pv.progress = pv.built.length / segs;
     run.prepared = (async () => {
@@ -790,11 +792,14 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         const ac = new AbortController();
         // 렌더 중 화면에서 설정을 바꿔도 이 렌더에는 영향이 없도록 복사본으로 렌더한다
         const snapshot = structuredClone(proj);
+        // 원래 클립 범위: 구간 렌더의 음성 문맥(잡음 샘플·전체 문맥 처리)은 이 클립 전체 렌더와 같게(D-115)
+        let contextClip = null;
         // 작업 구간만(D-107): 원본 프레임 [in, out). 엔진이 시간축(고정 간격·0초 시작)과 범위를 다시 확인한다
         if (body.range != null) {
           const total = snapshot.clips[0].out_frame_exclusive;
           const { in: a, out: b } = body.range;
           if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b <= a || (total != null && b > total)) throw new EngineError('BAD_RANGE', `렌더 구간(${a}~${b})이 올바르지 않습니다.`, 2);
+          contextClip = { in_frame: snapshot.clips[0].in_frame ?? 0, out_frame_exclusive: total };
           Object.assign(snapshot.clips[0], { in_frame: a, out_frame_exclusive: b });
         }
         st.abort = ac;
@@ -815,7 +820,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
           const prior = await reusableRender(snapshot, output, reportPath, { removedOutput, signal: ac.signal });
           if (ac.signal.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다.', 130);
           if (prior) { job.stage = 'reused'; return prior; }
-          return renderProjectIsolated(snapshot, output, { reportPath, removedOutput, overwrite: !!body.overwrite, signal: ac.signal, onProgress: (f) => (job.progress = f), onStage: (s) => (job.stage = s) });
+          return renderProjectIsolated(snapshot, output, { reportPath, removedOutput, overwrite: !!body.overwrite, contextClip, signal: ac.signal, onProgress: (f) => (job.progress = f), onStage: (s) => (job.stage = s) });
         })()
           .then((report) => Object.assign(job, { finished: true, ok: true, progress: 1, report }))
           .catch((e) => Object.assign(job, { finished: true, ok: false, error: { code: e.code || 'INTERNAL', message: e.message } }));

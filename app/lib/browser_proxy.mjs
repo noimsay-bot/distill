@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { lowerPriority } from '../../engine/tools.mjs';
+import { capCacheSoon } from './cache_cap.mjs';
 import { probeSegSource, requestSeg, segDir, segManifest, segPaths } from './proxy_segments.mjs';
 
 const pending = new Map(); // 출력 경로 → { tmp, job }
@@ -103,6 +104,7 @@ async function serveSeg(req, res, shot, cacheDir, { ffmpeg, ffprobe }, kind) {
   if (!info || !Number.isInteger(i) || i < 0 || i >= info.segs || (kind === 'a' && !info.audio)) return json(400, { error: '구간 번호가 맞지 않습니다.', code: 'BAD_SEGMENT' });
   fs.mkdirSync(cacheDir, { recursive: true });
   const dir = segDir(shot, cacheDir, out);
+  capCacheSoon(cacheDir, [dir, out]); // 표시 캐시 디스크 상한(D-114) — 지금 보는 원본 것은 지우지 않음
   const pending = requestSeg(ffmpeg, shot, info, dir, i);
   const type = kind === 'a' ? 'audio/mp4' : 'video/mp4';
   // &stream=1(D-108): 화면이 기다리는 구간 — 다 만들기를 기다리지 않고 ffmpeg가 쓴 조각부터 흘려보낸다(조각 MP4는 앞에서부터만 쓴다)
@@ -159,7 +161,9 @@ export async function serveProxy(req, res, shot, cacheDir, tools) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   let fd = null, pos = 0;
   try {
-    for (let i = 0; !fd && !closed && i < 200; i++) { try { fd = await fs.promises.open(st.tmp, 'r'); } catch { if (done) break; await wait(100); } }
+    // 변환 임시 파일이 생길 때까지 기다린다 — 변환이 끝나거나 연결이 끊길 때까지. 예전 20초 제한은 부하가 클 때(ffmpeg 시작이 늦음)
+    // 변환이 아직 도는데 빈 응답을 돌려줬다(전체 시험 중 playback_quality에서 드러남, 2026-11-07)
+    while (!fd && !closed) { try { fd = await fs.promises.open(st.tmp, 'r'); } catch { if (done) break; await wait(100); } }
     // 열기 전에 변환이 끝나 이름이 바뀌었으면 다 만든 파일을 처음부터(예전에는 빈 응답 — 부하 중 P2-direct 시험에서 드러남, D-108)
     if (!fd && done && !closed) try { fd = await fs.promises.open(outPath(shot, cacheDir), 'r'); } catch {}
     const buf = Buffer.alloc(1 << 20);
