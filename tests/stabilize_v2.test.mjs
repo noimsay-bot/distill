@@ -170,7 +170,7 @@ test('STAB2 렌더: 수동 제외 구간 프레임은 원본과 같은 위치(�
   a.source_sha256 = src.sha256;
   const st = p.clips[0].filters.find((x) => x.id === 'stabilize');
   // v2 렌더 재현 시험 — 새 프로젝트 기본은 v3(D-080)이라 v2를 명시한다
-  assert.equal(st.params.algorithm, 'nrs-stabilize-3');
+  assert.equal(st.params.algorithm, 'nrs-stabilize-4');
   Object.assign(st, { enabled: true, params: { ...st.params, algorithm: 'nrs-stabilize-2', max_crop: 8, heads_absent: true, exclude_ranges: [[10, 17]], analysis: a } });
   const pf = path.join(dir, 'p.json');
   saveProject(p, pf);

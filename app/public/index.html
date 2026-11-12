@@ -348,6 +348,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
         <section class="fc-panel only-restore" id="pFx" data-g="src" data-gv="fx">
           <div class="fc-tabs" role="tablist"><button class="gtab" data-g="src" data-v="src" role="tab">소스 · 원본</button><button class="gtab on" data-g="src" data-v="fx" role="tab">효과 컨트롤</button>
             <div class="tools"><label class="small row" style="gap:4px" title="효과마다 붙은 설명 문단을 보입니다"><input type="checkbox" id="fxDesc">설명</label></div></div>
+          <div style="padding:0 8px"><button class="autobtn" id="autoAll" title="음성 · 흔들림 · 화이트밸런스 · 인물 노출을 차례로 자동 측정해 적용합니다. 그 뒤 탭에서 세부 조정하세요."><span class="ico">✦</span>자동 복구 (전체)</button><div class="autonote" id="autoNote_all"></div></div>
           <div class="fc-tabs sub" id="fxTabs">
             <button data-t="audio" class="on">음성</button><button data-t="expo">노출</button><button data-t="dn">노이즈</button><button data-t="stab">흔들림</button><button data-t="wb">WB</button>
           </div>
@@ -405,11 +406,11 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
             <div class="vbody">
               <button class="autobtn" data-auto="expo"><span class="ico">✦</span>자동 복구 (인물 노출)</button>
               <div class="autonote" id="autoNote_expo"></div>
-              <div class="step2">자동 복구 뒤 마스크를 얼굴에 맞게 옮기고 값을 조정하세요.</div>
-              <div class="row" style="margin-top:6px;gap:6px"><button class="btn small" id="faceAuto" title="클립 전체에서 가장 큰 얼굴을 찾아 따라가는 타원 마스크를 만듭니다">얼굴 자동 마스크</button><button class="btn small" id="facePick" title="플레이어에서 따라갈 얼굴을 클릭합니다">얼굴 골라서</button><button class="btn small" id="faceCancel" style="display:none">취소</button></div>
+              <div class="step2">자동 복구가 얼굴 자리를 찾아 마스크를 놓고 값을 정합니다. 마스크가 어긋났으면 옮기고 아래에서 조정하세요. 기본(v4)은 클립에 한 번만 계산해 모든 프레임에 같은 매트·같은 밝기를 씁니다(인물이 거의 움직이지 않는 인터뷰용).</div>
+              <div class="row" style="margin-top:6px;gap:6px"><button class="btn small" id="faceAuto" title="클립 전체에서 가장 큰 얼굴을 찾아 따라가는 타원 마스크를 만듭니다(v3 — 움직이는 인물용. v4 클립 고정은 자동 복구가 자리를 잡습니다)">얼굴 따라가기 (v3)</button><button class="btn small" id="facePick" title="플레이어에서 따라갈 얼굴을 클릭합니다">얼굴 골라서</button><button class="btn small" id="faceCancel" style="display:none">취소</button></div>
               <div class="pdesc">Windows 내장 얼굴 검출기로 얼굴 위치만 찾습니다(누구인지 판별하지 않음). 놓친 구간은 마지막 위치를 유지하고 알려 줍니다. 경계 부드럽게(Feather)는 얼굴 폭의 25%로 맞추며 아래에서 조절합니다.</div>
               <div class="autonote" id="faceNote"></div>
-              <div class="fx-head"><input type="checkbox" id="eEnabled"><b>인물 노출 사용</b><select id="eAlgo" class="tools" title="노출 알고리즘"><option value="nrs-masked-exposure-3">v3 (원본 기준 마스크·얼굴 중심)</option><option value="nrs-masked-exposure-2">v2 (예전 프로젝트)</option></select></div>
+              <div class="fx-head"><input type="checkbox" id="eEnabled"><b>인물 노출 사용</b><select id="eAlgo" class="tools" title="노출 알고리즘"><option value="nrs-masked-exposure-4">v4 (클립 고정 — 인터뷰용, 한 번 계산)</option><option value="nrs-masked-exposure-3">v3 (프레임마다 계산 — 움직이는 인물)</option><option value="nrs-masked-exposure-2">v2 (예전 프로젝트)</option></select></div>
               <label class="enable" id="assumeBox" style="margin-top:8px;display:none"><input type="checkbox" id="eAssume"><span><b>BT.709 감마로 간주</b><br><span class="hint">원본에 전송 특성 정보가 없습니다. 직접 선택해야 계산·렌더합니다.</span></span></label>
               <div class="pdesc" style="margin-top:6px">마스크: 플레이어(원본)에서 "인물"을 고르고 얼굴·상반신을 드래그해 그립니다. 마스크 밖은 바뀌지 않습니다.</div>
               <div id="eParams"></div>
@@ -440,9 +441,9 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
               <div class="autonote" id="autoNote_stab"></div>
               <div class="row" style="margin-top:5px"><button class="btn small" id="stabCancel" style="display:none">분석 취소</button></div>
               <div class="step2">자이로가 없는 영상의 기존 픽셀만 이동합니다. 분석 뒤 원본/결과와 화면 가장자리를 확인하세요.</div>
-              <div class="fx-head"><input type="checkbox" id="sEnabled"><b>흔들림 보정 사용</b><select id="sAlgo" class="tools" title="경로 계획"><option value="nrs-stabilize-3">v3 (헤드룸 보호·의도 동작 보존, 제외 구간 고정 크롭)</option><option value="nrs-stabilize-2">v2 (예전 프로젝트)</option><option value="nrs-stabilize-1">v1 (예전 프로젝트)</option></select></div>
+              <div class="fx-head"><input type="checkbox" id="sEnabled"><b>흔들림 보정 사용</b><select id="sAlgo" class="tools" title="경로 계획"><option value="nrs-stabilize-4">v4 (세로·걷기 흔들림 우선, 헤드룸 보호는 선택)</option><option value="nrs-stabilize-3">v3 (헤드룸 보호 기본 켬, 예전 프로젝트)</option><option value="nrs-stabilize-2">v2 (예전 프로젝트)</option><option value="nrs-stabilize-1">v1 (예전 프로젝트)</option></select></div>
               <div class="v2only">
-                <label class="enable" style="margin-top:4px"><input type="checkbox" id="sHeadroom"><span><b>헤드룸 보호</b> (기본 켬)<br><span class="hint">머리(머리카락·모자 포함) 위 여백을 원본보다 줄이지 않습니다. 얼굴 검출이 없는 구간은 위 가장자리를 자르지 않습니다. 플레이어에서 "머리" 마스크로 보호 영역을 직접 그릴 수 있습니다.</span></span></label>
+                <label class="enable" style="margin-top:4px"><input type="checkbox" id="sHeadroom"><span><b>헤드룸 보호</b> (선택 — 기본 끔)<br><span class="hint">보정한 결과에서 머리 위가 잘릴 때 켜세요. 켜면 머리(머리카락·모자 포함) 위 여백을 원본보다 줄이지 않는 대신 위아래 흔들림 보정이 줄어듭니다. 얼굴 검출이 없는 구간은 위 가장자리를 자르지 않습니다. 플레이어에서 "머리" 마스크로 보호 영역을 직접 그릴 수 있습니다.</span></span></label>
                 <label class="enable"><input type="checkbox" id="sAbsent"><span>이 클립에는 사람이 없음(직접 확인) <span class="hint">— 켜면 머리 위 여백 검사를 하지 않습니다</span></span></label>
                 <label class="enable"><input type="checkbox" id="sAutoIntent"><span>급한 팬·틸트·줌 자동으로 보정 제외 <span class="hint">— 의도한 카메라 동작은 그대로 둡니다</span></span></label>
                 <div class="sect">보정 제외 구간 (의도한 동작)</div>

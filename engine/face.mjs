@@ -285,3 +285,36 @@ export async function autoFaceMask(file, v, { ref = 0, point = null, totalFrames
   if (confidence < 60) warnings.push({ code: 'LOW_CONFIDENCE', message: `검출 성공률 ${confidence}%로 낮습니다. 옆얼굴·가림·어두움 때문일 수 있습니다. 결과를 꼭 확인하세요.` });
   return { algorithm: FACE_ALGORITHM, keyframes, confidence, lost_ranges: lost, feather_px: featherPx, expand_px: expandPx, faces_at_ref: samples[t.start].boxes.length, step, samples: samples.length, warnings };
 }
+
+// ---------------------------------------------------------------- 클립 고정 노출(2026-11-11): 대표 프레임 몇 장에서 얼굴 자리 하나
+// frames: [{ y: 휘도 평면(8·10bit 코드), width, height, max }] — 원본 프레임의 Y 평면. 검출용 회색 사본(폭 960, 면적 평균)에만 감마를 건다.
+// 프레임마다 가장 큰 얼굴을 고르고, 서로 같은 자리(중심 거리 < 얼굴 폭)인 것들의 상자 중앙값을 타원 하나로 돌려준다.
+// 반환 { ellipse(정규화), hits, samples, faces_max } 또는 null(얼굴 없음). 추적하지 않는다 — 인물이 거의 움직이지 않는 인터뷰용
+export async function staticFaceEllipse(frames, opts = {}) {
+  if (!frames.length) return null;
+  const { width: W, height: H } = frames[0];
+  const dw = Math.min(DW, W), dh = Math.max(16, Math.round((H * dw) / W));
+  const grays = frames.map(({ y, max }) => {
+    const g = new Uint8Array(dw * dh), sx = W / dw, sy = H / dh, k = 255 / max;
+    for (let j = 0; j < dh; j++) {
+      const y0 = Math.floor(j * sy), y1 = Math.max(y0 + 1, Math.floor((j + 1) * sy));
+      for (let i = 0; i < dw; i++) {
+        const x0 = Math.floor(i * sx), x1 = Math.max(x0 + 1, Math.floor((i + 1) * sx));
+        let s = 0;
+        for (let Y = y0; Y < y1; Y++) for (let X = x0; X < x1; X++) s += y[Y * W + X];
+        g[j * dw + i] = Math.min(255, Math.round((s / ((y1 - y0) * (x1 - x0))) * k));
+      }
+    }
+    return detectionGamma(g);
+  });
+  const res = await detectFaces(grays, dw, dh, opts);
+  const big = res.map((boxes) => [...boxes].sort((a, b) => b.w * b.h - a.w * a.h)[0]).filter(Boolean);
+  if (!big.length) return null;
+  const med = (a) => [...a].sort((p, q) => p - q)[a.length >> 1];
+  const ref = { x: med(big.map((b) => b.x + b.w / 2)), y: med(big.map((b) => b.y + b.h / 2)), w: med(big.map((b) => b.w)) };
+  const same = big.filter((b) => Math.hypot(b.x + b.w / 2 - ref.x, b.y + b.h / 2 - ref.y) < ref.w);
+  const use = same.length ? same : big;
+  const box = { x: med(use.map((b) => b.x)), y: med(use.map((b) => b.y)), w: med(use.map((b) => b.w)), h: med(use.map((b) => b.h)) };
+  const r4 = (x) => Math.round(x * 1e4) / 1e4, e = boxToEllipse(box, dw, dh);
+  return { ellipse: { cx: r4(e.cx), cy: r4(e.cy), rx: r4(e.rx), ry: r4(e.ry), angle: 0 }, hits: use.length, samples: frames.length, faces_max: Math.max(...res.map((b) => b.length)) };
+}

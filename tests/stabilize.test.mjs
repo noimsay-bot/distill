@@ -186,7 +186,9 @@ test('합성 질감 영상 → 분석 → 미리보기 체인 → FFV1 렌더: �
   // 예전에는 0.002 × 높이 허용치(180p 0.36px)만큼 위를 깎으며 세로도 조금 보정해 전체 잔여 흔들림 0.73배로 통과했다 — 그 깎임이 결함이었다.
   // 이제 세로는 보정하지 않고(크롭 창을 위에 붙임, 출력 세로 움직임 = 원본 × 확대) 가로만 보정한다. 인물 없음으로 바꿔 통과시키지 않는다
   const plan = chain.steps.stabilize.plan;
-  assert.ok(plan.headroom.unknown === N && plan.headroom.worst_margin_px >= -1e-6, JSON.stringify(plan.headroom));
+  // D-094(2026-11-11): 새 프로젝트 기본은 v4 — 헤드룸 보호 끔(선택 옵션). 얼굴 검출 정보가 없어도 세로를 보정한다
+  assert.ok(plan.algorithm === 'nrs-stabilize-4' && plan.headroom.protect === false, JSON.stringify(plan.headroom));
+  assert.ok(jd(afterAnalysis, 1) < jd(analysis, 1) * .25, `세로 잔여 흔들림 ${jd(afterAnalysis, 1)} vs ${jd(analysis, 1)}`);
   assert.ok(jd(afterAnalysis, 0) < jd(analysis, 0) * .25, `가로 잔여 흔들림 ${jd(afterAnalysis, 0)} vs ${jd(analysis, 0)}`);
   assert.ok(jd(afterAnalysis, 1) <= jd(analysis, 1) * plan.zoom * 1.01, `세로 흔들림이 확대 이상으로 늘어남 ${jd(afterAnalysis, 1)} vs ${jd(analysis, 1)}`);
   assert.equal(report.frame_check.output, N);

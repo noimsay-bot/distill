@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AUDIO_ALGORITHM_V2 } from './audio.mjs';
 import { DENOISE_ALGORITHM_V2 } from './denoise.mjs';
-import { EXPOSURE_ALGORITHM_V3 } from './exposure.mjs';
-import { STAB_ALGORITHM_V3 } from './stabilize_v2.mjs';
+import { EXPOSURE_ALGORITHM_V4 } from './exposure.mjs';
+import { STAB_ALGORITHM_V4 } from './stabilize_v2.mjs';
 import { sha256File } from './hash.mjs';
 import { inspect, videoTimestamps } from './media_io.mjs';
 import { WB_ALGORITHM_V3 } from './whitebalance.mjs';
@@ -25,14 +25,16 @@ export function defaultFilters() {
       params: { algorithm: AUDIO_ALGORITHM_V2, strength: 0, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, wet: 100, attack_ms: 50, release_ms: 300 },
     },
     // 새 프로젝트는 v3(D-076: 원본 기준 마스크·얼굴 중심·명암 보존·하이라이트 보호). algorithm이 없는 예전 프로젝트는 v2(재현성)
-    { id: 'masked_exposure', enabled: false, params: { algorithm: EXPOSURE_ALGORITHM_V3, ev: 0.0, shadows: 0, midtones: 0, contrast: 0, saturation: 0, feather: 0, expand: 0, mix: 100, shading: 50, highlight: 50, assume_transfer: null }, mask_id: null },
+    // 2026-11-11: 새 프로젝트는 v4(클립 고정 — 대표 프레임으로 매트·이득 지도를 한 번 정함). v3로 저장된 프로젝트는 v3 그대로
+    { id: 'masked_exposure', enabled: false, params: { algorithm: EXPOSURE_ALGORITHM_V4, ev: 0.0, shadows: 0, midtones: 0, contrast: 0, saturation: 0, feather: 0, expand: 0, mix: 100, shading: 50, highlight: 50, assume_transfer: null }, mask_id: null },
     { id: 'video_denoise', enabled: false, params: { algorithm: DENOISE_ALGORITHM_V2, strength: 0, chroma: 0, spatial: 0, temporal_radius: 0, mix: 100 } }, // 새 프로젝트 = v2(D-080). algorithm이 없는 예전 프로젝트 = v1
     // 화이트밸런스: 전역(temperature/tint) + 영역별(regions: [{mask_id, temperature, tint, feather, expand, mix}])
     // 새 프로젝트는 v2(정확한 전송 곡선). algorithm이 없는 예전 프로젝트는 v1(재현성, D-050)
     // 새 프로젝트는 v3(D-078 — 현장 색감 보존, 기준 영역 측정, 영역·인물은 잔여만). algorithm이 없는 예전 프로젝트는 v1, v2로 저장된 것은 v2 그대로
     { id: 'white_balance', enabled: false, params: { algorithm: WB_ALGORITHM_V3, temperature: 0, tint: 0, assume_color: null, regions: [] } },
     // 새 프로젝트는 v2(D-077: 보정 제외·헤드룸 보호 기본 켬). algorithm이 없는 예전 프로젝트는 v1(재현성)
-    { id: 'stabilize', enabled: false, params: { algorithm: STAB_ALGORITHM_V3, mode: 'smooth', smoothing: 1.5, max_crop: 8, headroom_protect: true, auto_intent: true, exclude_ranges: [], analysis: null } },
+    // 2026-11-11: 새 프로젝트는 v4 — 헤드룸 보호는 기본 끔(보정 결과에서 머리가 잘릴 때 켜는 옵션)
+    { id: 'stabilize', enabled: false, params: { algorithm: STAB_ALGORITHM_V4, mode: 'smooth', smoothing: 1.5, max_crop: 8, headroom_protect: false, auto_intent: true, exclude_ranges: [], analysis: null } },
   ];
 }
 

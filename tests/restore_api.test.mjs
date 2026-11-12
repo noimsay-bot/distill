@@ -98,7 +98,7 @@ test('흔들림 API: 비활성 기본값 → 비동기 분석 → 설정·경로
   assert.ok(plan.body.points.length > 0 && plan.body.crop_pct <= s.params.max_crop + .01);
   const frame = await call('/api/restore/frame', { frame: 5 });
   assert.equal(frame.status, 200);
-  assert.ok(frame.body.frame.steps.some((x) => x.startsWith('nrs-stabilize-3'))); // 새 프로젝트 기본 = v3(D-080, 예전 v2 프로젝트는 v2 그대로)
+  assert.ok(frame.body.frame.steps.some((x) => x.startsWith('nrs-stabilize-4'))); // 새 프로젝트 기본 = v4(D-094 — 헤드룸 보호 선택, 예전 v2·v3 프로젝트는 그대로)
   const pf = path.join(ctx.dir, 'stab-project.json');
   assert.equal((await call('/api/restore/save', { file: pf })).status, 200);
   assert.equal((await call('/api/restore/open', { file: pf })).status, 200);

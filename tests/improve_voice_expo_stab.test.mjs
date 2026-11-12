@@ -99,9 +99,9 @@ test('VSTAB 세로 강화: 0이면 예전과 같은 보정, 크롭이 빠듯하�
 
 test('VSTAB 자동 제안: 위아래가 더 흔들리면 vertical 80, 크롭은 10%까지, 넘치면 표시', () => {
   const s = suggestStab(walkAnalysis());
-  assert.equal(s.params.vertical, 80);
+  assert.equal(s.params.vertical, s.measured.walking ? 100 : 80); // D-094: 걷기로 판정되면 100
   assert.equal(s.measured.vertical_dominant, true);
-  assert.ok(s.params.max_crop >= 3 && s.params.max_crop <= 10);
+  assert.ok(s.params.max_crop >= 3 && s.params.max_crop <= s.measured.crop_cap_pct);
   // 가로만 흔들리면 40
   const h = walkAnalysis();
   h.motion = h.motion.map(([dx, dy, r, l, c]) => [dy, dx / 10, r, l, c]);
@@ -110,7 +110,7 @@ test('VSTAB 자동 제안: 위아래가 더 흔들리면 vertical 80, 크롭은 
   const big = walkAnalysis();
   big.motion = big.motion.map(([dx, dy, r, l, c]) => [dx, dy * 6, r, l, c]);
   const sb = suggestStab(big);
-  assert.equal(sb.params.max_crop, 10);
+  assert.equal(sb.params.max_crop, sb.measured.crop_cap_pct); // 걷기 15%, 아니면 10%(D-094)
   assert.equal(sb.measured.crop_capped, true);
 });
 
@@ -129,7 +129,7 @@ test('EXPO 자동 노출(v3, D-076): 피부 밝은 면 기준·최대 +1.5, 영�
     const maskW = 0.2 * info.video[0].width;
     assert.ok(Math.abs(s.params.feather - maskW * 0.2) <= 2, `feather ${s.params.feather} (마스크 폭 ${maskW})`);
     assert.ok(Math.abs(s.params.expand - maskW * 0.3) <= 2, `expand ${s.params.expand}`);
-    assert.equal(s.params.algorithm, 'nrs-masked-exposure-3');
+    assert.equal(s.params.algorithm, 'nrs-masked-exposure-4'); // D-095: 자동 제안은 클립 고정
     assert.equal(s.params.skin_mask, 100);
     assert.equal(s.params.shading, 50);
     assert.ok(s.params.ev >= -0.5 && s.params.ev <= 1.5);

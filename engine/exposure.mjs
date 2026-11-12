@@ -14,7 +14,7 @@
 //    원본 밝기를 길잡이로 한 가이드 필터로 경계를 다듬는다 — 동그란 타원이 아니라 얼굴·목·귀 윤곽을 따른다. 영역 밖은 그대로 0.
 //  - (D-063) 채움광 relight: 노출을 화면 전체에 똑같이 곱하지 않고, 부드럽게 만든 밑밝기(가이드 필터)가 어두운 곳은 더,
 //    밝은 곳은 덜 올린다(반사판처럼). 이득 지도가 부드러워 피부 결·국소 대비는 그대로. 픽셀마다 단조·f(0)=0 그대로 — 검정은 검정.
-import { validateKey } from './colorkey.mjs';
+import { applyKey, validateKey } from './colorkey.mjs';
 import { EngineError } from './tools.mjs';
 
 export const EXPOSURE_ALGORITHM = 'nrs-masked-exposure-2';
@@ -25,7 +25,12 @@ export const EXPOSURE_ALGORITHM = 'nrs-masked-exposure-2';
 //  - 하이라이트 보호(highlight): 무릎 위를 부드럽게 눌러 이마·코·안경 반사가 갑자기 잘리지 않게(원본보다 어둡게는 안 함)
 //  - 극암부(선형광 0.4% 아래)는 채움광 추가 이득을 줄인다(잡음·검정 증폭 제한)
 export const EXPOSURE_ALGORITHM_V3 = 'nrs-masked-exposure-3';
-export const isV3 = (p) => p?.algorithm === EXPOSURE_ALGORITHM_V3;
+// v4(2026-11-11 목표 2 — 클립 고정): v3와 같은 선택·밝히기 계산이되 **프레임마다 다시 계산하지 않는다**.
+//  클립에서 고른 대표 프레임 몇 장으로 인물 매트와 채움광 밑밝기를 한 번 정해(픽셀별 중앙값) 모든 프레임에 같은 매트·같은 이득 지도를 쓴다.
+//  인터뷰처럼 인물이 거의 움직이지 않는 클립용 — 프레임 사이에 바뀌는 값이 없어 깜빡임이 없다. 많이 움직이는 클립은 대상이 아니다(다루지 않음)
+export const EXPOSURE_ALGORITHM_V4 = 'nrs-masked-exposure-4';
+export const isStatic = (p) => p?.algorithm === EXPOSURE_ALGORITHM_V4;
+export const isV3 = (p) => p?.algorithm === EXPOSURE_ALGORITHM_V3 || p?.algorithm === EXPOSURE_ALGORITHM_V4; // v3 계열(명암 보존·하이라이트 보호·얼굴 중심)
 const OETF_EXP = 0.45;
 // 거듭제곱 근사가 성립하는 SDR 전송 특성 (ffprobe color_transfer 이름)
 const POWER_TRANSFERS = new Set(['bt709', 'smpte170m', 'bt470bg', 'bt470m', 'bt2020-10', 'bt2020-12', 'iec61966-2-1', 'gamma22', 'gamma28', 'smpte240m']);
@@ -56,7 +61,7 @@ export function validateExposureParams(p) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw new EngineError('BAD_PARAM', `${k}는 ${lo}~${hi} 사이 숫자여야 합니다.`, 2);
   }
   validateKey(p.key);
-  if (p.algorithm != null && ![EXPOSURE_ALGORITHM, EXPOSURE_ALGORITHM_V3].includes(p.algorithm)) throw new EngineError('BAD_PARAM', `algorithm은 ${EXPOSURE_ALGORITHM} 또는 ${EXPOSURE_ALGORITHM_V3}이어야 합니다.`, 2);
+  if (p.algorithm != null && ![EXPOSURE_ALGORITHM, EXPOSURE_ALGORITHM_V3, EXPOSURE_ALGORITHM_V4].includes(p.algorithm)) throw new EngineError('BAD_PARAM', `algorithm은 ${EXPOSURE_ALGORITHM}, ${EXPOSURE_ALGORITHM_V3}, ${EXPOSURE_ALGORITHM_V4} 중 하나여야 합니다.`, 2);
   if (p.assume_transfer != null && p.assume_transfer !== 'bt709') throw new EngineError('BAD_PARAM', 'assume_transfer는 null 또는 "bt709"만 쓸 수 있습니다.', 2);
 }
 
@@ -156,6 +161,19 @@ export function relightBase(buf, f, mask, transfer, shading = null) {
   inside.sort((x, y) => x - y);
   const T = curve.inv(0.42), dark = inside.filter((v) => v < T);
   return { B, bref: Math.max(1e-4, inside[inside.length >> 1] < T || !dark.length ? inside[inside.length >> 1] : dark[dark.length >> 1]) };
+}
+
+// 채움광 이득 지도: 픽셀마다 노출(스톱). 밑밝기 B가 기준 Bref보다 어두우면 더, 밝으면 덜(가중 0~1.5), relight%만큼 1에서 옮긴다
+export function relightEv(params, B, Bref, transfer) {
+  const p = full(params), curve = TRANSFER_CURVES[transfer] || REC, rl = p.relight / 100, v3 = isV3(p);
+  const T = curve.inv(0.42), span = Math.log2(T / Bref);
+  const evAt = new Float32Array(B.length);
+  for (let k = 0; k < B.length; k++) {
+    let wt = span > 0.05 ? Math.max(0, Math.min(1.5, Math.log2(T / Math.max(1e-4, B[k])) / span)) : 1;
+    if (v3 && wt > 1) { const d = Math.max(0, Math.min(1, (B[k] - 0.0005) / 0.0035)); wt = 1 + (wt - 1) * d * d * (3 - 2 * d); } // 극암부: 추가 이득 줄임
+    evAt[k] = p.ev * (1 + (wt - 1) * rl);
+  }
+  return evAt;
 }
 
 // makeTone과 같은 곡선, 노출만 픽셀마다(채움광). 같은 ev면 makeTone(params)(y)와 같은 값
@@ -473,6 +491,44 @@ export function refineSkinMask(m, buf, f, amount, anchors = null, { core = null 
   return { ...m, a: out, skin: { anchors: parts.length } };
 }
 
+// ---------------------------------------------------------------- 클립 고정(v4): 대표 프레임들로 매트·밑밝기를 한 번 정한다
+// 대표 프레임 번호: 클립을 같은 길이 7구간으로 나눈 가운데(짧은 클립은 있는 만큼)
+export const STATIC_SAMPLES = 7;
+export function staticFrameList(total) {
+  const t = Math.max(1, total | 0), k = Math.min(STATIC_SAMPLES, t);
+  return [...new Set(Array.from({ length: k }, (_, i) => Math.min(t - 1, Math.floor(((i + 0.5) * t) / k))))];
+}
+// bufs: 대표 프레임들의 **원본** 버퍼. shapeFrame: 마스크 모양을 읽을 프레임(고정 모양 하나).
+// 프레임마다 v3와 같은 방법으로 인물 매트(색상 키 × 인물 모양)와 밑밝기를 구한 뒤 픽셀별 중앙값 →
+//   매트는 작은 반경 평균으로 한 번 더 부드럽게(그린 영역 alpha를 넘지 않음 — 영역 밖은 원본 그대로), 밑밝기도 같은 반경 평균.
+// 반환 { m: 고정 매트, B: 고정 밑밝기(선형광) | null, bref: 기준 밑밝기 | null, samples }
+// 중앙값이라 고개를 잠깐 돌리거나 손이 지나간 프레임 하나는 결과에 남지 않는다. 사람이 자리를 옮기는 클립은 대상이 아니다
+export function buildStaticPerson(bufs, f, mask, shapeFrame, params, transfer) {
+  const p = full(params), shape = maskShapeAt(mask, shapeFrame);
+  const geom = rasterizeMask(mask.type, shape, f.width, f.height, { feather: p.feather || 0, expand: p.expand || 0 });
+  const { w, h } = geom, N = w * h;
+  if (!N || !bufs.length) return { m: geom, B: null, bref: null, samples: 0 };
+  const core = faceCore(mask.type, shape, f.width, f.height);
+  const per = bufs.map((buf) => {
+    const keyed = applyKey(geom, buf, f, p.key);
+    const m = p.skin_mask > 0 ? refineSkinMask(keyed, buf, f, p.skin_mask, null, { core }) : keyed;
+    return { a: m.a, ...(transfer ? relightBase(buf, f, m, transfer, p.shading || 0) : { B: null, bref: null }) };
+  });
+  const K = per.length, tmp = new Float64Array(K);
+  const med = (get) => { const out = new Float64Array(N); for (let k = 0; k < N; k++) { for (let i = 0; i < K; i++) tmp[i] = get(per[i], k); out[k] = K === 1 ? tmp[0] : (tmp.sort(), K % 2 ? tmp[K >> 1] : (tmp[K / 2 - 1] + tmp[K / 2]) / 2); } return out; };
+  const r = Math.max(1, Math.round(Math.min(w, h) / 80));
+  const aMed = boxMean(med((x, k) => x.a[k]), w, h, r);
+  const a = Float32Array.from(aMed, (v, k) => Math.max(0, Math.min(geom.a[k], v)));
+  const withB = per.filter((x) => x.B && x.bref != null);
+  let B = null, bref = null;
+  if (withB.length === K) {
+    B = boxMean(med((x, k) => x.B[k]), w, h, r);
+    const bs = per.map((x) => x.bref).sort((x, y) => x - y);
+    bref = K % 2 ? bs[K >> 1] : Math.sqrt(bs[K / 2 - 1] * bs[K / 2]);
+  }
+  return { m: { ...geom, a, skin: { static: K } }, B, bref, samples: K };
+}
+
 // ---------------------------------------------------------------- 프레임 처리
 // buf: 원본 프레임(그대로 둔다), 반환: 새 Buffer + 통계. alpha=0 픽셀은 원본 값 그대로 복사된다.
 // color: { transfer, colorSpace } — 원본의 전송 특성(resolveTransfer 결과)과 색 행렬(ffprobe color_space)
@@ -493,22 +549,12 @@ export function processFrame(buf, f, mask, params, stats, color = {}) {
   const rl = p.relight / 100;
   const v3 = isV3(p);
   let evAt = null;
-  if (rl > 0 && p.ev > 0 && w && h) {
-    const curve = TRANSFER_CURVES[color.transfer] || REC;
+  if (color.evAt !== undefined) evAt = color.evAt; // v4(클립 고정): 미리 정한 이득 지도 — 이 프레임에서 다시 재지 않는다
+  else if (rl > 0 && p.ev > 0 && w && h) {
     // v3: 밑밝기는 분석 영상(원본 프레임, color.analysis)에서 — 마스크 선택·기준 밑밝기와 같은 기준. 노출은 buf(처리된 프레임)에 건다
     const { B, bref } = relightBase(v3 && color.analysis ? color.analysis : buf, f, mask, color.transfer, v3 ? p.shading : null);
-    if (bref != null) {
-      const T = curve.inv(0.42);
-      // 렌더는 미리 정한 기준(앞뒤 기준 프레임에서 시간 보간, D-069)을 쓴다 — 프레임마다 중앙값이 흔들려 밝기가 깜빡이지 않게
-      const Bref = color.bref ?? bref;
-      const span = Math.log2(T / Bref);
-      evAt = new Float32Array(w * h);
-      for (let k = 0; k < w * h; k++) {
-        let wt = span > 0.05 ? Math.max(0, Math.min(1.5, Math.log2(T / Math.max(1e-4, B[k])) / span)) : 1;
-        if (v3 && wt > 1) { const d = Math.max(0, Math.min(1, (B[k] - 0.0005) / 0.0035)); wt = 1 + (wt - 1) * d * d * (3 - 2 * d); } // 극암부: 추가 이득 줄임
-        evAt[k] = p.ev * (1 + (wt - 1) * rl);
-      }
-    }
+    // 렌더는 미리 정한 기준(앞뒤 기준 프레임에서 시간 보간, D-069)을 쓴다 — 프레임마다 중앙값이 흔들려 밝기가 깜빡이지 않게
+    if (bref != null) evAt = relightEv(p, B, color.bref ?? bref, color.transfer);
   }
   // v3 하이라이트 보호: 무릎(1 − 0.3·highlight) 위를 지수 어깨로 — 기울기 1에서 시작해 1에 다가감, 원본보다 어둡게는 안 함
   const knee = 1 - 0.3 * (p.highlight / 100);

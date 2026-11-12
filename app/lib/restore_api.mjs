@@ -574,7 +574,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         const n = Math.max(0, Math.round(Number(body.frame) || 0));
         const fx = (id) => proj.clips[0].filters.find((x) => x.id === id);
         let r;
-        if (body.tool === 'audio') r = await autoAudio(proj.sources[0], { channels: Array.isArray(body.channels) ? body.channels : null, current: fx('audio_restore').params });
+        if (body.tool === 'audio') r = await autoAudio(proj.sources[0], { channels: Array.isArray(body.channels) ? body.channels : null, current: fx('audio_restore').params, separationAvailable: !!sepCap.available && body.separation !== false });
         else if (body.tool === 'expo') r = await autoExposure(proj, st.info, n, { mask: proj.masks.find((m) => m.id === 'face1') || null, transferParams: fx('masked_exposure').params });
         else if (body.tool === 'dn') r = await autoDenoise(proj, st.info, n, { exposure: fx('masked_exposure'), mask: proj.masks.find((m) => m.id === fx('masked_exposure').mask_id) || null });
         else if (body.tool === 'wb') r = await autoWb(proj, st.info, n, fx('white_balance').params);
@@ -582,9 +582,10 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
           const a = fx('stabilize').params.analysis;
           if (a?.version !== STAB_ANALYSIS_VERSION) return { analysis_started: true, job: startStabAnalysis() };
           const sg = suggestStab(a);
-          sg.params = { algorithm: 'nrs-stabilize-3', headroom_protect: true, auto_intent: true, ...sg.params };
-          r = { ...sg, explain: `원본 이동량에서 평활 시간과 최대 크롭을 제안했습니다.${sg.params.vertical >= 80 ? ' 위아래 흔들림이 더 커서(어깨에 메고 걷기) 세로 보정을 강화합니다.' : ''} 결과 프레임과 가장자리를 확인하세요.`,
-            warnings: sg.measured.crop_capped ? [{ code: 'STAB_CROP_CAPPED', message: `흔들림을 다 잡으려면 크롭 ${sg.measured.needed_crop_pct}%가 필요하지만 자동 제안은 10%까지만 합니다. 의도한 큰 움직임(틸트·패닝)이 있는 클립일 수 있습니다 — 필요하면 최대 크롭을 직접 올리세요.` }] : [] };
+          // 2026-11-11: 헤드룸 보호는 자동으로 켜지 않는다(지금 값 유지, 없으면 끔) — 보정 뒤 머리가 잘리면 사용자가 켠다
+          sg.params = { algorithm: 'nrs-stabilize-4', headroom_protect: fx('stabilize').params.headroom_protect === true && fx('stabilize').params.algorithm === 'nrs-stabilize-4', auto_intent: true, ...sg.params };
+          r = { ...sg, explain: `원본 이동량에서 평활 시간과 최대 크롭을 제안했습니다.${sg.measured.walking ? ` 걸으며 찍은 클립으로 판단했습니다(세로 움직임이 약 ${sg.measured.step_hz}Hz로 되풀이) — 평활 3초·세로 보정 100으로 위아래 출렁임을 먼저 줄입니다.` : sg.params.vertical >= 80 ? ' 위아래 흔들림이 더 커서(어깨에 메고 걷기) 세로 보정을 강화합니다.' : ''} 결과 프레임과 가장자리를 확인하세요. 보정 뒤 머리 위가 잘리면 '헤드룸 보호'를 켜세요(기본 끔).`,
+            warnings: sg.measured.crop_capped ? [{ code: 'STAB_CROP_CAPPED', message: `흔들림을 다 잡으려면 크롭 ${sg.measured.needed_crop_pct}%가 필요하지만 자동 제안은 ${sg.measured.crop_cap_pct}%까지만 합니다. 의도한 큰 움직임(틸트·패닝)이 있는 클립일 수 있습니다 — 필요하면 최대 크롭을 직접 올리세요.` }] : [] };
         }
         else throw new EngineError('BAD_PARAM', '알 수 없는 도구입니다.', 2);
         return { suggestion: r };

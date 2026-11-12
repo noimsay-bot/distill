@@ -406,7 +406,8 @@ const PARAMS = [
   { k: 'release_ms', name: 'Release (ms)', min: 1, max: 2000, step: 10, desc: '잡음 감쇠가 걸리는 빠르기. 길면 부드럽게 이어지지만 말이 끝난 뒤 잡음이 잠깐 남고, 짧으면 말 끝이 툭 끊겨 들릴 수 있습니다.' },
 ];
 // 학습형 분리(D-073): separation = { engine, strength, mode } — 채널별 값
-const SEP_PARAMS = [{ k: 'strength', name: '분리 강도', min: 0, max: 100, step: 1, def: 0, hint: '감쇠 한계 = 0.5 × 값 dB (100 → 50dB)', desc: '엔진이 잡음이라고 본 성분을 얼마나 줄일지. 0이면 처리하지 않습니다. 낮추면 엔진 결과와 원음이 섞여 자연스러워지고 작은 말·자음 손상이 줄어듭니다.' }];
+const SEP_PARAMS = [{ k: 'strength', name: '분리 강도', min: 0, max: 100, step: 1, def: 0, hint: '감쇠 한계 = 0.5 × 값 dB (100 → 50dB)', desc: '엔진이 잡음이라고 본 성분을 얼마나 줄일지. 0이면 처리하지 않습니다. 낮추면 엔진 결과와 원음이 섞여 자연스러워지고 작은 말·자음 손상이 줄어듭니다.' },
+  { k: 'consonant_protect', name: '자음 보호 (%)', min: 0, max: 100, step: 5, def: 0, hint: '마스크 방식만', desc: '말하는 구간에서 짧게 솟는 고역 소리(ㅅ·ㅎ·ㅊ·ㅌ 같은 자음)를 엔진이 잡음으로 보고 지우지 못하게 원본 쪽으로 되돌립니다(이득은 1을 넘지 않음). 높이면 자음은 살지만 말 도중의 짧은 고역 잡음도 함께 남습니다.' }];
 // 음량 단계(D-073)
 const DYN_PARAMS = [
   { k: 'level', name: '말소리 레벨링 (%)', min: 0, max: 100, step: 5, def: 0, hint: '목표와의 차이 × 값, ±12dB 안', desc: '말소리 크기를 목표 레벨 쪽으로 천천히(0.4초) 맞춥니다. 말이 없는 곳은 앞 말소리 이득을 그대로 둬 쉼의 잡음을 따로 키우지 않습니다. 작은 목소리를 키우면 남은 잡음도 함께 커집니다.' },
@@ -438,7 +439,7 @@ function renderAudioPanel() {
   $('sepEngine').value = sp.engine;
   $('sepMode').value = sp.mode;
   fillParams('s', SEP_PARAMS, sp);
-  for (const id of ['sepMode', 'sr_strength', 'sn_strength']) $(id).disabled = sp.engine === 'none';
+  for (const id of ['sepMode', 'sr_strength', 'sn_strength', 'sr_consonant_protect', 'sn_consonant_protect']) if ($(id)) $(id).disabled = sp.engine === 'none';
   const cap = S.capabilities?.separation;
   setHtml($('sepStatus'), cap ? (cap.available ? `<span class="faint">엔진: ${esc(cap.message)}</span>` : `<span style="color:#f1867b">${esc(cap.message)}</span>`) : '');
   fillParams('d', DYN_PARAMS, p);
@@ -1163,10 +1164,10 @@ function renderExpoPanel() {
   $('dRadius').value = String(dn.params.temporal_radius || 0);
   $('sEnabled').checked = !!stab?.enabled;
   // 흔들림 v2(D-077)
-  const sp = stab?.params || {}, v2 = sp.algorithm === 'nrs-stabilize-2' || sp.algorithm === 'nrs-stabilize-3';
+  const sp = stab?.params || {}, v2 = ['nrs-stabilize-2', 'nrs-stabilize-3', 'nrs-stabilize-4'].includes(sp.algorithm);
   $('sAlgo').value = sp.algorithm || 'nrs-stabilize-1';
   document.querySelectorAll('.v2only').forEach((e) => (e.style.display = v2 ? '' : 'none'));
-  $('sHeadroom').checked = sp.headroom_protect !== false;
+  $('sHeadroom').checked = sp.algorithm === 'nrs-stabilize-4' ? sp.headroom_protect === true : sp.headroom_protect !== false; // v4: 기본 끔(옵션)
   $('sAbsent').checked = !!sp.heads_absent;
   $('sAutoIntent').checked = sp.auto_intent !== false;
   const fpsS = S.info?.video[0] ? S.info.video[0].fps_num / S.info.video[0].fps_den : 30;
@@ -1234,7 +1235,7 @@ async function runAuto(tool) {
       await sendFilter({ enabled: true, params: { algorithm: 'nrs-spectral-attenuation-2', channel_params: cps, channels: keep } });
       note.innerHTML = `<b>채널별 자동 값 적용</b> — 켠 채널마다 따로 쟀습니다(채널을 끄려면 '처리할 채널'에서 체크를 푸세요).<br>${lines.join('<br>')}${warns.length ? '<br>' + warns.map((w) => '⚠ ' + esc(w)).join('<br>') : ''}`;
       if (S.preview) schedulePreview();
-      return;
+      return 'ok';
     }
     const chans = tool === 'audio' ? selectedChannels() : undefined;
     let answer = await api('/api/restore/auto', { tool, frame: F.frame, channels: chans });
@@ -1260,27 +1261,53 @@ async function runAuto(tool) {
         F.target = 'face1';
         await api('/api/restore/mask', { id: 'face1', ...s.proposed_mask }).then((v) => apply(v, { meta: false }));
       }
+      // 얼굴을 찾지 못함: 자리 표시 마스크만 놓고 효과는 켜지 않는다 — 얼굴에 옮긴 뒤 다시 누르면 그 마스크로 잰다
+      if (tool === 'expo' && s.needs_mask) { drawMask(); note.innerHTML = `<b>얼굴을 찾지 못했습니다(인물 노출 꺼진 그대로)</b> — 가운데 위에 마스크만 놓았습니다. 플레이어(원본)에서 인물 얼굴에 옮긴 뒤 자동 복구를 다시 누르세요. 인물이 없는 클립이면 그대로 두면 됩니다.`; return 'none'; }
       if (tool === 'wb' && fxOf('white_balance').params.algorithm === 'nrs-white-balance-3') {
-        // v3(D-078): 자동 추정은 제안만 — 미리보기로 보고 사용자가 적용(저장 값·활성 상태는 그대로)
-        W3.prop = { owner: 'global', kind: 'auto', m: { warnings: s.warnings }, patch: s.params ? structuredClone(s.params) : null, explain: s.explain };
-        renderWbProp();
-        note.innerHTML = `<b>제안만 했습니다(적용 안 함)</b> — ${esc(s.explain)}`;
-        return;
+        // v3(2026-11-11 목표 6): 자동 값을 바로 적용하고 사용자가 현장 색감·강도로 조정한다. 근거가 없으면 설정을 그대로 두고 이유만
+        if (!s.params) { note.innerHTML = `<b>제안 없음(설정 그대로)</b> — ${esc(s.explain)}`; return 'none'; }
+        closeWbProp();
+        await sendFx('white_balance', { enabled: true, params: wbPatchFor('global', s.params) });
+        renderExpoPanel();
+        note.innerHTML = `<b>자동 값 적용</b> — ${esc(s.explain)}${s.warnings.length ? '<br>' + s.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}`;
+        return 'ok';
       }
       // 노이즈 v2 자동(D-080): 잡음이 거의 없거나 근거가 부족하면 값을 바꾸지 않고 설명만
-      if (tool === 'dn' && !s.params) { note.innerHTML = `<b>제안 없음(설정 그대로)</b> — ${esc(s.explain)}`; return; }
+      if (tool === 'dn' && !s.params) { note.innerHTML = `<b>제안 없음(설정 그대로)</b> — ${esc(s.explain)}`; return 'none'; }
       await sendFx(id, { enabled: true, params: s.params });
     }
     note.innerHTML = `<b>자동 값 적용</b> — ${esc(s.explain)}${s.warnings.length ? '<br>' + s.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}`;
     if (tool === 'stab') updateStabPlan();
     if (tool === 'audio' && S.preview) schedulePreview();
+    return 'ok';
   } catch (e) {
     note.innerHTML = `<span style="color:#f1867b">${esc(e.message)}</span>`;
+    return 'err';
   } finally {
     btn.disabled = false;
   }
 }
 document.querySelectorAll('[data-auto]').forEach((b) => (b.onclick = () => runAuto(b.dataset.auto)));
+// 자동 복구(전체)(2026-11-11 목표 6): 네 가지 복구(음성 · 흔들림 · 화이트밸런스 · 인물 노출)를 차례로 자동 측정·적용한다.
+// 각 도구의 자동 복구 버튼을 순서대로 누른 것과 같다 — 결과·경고는 탭마다 남고, 여기에는 한 줄 요약만. 영상 노이즈는 넣지 않는다(탭에서 따로)
+const ALL_TOOLS = [['audio', '음성'], ['stab', '흔들림'], ['wb', '화이트밸런스'], ['expo', '인물 노출']];
+async function runAutoAll() {
+  const btn = $('autoAll'), note = $('autoNote_all');
+  if (!S.project) return status($('fxStatus'), '먼저 복구할 클립을 여세요.', 'err');
+  btn.disabled = true;
+  note.className = 'autonote on';
+  const vid = hasVideo(), aud = !!source()?.metadata.has_audio, lines = [];
+  try {
+    for (const [tool, name] of ALL_TOOLS) {
+      if (tool === 'audio' ? !aud : !vid) { lines.push(`${name}: 해당 없음`); continue; }
+      note.innerHTML = [...lines, `${name}: 측정 중…`].join('<br>');
+      const r = await runAuto(tool);
+      lines.push(`${name}: ${r === 'ok' ? '<b>적용</b>' : r === 'none' ? '제안 없음(그대로)' : '<span style="color:#f1867b">실패 — 탭에서 확인</span>'}`);
+    }
+    note.innerHTML = `${lines.join('<br>')}<br><span class="hint">탭마다 측정 근거와 경고가 있습니다. 결과를 보고 탭에서 세부 조정하거나 효과를 끄세요.</span>`;
+  } finally { btn.disabled = false; }
+}
+$('autoAll').onclick = runAutoAll;
 
 // ---------------------------------------------------------------- 얼굴 자동 마스크 (클립 전체 추적 → 타원 키프레임 제안을 인물 마스크로)
 async function runFace(point) {
@@ -1533,7 +1560,7 @@ async function updateStabPlan() {
     }
     $('stabSummary').textContent = `필요 크롭 ${plan.crop_pct}%(확대 ×${(plan.zoom || 1).toFixed(3)}) · ${plan.units === 'field' ? '필드별' : '프레임별'} 분석 · 장면 구간 ${plan.segments}개`;
     const x = plan.excluded, hr = plan.headroom, fr = (rs) => rs.map(([a, b]) => `${a}~${b}`).join(', ');
-    setHtml($('sPlanInfo'), !['nrs-stabilize-2', 'nrs-stabilize-3'].includes(plan.algorithm) ? '' : [
+    setHtml($('sPlanInfo'), !['nrs-stabilize-2', 'nrs-stabilize-3', 'nrs-stabilize-4'].includes(plan.algorithm) ? '' : [
       x && `보정 제외 — 자동(의도한 동작): ${x.auto.length ? fr(x.auto) : '없음'} · 수동: ${x.manual.length ? fr(x.manual) : '없음'}${x.long_fail.length ? ` · 분석 실패(보정 해제): ${fr(x.long_fail)}` : ''}${x.bridged_fail.length ? ` · 짧은 분석 실패 이어 붙임: ${fr(x.bridged_fail)}` : ''}`,
       hr && (hr.protect ? `헤드룸 보호: 검출 ${hr.auto} · 직접 지정 ${hr.manual} · 확인 불가 ${hr.unknown}${hr.absent ? ` · 사람 없음 확인 ${hr.absent}` : ''}${plan.units === 'field' ? '(필드)' : '(프레임)'}${hr.original_cut ? ` · <b>원본부터 머리가 잘린 곳 ${hr.original_cut}</b>(더 자르지 않음)` : ''} · <b>헤드룸 때문에 보정을 줄인 곳 ${hr.limited}</b>${hr.violations ? ` · <span style="color:#f1867b">지킬 수 없는 곳 ${hr.violations} — 최대 크롭을 낮추세요</span>` : ''}${hr.worst_margin_px != null ? ` · 머리 위 여유(원본 대비 최악) ${hr.worst_margin_px >= -1e-6 ? '줄지 않음' : `<span style="color:#f1867b">${hr.worst_margin_px}px</span>${plan.algorithm === 'nrs-stabilize-2' ? ' — v2는 높이 0.2%까지 허용, v3로 바꾸면 자르지 않음' : ''}`}` : ''}${hr.unknown ? ' · 확인 불가 구간은 위 가장자리를 자르지 않아 세로 보정이 거의 없습니다' : ''}${plan.heads_error ? ` · 얼굴 검출 실패: ${esc(plan.heads_error)}` : ''}` : '<span style="color:#f1867b">헤드룸 보호 꺼짐</span>'),
     ].filter(Boolean).map((t) => `<div>${t}</div>`).join(''));
@@ -1547,7 +1574,7 @@ $('dAlgo').onchange = () => sendFx('video_denoise', { params: { algorithm: $('dA
 $('dRadius').onchange = () => sendFx('video_denoise', { params: { temporal_radius: Number($('dRadius').value) } });
 $('sEnabled').onchange = () => sendFx('stabilize', { enabled: $('sEnabled').checked });
 $('sAlgo').onchange = () => sendFx('stabilize', { params: { algorithm: $('sAlgo').value } });
-$('sHeadroom').onchange = () => { if (!$('sHeadroom').checked && !confirm('헤드룸 보호를 끄면 머리 위가 잘릴 수 있습니다. 끌까요?')) { $('sHeadroom').checked = true; return; } sendFx('stabilize', { params: { headroom_protect: $('sHeadroom').checked } }); };
+$('sHeadroom').onchange = () => sendFx('stabilize', { params: { headroom_protect: $('sHeadroom').checked } }); // 2026-11-11: 필요할 때 켜는 옵션 — 끌 때 확인 창 없음
 $('sAbsent').onchange = () => sendFx('stabilize', { params: { heads_absent: $('sAbsent').checked } });
 $('sAutoIntent').onchange = () => sendFx('stabilize', { params: { auto_intent: $('sAutoIntent').checked } });
 $('sExAdd').onclick = () => {
@@ -1561,7 +1588,7 @@ $('sExBox').onclick = (e) => { const i = e.target.dataset.sx; if (i === undefine
 $('stabPresetSmooth').onclick = async () => {
   const stab = S.project?.clips[0].filters.find((x) => x.id === 'stabilize');
   const ready = !!stab?.params.analysis;
-  await sendFx('stabilize', { params: { algorithm: 'nrs-stabilize-3', mode: 'smooth', smoothing: 3, vertical: 100, max_crop: 12 }, ...(ready ? { enabled: true } : {}) });
+  await sendFx('stabilize', { params: { algorithm: 'nrs-stabilize-4', mode: 'smooth', smoothing: 3, vertical: 100, max_crop: 12 }, ...(ready ? { enabled: true } : {}) });
   if (!ready) status($('fxStatus'), '프리셋 값을 넣었습니다. 흔들림 분석을 먼저 실행한 뒤 "흔들림 보정 사용"을 켜세요.');
 };
 $('sMode').onchange = () => sendFx('stabilize', { params: { mode: $('sMode').value } });

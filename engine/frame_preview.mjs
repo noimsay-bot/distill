@@ -132,7 +132,7 @@ export function createFramePreview({ budgetBytes = 512 * 1048576, reuse = true }
     const io = {
       frames: async (start, count) => ({ frames: await getFrames(ctx, start, count), f }),
       decode: async (m) => { const [buf] = await getFrames(ctx, m, 1); if (!buf) throw new EngineError('DECODE_FAILED', `프레임 ${m}을 읽지 못했습니다.`, 5); return { buf, f }; },
-      memo: { key: fk, get: (k) => cache.get(k, 'anchor'), set: (k, a) => cache.set(k, a, ANCHOR_BYTES, 'anchor') },
+      memo: { key: fk, get: (k) => cache.get(k, 'anchor'), set: (k, a, bytes = ANCHOR_BYTES) => cache.set(k, a, bytes, 'anchor') },
     };
     const { chain, frames, center, stats, active, orig } = await previewSetup(project, n, { info, signal, mark, io });
     const out = active ? processChainFrame(chain, frames, center, n, stats) : orig;
@@ -162,7 +162,7 @@ export function createFramePreview({ budgetBytes = 512 * 1048576, reuse = true }
     const histogram = { orig: oh, processed: active ? lumaHistogram(out, f, hm) : oh, scope: hm ? 'mask' : 'frame' };
     const images = { orig: origPng, processed: active ? p : origPng };
     if (g) images.orig_geom = g;
-    if (matte) images.matte = matteImage(project, clip, n, f, orig, matte);
+    if (matte) images.matte = matteImage(project, clip, n, f, orig, matte, chain.steps.exposure?.static?.m);
     mark('histogram');
     const meta = {
       frame: n, total_frames: total, width: f.width, height: f.height,

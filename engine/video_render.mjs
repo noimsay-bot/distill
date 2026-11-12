@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { DENOISE_ALGORITHM, denoiseFrame, isDenoiseActive, isDenoiseV2, newDenoiseStats } from './denoise.mjs';
-import { EXPOSURE_ALGORITHM, TRANSFER_CURVES, exposureWarnings, gamutMatrices, faceCore, fitPersonModels, isExposureActive, isV3, lostFade, lumaHistogram, maskShapeAt, newExposureStats, pixelFormat, planesOf, processFrame, rasterizeMask, refineSkinMask, relightBase, resolveTransfer } from './exposure.mjs';
+import { EXPOSURE_ALGORITHM, TRANSFER_CURVES, buildStaticPerson, exposureWarnings, gamutMatrices, faceCore, fitPersonModels, isExposureActive, isStatic, isV3, lostFade, relightEv, staticFrameList, lumaHistogram, maskShapeAt, newExposureStats, pixelFormat, planesOf, processFrame, rasterizeMask, refineSkinMask, relightBase, resolveTransfer } from './exposure.mjs';
 import { applyKey, suggestKey } from './colorkey.mjs';
 import { encodePng } from './png.mjs';
 import { computeScopes } from './scopes.mjs';
@@ -182,7 +182,11 @@ export async function videoChainSetup(project, clip, info, { strict, anchors: wa
       // 렌더(D-069): 인물 모양 마스크·채움광 기준을 0.5초마다 미리 정해 두고 프레임마다 앞뒤 두 기준을 시간 보간 —
       // 프레임마다(작업자마다) 따로 정하면 이웃 프레임끼리 값이 달라 큰 화면에서 깜빡였다(실제 0153K1). 미리보기(한 프레임)는 그 프레임에서 정한다
       const ep = steps.exposure?.params;
-      if (strict && wantAnchors && ep && ((ep.skin_mask || 0) > 0 || ((ep.relight || 0) > 0 && ep.ev > 0))) {
+      // v4(클립 고정)는 마스크 키프레임의 움직임을 따르지 않는다 — 조용히 무시하지 않고 알린다
+      if (ep && isStatic(ep) && m.keyframes.length > 1) warnings.push({ code: 'EXPOSURE_STATIC_KEYFRAMES', message: `인물 노출 v4(클립 고정)는 마스크 키프레임 ${m.keyframes.length}개의 움직임을 따르지 않고 클립 가운데 대표 프레임의 모양 하나를 씁니다. 마스크가 인물을 따라가야 하면 노출 방식을 v3로 바꾸세요.` });
+      // v4(클립 고정): 대표 프레임 몇 장으로 매트·이득 지도를 한 번 정해 모든 프레임에 같은 값을 쓴다(프레임별 기준 없음)
+      if (strict && wantAnchors && ep && isStatic(ep)) steps.exposure.static = await staticPerson(src.path, v, f, m, ep, clip.out_frame_exclusive ?? 0, steps.exposure.transfer.transfer);
+      else if (strict && wantAnchors && ep && ((ep.skin_mask || 0) > 0 || ((ep.relight || 0) > 0 && ep.ev > 0))) {
         steps.exposure.anchors = await personAnchors(src.path, v, f, m, ep, clip.out_frame_exclusive ?? 0, steps.exposure.transfer.transfer);
       }
     }
@@ -361,6 +365,24 @@ export async function anchorsAround(file, v, f, mask, p, total, transfer, n, { s
   }
   return { step, list };
 }
+// 클립 고정(v4): 대표 프레임을 디코드해 고정 매트·밑밝기를 만든다. 렌더·미리보기가 같은 프레임·같은 함수를 쓴다(결과 같음).
+// 매트·밑밝기는 노출 값(ev·채움광)과 무관하게 캐시하고, 이득 지도만 지금 값으로 다시 계산한다(슬라이더를 움직여도 디코드 없음)
+export async function staticPerson(file, v, f, mask, p, total, transfer, { signal, decode = (m) => decodeFrame(file, v, m, { signal }), memo = null } = {}) {
+  const list = staticFrameList(total || 1), shapeFrame = list[list.length >> 1];
+  const needB = (p.relight || 0) > 0 && p.ev > 0;
+  const mk = memo && `${list.map((m) => memo.key(m)).join(',')}|static|${JSON.stringify([mask.type, maskShapeAt(mask, shapeFrame), p.feather || 0, p.expand || 0, p.key ?? null, p.skin_mask || 0, p.shading || 0, needB ? transfer : null])}`;
+  let st = mk && memo.get(mk);
+  if (!st) {
+    const bufs = [];
+    for (const m of list) {
+      try { bufs.push((await decode(m)).buf); } catch (e) { if (signal?.aborted) throw e; } // 끝 너머 등 못 읽은 대표 프레임은 뺀다
+    }
+    if (!bufs.length) throw new EngineError('DECODE_FAILED', '인물 노출(클립 고정) 대표 프레임을 읽지 못했습니다.', 5);
+    st = buildStaticPerson(bufs, f, mask, shapeFrame, p, needB ? transfer : null);
+    if (mk) memo.set(mk, st, st.m.a.byteLength + (st.B?.byteLength || 0) + 1024);
+  }
+  return { m: st.m, frames: list, samples: st.samples, evAt: needB && st.B && st.bref != null ? relightEv(p, st.B, st.bref, transfer) : null };
+}
 async function personAnchors(file, v, f, mask, p, total, transfer) {
   const step = anchorStep(v, total);
   const anchors = [];
@@ -451,9 +473,14 @@ export function processChainFrame(chain, frames, center, n, stats) {
   }
   if (steps.wb) afterWb = buf;
   // v3: 얼굴 추적 유실 구간은 노출을 서서히 끈다(lostFade)
-  const fade = steps.exposure && isV3(steps.exposure.params) ? lostFade(steps.exposure.mask, n) : 1;
+  const fade = steps.exposure && isV3(steps.exposure.params) && !steps.exposure.static ? lostFade(steps.exposure.mask, n) : 1;
   if (steps.exposure && fade < 1 && stats.exposure) stats.exposure.lost_frames = (stats.exposure.lost_frames || 0) + 1;
-  if (steps.exposure && fade > 0) {
+  if (steps.exposure?.static) {
+    // v4(클립 고정): 미리 정한 매트·이득 지도를 그대로 — 이 프레임에서 고르거나 재지 않는다
+    const st = steps.exposure.static;
+    faceMask = st.m;
+    buf = processFrame(buf, f, st.m, steps.exposure.params, stats.exposure, { transfer: steps.exposure.transfer.transfer, colorSpace: steps.exposure.colorSpace, evAt: st.evAt });
+  } else if (steps.exposure && fade > 0) {
     const p = fade < 1 ? { ...steps.exposure.params, mix: (steps.exposure.params.mix ?? 100) * fade } : steps.exposure.params, mk = steps.exposure.mask;
     const an = steps.exposure.anchors ? anchorAt(steps.exposure.anchors, n, isV3(steps.exposure.params) ? frameThumb(frames[center], f) : null) : null;
     // v3(D-076): 마스크 선택·밑밝기는 원본 프레임(노이즈·WB 앞)에서 — 기준 프레임 학습과 같은 기준. 노출은 처리된 buf에. v2는 예전대로 buf에서
@@ -489,7 +516,7 @@ export function chainPipeline(chain) {
   if (s.wb) for (const it of s.wb.items) if (it.kind === 'v3') { const P = it.plan, f1 = (t) => `t=${Math.round(t.temperature * 10) / 10} m=${Math.round(t.tint * 10) / 10}`; out.push(`${s.wb.color.algorithm} global(${f1(P.global)})${P.regions.map((r) => ` region=${r.mask_id}(total ${f1(r.total)} mix=${r.mix}%)`).join('')}${P.person ? (it.masks.face1 ? ` person(total ${f1(P.person.total)} mix=${P.person.mix}%${P.person.shared ? ` tracking=shared:${it.anchorSource || 'frame'}` : ''})` : ' person(얼굴 마스크 없음 — 건너뜀)') : ''} matrix=${s.wb.color.matrix}${s.wb.color.assumed ? '(사용자 지정)' : ''} transfer=${s.wb.color.curve}`); } else out.push(`${s.wb.color.algorithm} ${it.kind === 'global' ? 'global' : `region=${it.mask_id}(${it.mask.type}, 키프레임 ${it.mask.keyframes.length}) feather=${it.feather}px expand=${it.expand}px mix=${it.mix}%`} temperature=${it.temperature} tint=${it.tint} matrix=${s.wb.color.matrix}${s.wb.color.assumed ? '(사용자 지정)' : ''}${s.wb.color.curve ? ` transfer=${s.wb.color.curve}` : ''}`);
   if (s.exposure) {
     const p = s.exposure.params, m = s.exposure.mask, t = s.exposure.transfer;
-    out.push(`${isV3(p) ? p.algorithm : EXPOSURE_ALGORITHM} ev=${p.ev} shadows=${p.shadows} midtones=${p.midtones} contrast=${p.contrast} saturation=${p.saturation} feather=${p.feather}px expand=${p.expand || 0}px${p.relight ? ` relight=${p.relight}%` : ''}${p.skin_mask ? ` skin_mask=${p.skin_mask}%` : ''}${isV3(p) ? ` shading=${p.shading || 0}% highlight=${p.highlight || 0}%` : ''} mix=${p.mix ?? 100}% mask=${m.id}(${m.type}, 키프레임 ${m.keyframes.length}${m.lost_ranges?.length ? `, 추적 유실 ${m.lost_ranges.length}구간` : ''}) transfer=${t.transfer}${t.assumed ? '(사용자 지정)' : ''}`);
+    out.push(`${isV3(p) ? p.algorithm : EXPOSURE_ALGORITHM} ev=${p.ev} shadows=${p.shadows} midtones=${p.midtones} contrast=${p.contrast} saturation=${p.saturation} feather=${p.feather}px expand=${p.expand || 0}px${p.relight ? ` relight=${p.relight}%` : ''}${p.skin_mask ? ` skin_mask=${p.skin_mask}%` : ''}${isV3(p) ? ` shading=${p.shading || 0}% highlight=${p.highlight || 0}%` : ''}${s.exposure.static ? ` static=${s.exposure.static.samples}frames(${s.exposure.static.frames.join(',')})` : ''} mix=${p.mix ?? 100}% mask=${m.id}(${m.type}, 키프레임 ${m.keyframes.length}${m.lost_ranges?.length ? `, 추적 유실 ${m.lost_ranges.length}구간` : ''}) transfer=${t.transfer}${t.assumed ? '(사용자 지정)' : ''}`);
   }
   if (s.stabilize) { const pl = s.stabilize.plan, hr = pl.headroom, x = pl.excluded; out.push(`${s.stabilize.params.algorithm} mode=${s.stabilize.params.mode} smoothing=${s.stabilize.params.smoothing}s${s.stabilize.params.vertical ? ` vertical=${s.stabilize.params.vertical}` : ''} crop=${pl.crop_pct}% units=${pl.units}${x ? ` excluded(manual ${x.manual.length}·auto ${x.auto.length}·fail ${x.long_fail.length})` : ''}${hr ? ` headroom=${hr.protect ? `on(auto ${hr.auto}·manual ${hr.manual}·unknown ${hr.unknown}·limited ${hr.limited})` : 'off'}` : ''}`); }
   return out;
@@ -523,7 +550,8 @@ export async function previewSetup(project, n, { info, signal, mark = () => {}, 
   const chain = await videoChainSetup(project, clip, info, { strict: false });
   const aOpt = io ? { signal, decode: io.decode, memo: io.memo } : { signal };
   const ep = chain.steps.exposure?.params;
-  if (ep && isV3(ep) && ((ep.skin_mask || 0) > 0 || ((ep.relight || 0) > 0 && ep.ev > 0)))
+  if (ep && isStatic(ep)) chain.steps.exposure.static = await staticPerson(src.path, chain.v, chain.f, chain.steps.exposure.mask, ep, total, chain.steps.exposure.transfer.transfer, aOpt);
+  else if (ep && isV3(ep) && ((ep.skin_mask || 0) > 0 || ((ep.relight || 0) > 0 && ep.ev > 0)))
     chain.steps.exposure.anchors = await anchorsAround(src.path, chain.v, chain.f, chain.steps.exposure.mask, ep, total, chain.steps.exposure.transfer.transfer, n, aOpt);
   const wbPerson = chain.steps.wb?.items.find((s) => s.kind === 'v3' && s.plan.person?.shared && s.masks.face1);
   if (wbPerson) {
@@ -581,7 +609,7 @@ export async function previewVideoFrame(project, n, { outDir, info, signal, matt
   mark('png_wait');
   if (matte) {
     files.matte = path.join(outDir, 'matte.png');
-    fs.writeFileSync(files.matte, matteImage(project, clip, n, f, orig, matte));
+    fs.writeFileSync(files.matte, matteImage(project, clip, n, f, orig, matte, chain.steps.exposure?.static?.m));
   }
   // 히스토그램: 인물 노출 마스크가 있으면 그 안, 없으면 화면 전체
   const ex = clip.filters.find((x) => x.id === 'masked_exposure');
@@ -616,7 +644,7 @@ export async function previewVideoFrame(project, n, { outDir, info, signal, matt
 }
 
 // 마스크 하나의 최종 선택 영역(alpha)을 흑백 PNG로 (최대 폭 960)
-export function matteImage(project, clip, n, f, buf, id) {
+export function matteImage(project, clip, n, f, buf, id, staticM = null) {
   const mask = project.masks.find((m) => m.id === id);
   if (!mask) throw new EngineError('BAD_MASK', `마스크 ${id}가 없습니다.`, 2);
   let opt, key, skin = 0;
@@ -632,7 +660,8 @@ export function matteImage(project, clip, n, f, buf, id) {
   }
   const ep = id === 'face1' ? clip.filters.find((x) => x.id === 'masked_exposure').params : null;
   const core = ep && isV3(ep) ? faceCore(mask.type, maskShapeAt(mask, n), f.width, f.height) : null;
-  const m = refineSkinMask(applyKey(rasterizeMask(mask.type, maskShapeAt(mask, n), f.width, f.height, opt), buf, f, key), buf, f, skin, null, { core });
+  // v4(클립 고정)면 렌더가 실제로 쓰는 고정 매트를 그대로 보인다
+  const m = id === 'face1' && staticM ? staticM : refineSkinMask(applyKey(rasterizeMask(mask.type, maskShapeAt(mask, n), f.width, f.height, opt), buf, f, key), buf, f, skin, null, { core });
   const s = Math.max(1, Math.ceil(f.width / 960));
   const w = Math.ceil(f.width / s), h = Math.ceil(f.height / s);
   const img = new Uint8Array(w * h * 4);

@@ -87,6 +87,7 @@ export function validateAudioParams(p) {
     if (!['none', 'dfn3'].includes(s.engine)) bad("separation.engine은 'none' 또는 'dfn3'이어야 합니다.");
     num(s.strength, 0, 100, 'separation.strength');
     if (s.mode != null && !SEPARATION_MODES.includes(s.mode)) bad(`separation.mode는 ${SEPARATION_MODES.join(', ')} 중 하나여야 합니다.`);
+    if (s.consonant_protect != null) num(s.consonant_protect, 0, 100, 'separation.consonant_protect');
   }
   num(p.level, 0, 100, 'level');
   num(p.level_target_db, -40, -10, 'level_target_db');
@@ -907,7 +908,12 @@ export function spectralAttenuateV2(x, sr, opts) {
 //    (이득 ≤ 1이 보장되지 않음). 그래서 기본값이 아니고, 키운 에너지 비율을 보고서에 남긴다.
 // 강도(0~100) → 감쇠 한계 att = 0.5 × 강도 dB(100 → 50dB), lim = 10^(−att/20). mask: G' = lim + (1−lim)·G. 강도 0 → 원본 그대로(처리 안 함).
 export const SEPARATION_MODES = ['mask', 'direct'];
-export function applySeparation(x, d, sr, { mode = 'mask', strength = 0 } = {}) {
+// 자음 보호(consonant_protect 0~100, mask 방식만, 2026-11-11 목표 3): 분리 엔진이 약한 자음(ㅅ·ㅎ·ㅊ·ㅌ 같은 마찰·파열음의 고역)을 잡음으로 보고 지우는 것을 줄인다.
+//   말 구간(엔진 출력에서 본 유성음 앞 120ms·뒤 250ms, 짧은 틈 메움 — voicingTrack) 안에서, 원본의 2.5kHz 위 에너지가 쉼의 고역 바닥(20% 분위)보다
+//   6~12dB 솟은 프레임만(= 일정한 잡음이 아니라 짧게 나온 고역 소리) 2~3kHz 위 bin의 이득을 1 쪽으로 되돌린다: G' = G + (1 − G) × 보호량.
+//   이득은 여전히 ≤ 1(원본을 넘지 않음 — 소리를 만들지 않는다). 말하는 도중 겹친 짧은 고역 잡음도 같이 남을 수 있다(자음 우선).
+//   값이 없으면 0(예전 결과 그대로)
+export function applySeparation(x, d, sr, { mode = 'mask', strength = 0, consonant = 0 } = {}) {
   if (!(strength > 0)) return { y: x, stats: null };
   if (!d || d.length !== x.length) throw new EngineError('SEPARATION_NOT_PREPARED', '음성 분리 결과가 없거나 길이가 원본과 다릅니다.', 5);
   const attDb = 0.5 * Math.min(100, strength), lim = 10 ** (-attDb / 20);
@@ -918,6 +924,30 @@ export function applySeparation(x, d, sr, { mode = 'mask', strength = 0 } = {}) 
   const xr = new Float64Array(N), xi = new Float64Array(N), dr = new Float64Array(N), di = new Float64Array(N);
   const ola = mode === 'mask' ? overlapAdd(len, pad, N, H) : null;
   let eX = 0, eD = 0, eUp = 0, sumG = 0, cnt = 0, maxGain = 0;
+  // 자음 보호 준비: 프레임별 원본 고역 에너지(dB)와 말 구간
+  const cp = ola ? Math.max(0, Math.min(1, consonant / 100)) : 0;
+  const b0 = Math.floor((2000 * N) / sr), b1 = Math.ceil((3000 * N) / sr), bHF = Math.floor((2500 * N) / sr);
+  let protect = null, protectedFrames = 0;
+  if (cp > 0 && bHF < bins - 1) {
+    const hf = new Float64Array(frames);
+    for (let f = 0; f < frames; f++) {
+      frameInput(x, pad, xr, xi, win, f * H, N);
+      fft(xr, xi, false);
+      let e = 0;
+      for (let b = bHF; b < bins; b++) e += xr[b] * xr[b] + xi[b] * xi[b];
+      hf[f] = 10 * Math.log10(e + 1e-30);
+    }
+    const live = Array.from(hf).filter((v) => v > -250).sort((p, q) => p - q), floorDb = live.length ? live[Math.floor(0.2 * (live.length - 1))] : -300;
+    const tr = voicingTrack(d, sr);
+    protect = new Float32Array(frames);
+    for (let f = 0; f < frames; f++) {
+      const k = Math.floor((f * H - pad + N / 2) / tr.hopS);
+      if (k < 0 || k >= tr.frames || !tr.keep[k]) continue;
+      const t = Math.max(0, Math.min(1, (hf[f] - floorDb - 6) / 6));
+      protect[f] = cp * t * t * (3 - 2 * t);
+      if (protect[f] > 0) protectedFrames++;
+    }
+  }
   for (let f = 0; f < frames; f++) {
     frameInput(x, pad, xr, xi, win, f * H, N);
     frameInput(d, pad, dr, di, win, f * H, N);
@@ -929,7 +959,8 @@ export function applySeparation(x, d, sr, { mode = 'mask', strength = 0 } = {}) 
       if (pd > px) eUp += pd - px; // 엔진이 원본보다 키운 에너지
       if (!ola) continue;
       const g = px > 0 ? Math.min(1, Math.sqrt(pd / px)) : 1;
-      const v = lim + (1 - lim) * g;
+      let v = lim + (1 - lim) * g;
+      if (protect && protect[f] > 0 && b > b0) v += (1 - v) * protect[f] * (b >= b1 ? 1 : (b - b0) / (b1 - b0));
       if (v > maxGain) maxGain = v;
       sumG += v; cnt++;
       xr[b] *= v; xi[b] *= v;
@@ -942,7 +973,7 @@ export function applySeparation(x, d, sr, { mode = 'mask', strength = 0 } = {}) 
   if (maxGain > 1 + 1e-6) throw new EngineError('SAFETY_VIOLATION', '분리 마스크 이득이 1을 넘었습니다(증폭 금지 위반).', 5);
   const y = ola ? ola.finish() : Float32Array.from(x, (v, i) => lim * v + (1 - lim) * d[i]);
   const r1 = (v) => Math.round(v * 10) / 10;
-  return { y, stats: { mode, strength, att_limit_db: attDb, n_fft: ola ? N : null, engine_level_change_db: r1(10 * Math.log10((eD + 1e-30) / (eX + 1e-30))), engine_amplified_energy_pct: Math.round((1e4 * eUp) / (eD + 1e-30)) / 100, ...(ola && { mean_gain_db: r1(20 * Math.log10(sumG / Math.max(1, cnt))), max_gain: maxGain }) } };
+  return { y, stats: { mode, strength, att_limit_db: attDb, n_fft: ola ? N : null, engine_level_change_db: r1(10 * Math.log10((eD + 1e-30) / (eX + 1e-30))), engine_amplified_energy_pct: Math.round((1e4 * eUp) / (eD + 1e-30)) / 100, ...(ola && { mean_gain_db: r1(20 * Math.log10(sumG / Math.max(1, cnt))), max_gain: maxGain }), ...(protect && { consonant_protect: Math.round(cp * 100), consonant_protected_pct: r1((100 * protectedFrames) / Math.max(1, frames)) }) } };
 }
 
 // ---------------------------------------------------------------- 음량 단계(D-073): 분리·잡음 감소 뒤, 원음 혼합 앞. 셋 다 따로 켠다(기본 0/끔)
@@ -1056,7 +1087,7 @@ export function strengthCurve(keyframes, sr, clipStartSec = 0) {
   };
   return { strengthAt, strengthMax: Math.max(...ks.map((k) => k[1])) };
 }
-const strengthLabel = (p, st) => (st.separation ? `separation=${st.separation.engine} ${st.separation.mode} ${st.separation.strength} (감쇠 한계 ${st.separation.att_limit_db}dB, 엔진 입력 이득 ${st.separation.run?.input_gain_db ?? 0}dB${st.separation.run?.resampled ? `, ${st.separation.run.resampled}` : ''}) · ` : '') + (p.strength_keyframes?.length ? `strength 키프레임 ×${p.strength_keyframes.length} (${p.strength_keyframes.map((k) => `${k.time_sec}s:${k.strength}`).join(' ')}${st.att_db != null ? `, ${st.mode}, max ${st.att_db.toFixed(1)}dB` : ', 모두 0'})` : p.strength > 0 ? `strength=${p.strength} (${st.mode}, max ${st.att_db.toFixed(1)}dB)` : 'strength=0')
+const strengthLabel = (p, st) => (st.separation ? `separation=${st.separation.engine} ${st.separation.mode} ${st.separation.strength}${st.separation.consonant_protect ? ` consonant_protect=${st.separation.consonant_protect}` : ''} (감쇠 한계 ${st.separation.att_limit_db}dB, 엔진 입력 이득 ${st.separation.run?.input_gain_db ?? 0}dB${st.separation.run?.resampled ? `, ${st.separation.run.resampled}` : ''}) · ` : '') + (p.strength_keyframes?.length ? `strength 키프레임 ×${p.strength_keyframes.length} (${p.strength_keyframes.map((k) => `${k.time_sec}s:${k.strength}`).join(' ')}${st.att_db != null ? `, ${st.mode}, max ${st.att_db.toFixed(1)}dB` : ', 모두 0'})` : p.strength > 0 ? `strength=${p.strength} (${st.mode}, max ${st.att_db.toFixed(1)}dB)` : 'strength=0')
   + (st.thump ? ` · thump=${st.thump.amount} (${st.thump.thumps}곳)` : '')
   + (st.dereverb ? ` · dereverb=${st.dereverb.amount} (RT60 ${st.dereverb.rt60_ms}ms${st.dereverb.rt60_estimated ? ' 측정' : ' 기본값'}, 바닥 −${st.dereverb.floor_db}dB)` : '')
   + (st.declick ? ` · declick=${st.declick.amount} (${st.declick.clicks}곳)` : '')
@@ -1104,7 +1135,7 @@ export function audioProcessor(sr, params, { clipStartSec = 0, matchRefs = null,
     let sep = null;
     if (separationActive(p) && wet > 0) {
       if (!sepD) throw new EngineError('SEPARATION_NOT_PREPARED', `음성 분리 결과를 준비하지 못했습니다(CH${ci + 1}). 다른 엔진으로 대신 처리하지 않습니다.`, 5);
-      const s = applySeparation(x, sepD.d, sr, { mode: p.separation.mode || 'mask', strength: p.separation.strength });
+      const s = applySeparation(x, sepD.d, sr, { mode: p.separation.mode || 'mask', strength: p.separation.strength, consonant: p.separation.consonant_protect || 0 });
       y = s.y;
       sep = { ...s.stats, engine: p.separation.engine, run: sepD.info };
     }

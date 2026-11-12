@@ -478,7 +478,8 @@ export const CHECKS = [
           const f = pp.clips[0].filters.find((x) => x.id === 'masked_exposure');
           f.enabled = true;
           f.mask_id = 'face';
-          Object.assign(f.params, { ev: 1, shadows: 20, feather: 8, ...extra });
+          // 움직이는 마스크(키프레임 보간) 검사 — 새 프로젝트 기본 v4(클립 고정, D-095)는 모양 하나만 쓰므로 프레임별 계산인 v3를 명시한다
+          Object.assign(f.params, { algorithm: 'nrs-masked-exposure-3', ev: 1, shadows: 20, feather: 8, ...extra });
         });
         const hashBefore = p.sources[0].sha256;
         const out = path.join(ctx.dir, `exp_${name}.mkv`);

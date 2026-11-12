@@ -4,11 +4,13 @@
 import { blockMotion, DENOISE_ALGORITHM_V2 } from './denoise.mjs';
 import { AUDIO_ALGORITHM_V2, TONAL_N, tonalDepthDb, tonalPeaks, separationActive } from './audio.mjs';
 import { neutralFromRgb, resolveColor, toLinear, WB_ALGORITHM_V3 } from './whitebalance.mjs';
-import { blockTotal, defaultLook } from './whitebalance_v3.mjs';
-import { EXPOSURE_ALGORITHM_V3, faceCore, maskShapeAt, pixelFormat, planesOf, rasterizeMask, refineSkinMask, resolveTransfer, TRANSFER_CURVES } from './exposure.mjs';
+import { blockTotal } from './whitebalance_v3.mjs';
+import { estimateIlluminant, wbProposal, wbSamples } from './wb_auto.mjs';
+import { EXPOSURE_ALGORITHM_V3, EXPOSURE_ALGORITHM_V4, staticFrameList, faceCore, maskShapeAt, pixelFormat, planesOf, rasterizeMask, refineSkinMask, resolveTransfer, TRANSFER_CURVES } from './exposure.mjs';
 import { decodePcm } from './pcm.mjs';
 import { sourceAudioPath } from './media_io.mjs';
 import { EngineError } from './tools.mjs';
+import { faceDetectorAvailable, staticFaceEllipse } from './face.mjs';
 import { decodeFrames } from './video_render.mjs';
 
 const db = (v) => 20 * Math.log10(v + 1e-12);
@@ -22,7 +24,10 @@ const r1 = (v) => Math.round(v * 10) / 10;
 // 4) 하이패스 80Hz(목소리 아래 저역 잡음), 원음 혼합 100%, 음성 대역 보호 50%
 // 채널: 측정할 채널(없으면 전부). 분석은 최대 앞 180초.
 // current(D-079): 지금 음성 설정. 학습형 분리가 켜져 있으면 억제를 겹쳐 올리지 않는다 — 감쇠 강도는 절반(10~50), 게이트·튀는 소리는 제안하지 않음(지금 값 그대로)
-export async function autoAudio(src, { channels = null, maxSec = 180, current = null } = {}) {
+// separationAvailable(2026-11-11 목표 3·6): 학습형 분리 엔진이 설치·확인된 곳에서만 참. 신호 대 잡음비가 25dB 미만이면 '음성만 남기기'로
+//   분리(마스크 방식 — 원본에서 깎기만, 이득 ≤ 1)를 제안한다: 분리 강도 = 90 − 2 × SNR(40~80), 자음 보호 60. 그때 기존 감쇠는 절반, 게이트·튀는 소리는 넣지 않는다(겹친 억제 방지).
+//   말소리가 −30dBFS보다 작으면 말소리 레벨링 50(목표 −26dBFS)도 함께. 엔진이 없으면 예전과 같은 제안
+export async function autoAudio(src, { channels = null, maxSec = 180, current = null, separationAvailable = false } = {}) {
   if (!src.metadata.has_audio) throw new EngineError('NO_AUDIO', '원본에 음성이 없습니다.', 3);
   const end = Math.min(src.metadata.duration || maxSec, maxSec);
   const pcm = await decodePcm(sourceAudioPath(src), { start: 0, end });
@@ -72,7 +77,13 @@ export async function autoAudio(src, { channels = null, maxSec = 180, current = 
   const tones = noiseTones(pcm, use, best * win, (best + 10) * win, sr);
   if (tones.length) params.tonal_suppress = 80;
   // 말소리 또렷하게(D-064·D-065): 신호 대 잡음비가 30dB 미만이면 짧은 튀는 소리 낮추기 60, 말 사이 게이트 50
-  const separated = !!current && [current, ...(current.channel_params || []).filter(Boolean).map((c) => ({ ...current, ...c }))].some(separationActive);
+  const already = !!current && [current, ...(current.channel_params || []).filter(Boolean).map((c) => ({ ...current, ...c }))].some(separationActive);
+  const proposeSep = !already && separationAvailable && snr < 25;
+  if (proposeSep) {
+    params.separation = { engine: 'dfn3', mode: 'mask', strength: Math.round(clamp(90 - 2 * snr, 40, 80)), consonant_protect: 60 };
+    if (speechDb < -30) Object.assign(params, { level: 50, level_target_db: -26 });
+  }
+  const separated = already || proposeSep;
   if (separated) params.strength = Math.round(clamp(strength * 0.5, 10, 50));
   const clarity = snr < 30 && !separated;
   if (clarity) Object.assign(params, { declick: 60, gate: 50 });
@@ -87,7 +98,7 @@ export async function autoAudio(src, { channels = null, maxSec = 180, current = 
     tool: 'audio',
     params,
     measured: { noise_floor_dbfs: r1(noiseDb), speech_level_dbfs: r1(speechDb), snr_db: r1(snr), analyzed_sec: r1(end), channels: use.map((c) => c + 1), tonal_peaks: tones.slice(0, 8), ...(tone && { tone }) },
-    explain: `가장 조용한 1초(${params.noise_profile.start_sec}~${params.noise_profile.end_sec}초)를 잡음 샘플로 잡았습니다. 잡음 바닥 ${r1(noiseDb)} dBFS, 음성 ${r1(speechDb)} dBFS → 신호 대 잡음비 ${r1(snr)} dB → 감쇠 강도 ${params.strength}.${separated ? ` 음성 분리가 켜져 있어 억제가 겹치지 않게 감쇠 강도를 절반(원래 ${strength})으로 낮추고 게이트·튀는 소리 값은 제안하지 않았습니다.` : ''}${tones.length ? ` 잡음에 일정한 높은 소리(${tones.slice(0, 4).map((t) => `${t.hz}Hz`).join('·')})가 있어 그 주파수만 더 깎습니다(톤성 잡음 억제 80).` : ''}${clarity ? ' 말 사이의 소리와 짧게 튀는 소리를 낮춥니다(게이트 50·튀는 소리 60).' : ''}${eq.length ? ` 말소리가 ${eq.map((b) => (b.gain_db > 0 ? `먹먹해(고역이 평균보다 ${tone.presence_deficit_db}dB 부족) 3kHz +${b.gain_db}dB` : `웅웅거려(저역이 평균보다 ${tone.boom_excess_db}dB 많음) 250Hz ${b.gain_db}dB`)).join(', ')}를 제안합니다.` : tone ? ' 말소리 음색은 평균 범위라 EQ는 넣지 않았습니다.' : ''} 목소리가 씹히면 강도를 낮추세요.`,
+    explain: `가장 조용한 1초(${params.noise_profile.start_sec}~${params.noise_profile.end_sec}초)를 잡음 샘플로 잡았습니다. 잡음 바닥 ${r1(noiseDb)} dBFS, 음성 ${r1(speechDb)} dBFS → 신호 대 잡음비 ${r1(snr)} dB → 감쇠 강도 ${params.strength}.${proposeSep ? ` 잡음이 많아 음성만 남기는 학습형 분리(마스크 방식 — 원본에서 깎기만 함, 강도 ${params.separation.strength}, 자음 보호 ${params.separation.consonant_protect})를 함께 켭니다. 억제가 겹치지 않게 기존 감쇠 강도는 절반(원래 ${strength})으로 낮추고 게이트·튀는 소리는 넣지 않았습니다.${params.level ? ` 말소리가 작아(${r1(speechDb)} dBFS) 말소리 레벨링 50(목표 −26dBFS)도 켭니다.` : ''} 분리는 실제 청취 검증 전입니다 — '제거 성분'으로 말끝·ㅅ·ㅎ 소리가 빠지지 않았는지 들어 보고, 빠졌으면 분리 강도를 낮추거나 자음 보호를 올리세요.` : already ? ` 음성 분리가 켜져 있어 억제가 겹치지 않게 감쇠 강도를 절반(원래 ${strength})으로 낮추고 게이트·튀는 소리 값은 제안하지 않았습니다.` : separationAvailable ? '' : snr < 25 ? ' (학습형 음성 분리 엔진이 설치되어 있지 않아 일반 잡음 감쇠만 제안합니다.)' : ''}${tones.length ? ` 잡음에 일정한 높은 소리(${tones.slice(0, 4).map((t) => `${t.hz}Hz`).join('·')})가 있어 그 주파수만 더 깎습니다(톤성 잡음 억제 80).` : ''}${clarity ? ' 말 사이의 소리와 짧게 튀는 소리를 낮춥니다(게이트 50·튀는 소리 60).' : ''}${eq.length ? ` 말소리가 ${eq.map((b) => (b.gain_db > 0 ? `먹먹해(고역이 평균보다 ${tone.presence_deficit_db}dB 부족) 3kHz +${b.gain_db}dB` : `웅웅거려(저역이 평균보다 ${tone.boom_excess_db}dB 많음) 250Hz ${b.gain_db}dB`)).join(', ')}를 제안합니다.` : tone ? ' 말소리 음색은 평균 범위라 EQ는 넣지 않았습니다.' : ''} 목소리가 씹히면 강도를 낮추세요.`,
     warnings: snr < 6 ? [{ code: 'LOW_SNR', message: '음성과 잡음 차이가 6dB 미만입니다. 강하게 줄이면 말소리도 함께 깎일 수 있습니다.' }] : [],
   };
 }
@@ -176,7 +187,42 @@ async function frameAt(src, info, n, count = 1) {
 //   장면 문맥(참고만): 얼굴 둘레 배경이 얼굴 밝은 면보다 어두우면(어두운 장면) 부족분의 절반만 — 얼굴만 떠 보이지 않게.
 //   배경이 아주 밝아도(창문) 목표를 올리지 않는다. 피부색별 목표표는 쓰지 않는다(같은 목표, 피부 자체 밝기는 측정값 그대로 반영).
 //   얼굴 잡음(다음 프레임과의 차이)이 크면 밝힌 뒤 잡음이 2% 넘지 않게 노출을 줄인다.
-export async function autoExposure(project, info, n, { mask = null, transferParams = {} } = {}) {
+// 클립 고정 제안(2026-11-11 목표 2·6): 한 프레임이 아니라 클립에서 고른 대표 프레임들로 정한다.
+//  ① 마스크가 없으면 대표 프레임에서 얼굴을 찾아(Windows 내장 검출기, 추적 없음) 그 자리에 타원 하나 — 못 찾으면 예전처럼 가운데 위 타원
+//  ② 대표 프레임 세 장(클립 앞·가운데·뒤)에서 각각 아래 측정을 하고 노출 값이 가운데인 제안을 쓴다(한 프레임의 깜박임·고개 돌림에 덜 치우침)
+//  ③ 알고리즘은 v4(클립 고정) — 렌더는 같은 대표 프레임으로 매트·이득 지도를 한 번 정해 모든 프레임에 쓴다
+// detect=false: 얼굴 검출을 건너뛴다(시험)
+export async function autoExposure(project, info, n, { mask = null, transferParams = {}, detect = true } = {}) {
+  const src = project.sources[0], total = project.clips[0]?.out_frame_exclusive ?? 0;
+  const list = total ? staticFrameList(total) : [n];
+  let found = null, faceNote = '';
+  if (!mask && detect && faceDetectorAvailable()) {
+    try {
+      const frames = [];
+      for (const m of list) { try { const { frames: fr, f, center } = await frameAt(src, info, m, 1); frames.push({ y: planesOf(fr[center], f).y, width: f.width, height: f.height, max: f.max }); } catch {} }
+      found = await staticFaceEllipse(frames);
+      faceNote = found ? `대표 프레임 ${found.samples}장 중 ${found.hits}장에서 얼굴을 찾아 그 자리에 마스크를 놓았습니다${found.faces_max > 1 ? '(여러 명이면 가장 큰 얼굴 — 다른 사람이면 마스크를 옮기세요)' : ''}. ` : '';
+    } catch { found = null; } // 검출기 실패는 수동 위치로 대신한다(아래 가운데 위 타원)
+  }
+  const base = mask || (found ? { type: 'ellipse', keyframes: [{ frame: 0, ...found.ellipse }] } : null);
+  const picks = [...new Set([list[Math.min(1, list.length - 1)], list[list.length >> 1], list[Math.max(0, list.length - 2)]])];
+  const got = [];
+  let lastErr = null;
+  for (const m of picks) { try { got.push(await autoExposureAt(project, info, m, { mask: base, transferParams })); } catch (e) { lastErr = e; } }
+  if (!got.length) throw lastErr;
+  got.sort((a, b) => a.params.ev - b.params.ev);
+  const r = got[got.length >> 1];
+  r.params.algorithm = EXPOSURE_ALGORITHM_V4;
+  if (!mask && found) r.proposed_mask = base;
+  // 검출기를 돌렸는데 얼굴이 없으면: 가운데 위 타원은 '자리 표시'일 뿐이다 — 거기서 잰 값으로 효과를 켜지 않는다(사람이 없는 클립을 밝히거나 어둡게 하지 않게).
+  // 화면은 마스크만 놓고, 사용자가 얼굴에 옮긴 뒤 다시 누르면 그 마스크로 잰다
+  const searched = !mask && detect && faceDetectorAvailable();
+  if (searched && !found) { r.needs_mask = true; r.warnings = [...r.warnings, { code: 'FACE_NOT_FOUND', message: '대표 프레임에서 얼굴을 찾지 못했습니다. 인물 노출은 켜지 않았습니다 — 마스크를 인물 얼굴에 옮긴 뒤 자동 복구를 다시 누르세요(인물이 없는 클립이면 그대로 두세요).' }]; }
+  r.measured = { ...r.measured, static_frames: list, measured_frames: picks, ev_by_frame: got.map((x) => [x.measured.frame, x.params.ev]), face_found: found ? { hits: found.hits, samples: found.samples } : null };
+  r.explain = `${faceNote}${r.explain.replace('한 프레임에서 잰 제안입니다 — 고개 돌림·조명 변화가 큰 샷은 다른 프레임에서도 확인하세요.', `클립 고정 방식입니다: 대표 프레임 ${picks.length}장에서 재어 가운데 값을 골랐고, 렌더는 대표 프레임 ${list.length}장으로 인물 매트와 밝히는 양을 한 번 정해 모든 프레임에 똑같이 씁니다(프레임마다 다시 계산하지 않음 — 인물이 거의 움직이지 않는 인터뷰용).`)}`;
+  return r;
+}
+async function autoExposureAt(project, info, n, { mask = null, transferParams = {} } = {}) {
   const src = project.sources[0];
   const { frames, f, v, center } = await frameAt(src, info, n, 2);
   const warnings = [];
@@ -370,46 +416,59 @@ export async function autoDenoise(project, info, n, { exposure = null, mask = nu
 // ---------------------------------------------------------------- 화이트밸런스(전역)
 // 무채색 후보(채도 |CbCr| < 0.06, 밝기 20~85%) 픽셀의 선형 RGB 평균이 무채색이 되는 색온도·틴트.
 // 후보가 화면의 1% 미만이면 전체 평균(그레이 월드)으로 대신하고 신뢰도 낮음 경고.
-// v3(D-078, 현장 색감 보존): 화면 평균을 회색으로 만들지 않는다(그레이 월드 대체 없음). 무채색 후보(채도 < 0.04, 밝기 25~85%, 채널 안 잘림)가
-// 화면의 3% 이상이고 화면 16칸 중 4칸 이상에 퍼져 있을 때만, 후보의 로그 색 비 중앙값으로 '중립에 필요한 보정'을 재고
-// 현장 색감 = 원래 색 기운의 30%를 남기고 강도 50%로 제안한다(측정 근거가 약한 자동 추정이라 보수적으로). 근거가 없으면 보정을 제안하지 않는다.
-// 제안일 뿐 — 적용·활성은 사용자가(화면은 미리보기 뒤 '적용').
-async function autoWbV3(f, frames, center, color, n) {
-  const p = planesOf(frames[center], f), { kr, kb } = color, kg = 1 - kr - kb;
-  const lr = [], lb = [], cells = new Set();
-  let total = 0;
-  for (let y = 0; y < f.height; y += 2) for (let x = 0; x < f.width; x += 2) {
-    total++;
-    const Y = (p.y[y * f.width + x] - f.yBlack) / f.yScale, ci = Math.floor(y / f.sy) * f.cw + Math.floor(x / f.sx);
-    const cb = (p.u[ci] - f.cZero) / f.cScale, cr = (p.v[ci] - f.cZero) / f.cScale;
-    if (!(Y > 0.25 && Y < 0.85 && Math.hypot(cb, cr) < 0.04)) continue;
-    const Rp = Y + 2 * (1 - kr) * cr, Bp = Y + 2 * (1 - kb) * cb, Gp = (Y - kr * Rp - kb * Bp) / kg;
-    if (Rp >= 0.98 || Gp >= 0.98 || Bp >= 0.98) continue;
-    const R = toLinear(Rp, color), G = toLinear(Gp, color), B = toLinear(Bp, color);
-    if (!(R > 1e-5 && G > 1e-5 && B > 1e-5)) continue;
-    lr.push(Math.log2(R / G)); lb.push(Math.log2(B / G));
-    cells.add(Math.min(3, Math.floor((4 * y) / f.height)) * 4 + Math.min(3, Math.floor((4 * x) / f.width)));
+// v3 자동(2026-11-11 목표 4·6 — engine/wb_auto.mjs): 클립 대표 프레임 5장의 표본으로 '중립까지 필요한 보정'을 잰다.
+//   채도 낮은 후보가 충분하면 그것으로(신뢰도 높음), 없으면(심한 색 치우침) 색 비 분포의 봉우리에서 조명색을 고른다(보통·낮음).
+//   얼굴을 찾으면(Windows 검출기) 피부 색 기운을 무채색 후보에서 빼고 보정 뒤 피부가 붉은 쪽으로 남는지 확인한다.
+//   제안 = 현장 색 기운 15~30% 남김 × 강도 60~100. 화면은 이 값을 바로 적용하고 사용자가 조정한다. 근거가 없으면 값 없이 이유만
+async function autoWbV3(project, info, n, color) {
+  const src = project.sources[0], total = project.clips[0]?.out_frame_exclusive ?? 0;
+  const all = total ? staticFrameList(total) : [n], list = all.length > 5 ? [all[0], all[1], all[3], all[5], all[6]] : all;
+  const bufs = [];
+  let f = null;
+  for (const m of list) { try { const r = await frameAt(src, info, m, 1); bufs.push(r.frames[r.center]); f = r.f; } catch {} }
+  if (!bufs.length) throw new EngineError('DECODE_FAILED', '화이트밸런스 측정용 프레임을 읽지 못했습니다.', 5);
+  // 인물 피부(있을 때만): 검출한 얼굴 타원 안쪽에서 어두운 15%(눈·눈썹·머리카락)를 뺀 색 비 중앙값
+  let skin = null;
+  if (faceDetectorAvailable()) {
+    try {
+      const found = await staticFaceEllipse(bufs.map((b) => ({ y: planesOf(b, f).y, width: f.width, height: f.height, max: f.max })));
+      const core = found && faceCore('ellipse', found.ellipse, f.width, f.height);
+      if (core?.w) {
+        const { kr, kb } = color, kg = 1 - kr - kb, px = [];
+        for (const buf of bufs) {
+          const p = planesOf(buf, f);
+          for (let j = 0; j < core.h; j += 2) for (let i = 0; i < core.w; i += 2) {
+            if (core.a[j * core.w + i] < 0.9) continue;
+            const X = core.x0 + i, Y = core.y0 + j, yy = (p.y[Y * f.width + X] - f.yBlack) / f.yScale, ci = Math.floor(Y / f.sy) * f.cw + Math.floor(X / f.sx);
+            const cb = (p.u[ci] - f.cZero) / f.cScale, cr = (p.v[ci] - f.cZero) / f.cScale;
+            const Rp = yy + 2 * (1 - kr) * cr, Bp = yy + 2 * (1 - kb) * cb, Gp = (yy - kr * Rp - kb * Bp) / kg;
+            if (yy < 0.08 || Rp >= 0.98 || Gp >= 0.98 || Bp >= 0.98) continue;
+            const R = toLinear(Rp, color), G = toLinear(Gp, color), B = toLinear(Bp, color);
+            if (R > 1e-5 && G > 1e-5 && B > 1e-5) px.push([yy, Math.log2(R / G), Math.log2(B / G)]);
+          }
+        }
+        px.sort((a, b) => a[0] - b[0]);
+        const keep = px.slice(Math.floor(0.15 * px.length));
+        const med = (k) => keep.map((x) => x[k]).sort((a, b) => a - b)[keep.length >> 1];
+        if (keep.length >= 200) skin = { lr: med(1), lb: med(2), px: keep.length };
+      }
+    } catch {} // 검출기 실패 → 피부 확인 없이
   }
-  const pct = (100 * lr.length) / total;
-  if (pct < 3 || cells.size < 4) {
-    return { tool: 'wb', params: null, measured: { method: 'none', neutral_candidates_pct: r1(pct), cells: cells.size, frame: n },
-      explain: `화면에서 무채색으로 볼 근거가 부족합니다(후보 ${r1(pct)}%, 퍼진 칸 ${cells.size}/16). 화면 평균으로 맞추면 조명 분위기까지 지워지므로 보정을 제안하지 않습니다. 주 조명을 받는 실제 흰색·회색 물체에 '기준 카드'를 놓고 측정하세요.`,
-      warnings: [{ code: 'WB_NO_EVIDENCE', message: '신뢰할 무채색 근거가 없어 자동 보정을 제안하지 않았습니다.' }] };
-  }
-  const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
-  const linMed = { r: 2 ** med(lr), g: 1, b: 2 ** med(lb) };
-  const needed = neutralFromRgb(linMed);
-  const look = defaultLook(needed), proposal = { reference: { frame: n, box: null, needed: { temperature: needed.temperature, tint: needed.tint }, confidence: 'auto', n_valid: lr.length }, look, strength: 50 };
-  const applied = blockTotal(proposal);
-  return { tool: 'wb', params: proposal, applied, measured: { method: 'neutral-candidates', neutral_candidates_pct: r1(pct), cells: cells.size, needed, frame: n },
-    explain: `무채색 후보(화면의 ${r1(pct)}%, 16칸 중 ${cells.size}칸)의 색 비 중앙값으로 중립까지 색온도 ${needed.temperature}·틴트 ${needed.tint}가 필요하다고 봤습니다. 현장 색감으로 원래 색 기운의 30%를 남기고 강도 50%만 제안합니다(적용 보정 색온도 ${r1(applied.temperature)}·틴트 ${r1(applied.tint)} — 상대값, 켈빈 아님). 후보가 실제로 흰색·회색 물체인지는 알 수 없습니다 — 기준 카드로 확인하면 더 확실합니다.`,
-    warnings: needed.clamped ? [{ code: 'OUT_OF_RANGE', message: '필요한 보정이 조절 범위를 넘습니다. 유색 조명·물체일 수 있습니다.' }] : [] };
+  const est = estimateIlluminant(wbSamples(bufs, f, color), { skin });
+  const measured = { ...est.measured, method: est.method, confidence: est.confidence, frames: list, skin: skin ? { lr: Math.round(skin.lr * 100) / 100, lb: Math.round(skin.lb * 100) / 100, px: skin.px } : null, frame: n };
+  if (!est.ok) return { tool: 'wb', params: null, measured, explain: `${est.warnings[0].message} 화면 평균으로 맞추지는 않습니다.`, warnings: est.warnings };
+  const pr = wbProposal(est, list[list.length >> 1]), applied = blockTotal(pr.params);
+  const how = est.method === 'neutral-candidates' ? `무채색 후보(화면의 ${measured.neutral_candidates_pct}%, 16칸 중 ${measured.cells}칸)` : `같은 색 기운을 가진 넓은 면(표본의 ${measured.cluster_pct}%, 16칸 중 ${measured.cells}칸 — 채도 낮은 후보가 없을 만큼 색이 치우친 영상)`;
+  const conf = { high: '높음', medium: '보통', low: '낮음' }[est.confidence];
+  return { tool: 'wb', params: pr.params, applied, measured: { ...measured, needed: est.needed, keep_look_pct: Math.round(pr.keep * 100), magnitude: pr.magnitude },
+    explain: `대표 프레임 ${bufs.length}장에서 ${how}의 색 비로 중립까지 색온도 ${est.needed.temperature}·틴트 ${est.needed.tint}가 필요하다고 봤습니다(신뢰도 ${conf}${skin ? ', 인물 피부 색 확인 포함' : ''}). 치우침 크기 ${pr.magnitude} → 원래 색 기운의 ${Math.round(pr.keep * 100)}%를 남기고 강도 ${pr.params.strength}%로 적용합니다(적용 보정 색온도 ${r1(applied.temperature)}·틴트 ${r1(applied.tint)} — 상대값, 켈빈 아님). 너무 차갑거나 따뜻하면 '현장 색감'과 '강도'로 조절하고, 실제 흰색·회색 물체가 있으면 기준 카드로 재면 더 정확합니다.`,
+    warnings: est.warnings };
 }
 export async function autoWb(project, info, n, wbParams = {}) {
   const src = project.sources[0];
   const { frames, f, v, center } = await frameAt(src, info, n);
   const color = resolveColor(v, wbParams);
-  if (wbParams.algorithm === WB_ALGORITHM_V3) return autoWbV3(f, frames, center, color, n);
+  if (wbParams.algorithm === WB_ALGORITHM_V3) return autoWbV3(project, info, n, color);
   const { kr, kb } = color, kg = 1 - kr - kb;
   const p = planesOf(frames[center], f);
   const acc = (pred) => {

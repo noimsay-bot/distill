@@ -23,12 +23,16 @@ export const STAB_ALGORITHM_V2 = 'nrs-stabilize-2';
 // v3(D-080): v2 + 보정 제외 구간(의도한 틸트·수동 제외 등)의 세로 보정을 구간 안에서 상수로 — 헤드룸 처리가 제외한 움직임을 다시 바꾸지 않게.
 // 계획 함수는 같고(planStabilizationV2) 이 부분만 다르다. 값이 'nrs-stabilize-2'인 예전 프로젝트는 그대로 재현
 export const STAB_ALGORITHM_V3 = 'nrs-stabilize-3';
-export const isStabV2 = (p) => p?.algorithm === STAB_ALGORITHM_V2 || p?.algorithm === STAB_ALGORITHM_V3;
+// v4(2026-11-11 목표): v3와 같은 계획이되 헤드룸 보호가 기본 꺼짐 — 걷기 세로 흔들림 보정이 먼저다. 보정 결과에서 머리가 잘릴 때 사용자가 켜는 옵션.
+// v2·v3로 저장된 예전 프로젝트는 값이 없으면 예전처럼 켬(재현)
+export const STAB_ALGORITHM_V4 = 'nrs-stabilize-4';
+const V3_FAMILY = [STAB_ALGORITHM_V3, STAB_ALGORITHM_V4];
+export const isStabV2 = (p) => p?.algorithm === STAB_ALGORITHM_V2 || V3_FAMILY.includes(p?.algorithm);
 const HEAD_UP = 0.6; // 얼굴 상자 위로 머리카락·모자: 얼굴 높이 × 0.6
 
 export function validateStabParamsV2(p) {
   const bad = (m) => { throw new EngineError('BAD_PARAM', m, 2); };
-  if (p.algorithm != null && ![STAB_ALGORITHM, STAB_ALGORITHM_V2, STAB_ALGORITHM_V3].includes(p.algorithm)) bad(`algorithm은 ${STAB_ALGORITHM}, ${STAB_ALGORITHM_V2}, ${STAB_ALGORITHM_V3} 중 하나여야 합니다.`);
+  if (p.algorithm != null && ![STAB_ALGORITHM, STAB_ALGORITHM_V2, STAB_ALGORITHM_V3, STAB_ALGORITHM_V4].includes(p.algorithm)) bad(`algorithm은 ${STAB_ALGORITHM}, ${STAB_ALGORITHM_V2}, ${STAB_ALGORITHM_V3}, ${STAB_ALGORITHM_V4} 중 하나여야 합니다.`);
   if (p.exclude_ranges != null) {
     if (!Array.isArray(p.exclude_ranges) || p.exclude_ranges.length > 10000) bad('exclude_ranges는 [[시작 프레임, 끝 프레임], ...] 배열이어야 합니다.');
     for (const r of p.exclude_ranges) if (!Array.isArray(r) || r.length !== 2 || !r.every(Number.isInteger) || r[0] < 0 || r[1] < r[0]) bad('exclude_ranges 구간이 올바르지 않습니다.');
@@ -151,7 +155,7 @@ export function maskTopFn(mask, W, H) {
 
 const MANUAL_PIN = 1e6;
 export function planStabilizationV2(analysis, params, { manualTop = null } = {}) {
-  const p = { mode: 'smooth', smoothing: 1.5, max_crop: 8, vertical: 0, headroom_protect: true, auto_intent: true, heads_absent: false, exclude_ranges: [], ...params };
+  const p = { mode: 'smooth', smoothing: 1.5, max_crop: 8, vertical: 0, headroom_protect: params?.algorithm !== STAB_ALGORITHM_V4, auto_intent: true, heads_absent: false, exclude_ranges: [], ...params };
   validateStabParamsV2(p);
   const vb = (p.vertical || 0) / 100;
   const { width: W, height: H } = analysis;
@@ -223,7 +227,7 @@ export function planStabilizationV2(analysis, params, { manualTop = null } = {})
   // 헤드룸과 같은 연속 좌표(가장자리 = 0, H). 반 화소 기준이면 머리가 맨 위에 닿은(또는 확인 불가) 프레임에서 확대 > 1일 때
   // 크롭 창을 위에 붙여도 0.5(1 − 1/z)px만큼 가장자리 조건과 어긋났고, 0.002H 허용치가 그 어긋남과 실제 손실을 함께 덮었다.
   // 원본 화면 안이면 마지막 반 화소는 재표본이 가장자리 화소를 그대로 쓴다(새 내용 없음)
-  const v3 = p.algorithm === STAB_ALGORITHM_V3, edge = v3 ? 0 : 0.5, tol = v3 ? HEADROOM_EPS : 0.002 * H;
+  const v3 = V3_FAMILY.includes(p.algorithm), edge = v3 ? 0 : 0.5, tol = v3 ? HEADROOM_EPS : 0.002 * H;
   const corners = [[-W / 2 + edge, -H / 2 + edge], [W / 2 - edge, -H / 2 + edge], [-W / 2 + edge, H / 2 - edge], [W / 2 - edge, H / 2 - edge]];
   const fits = ([dx, dy, dr, dl], z) => corners.every(([x, y]) => {
     const s = Math.exp(dl) / z, cr = Math.cos(dr) * s, sr = Math.sin(dr) * s;
@@ -254,7 +258,7 @@ export function planStabilizationV2(analysis, params, { manualTop = null } = {})
   let limitedRanges = [];
   // v3: 세로가 제외된 연속 구간(같은 장면 구간 안). 이 구간의 세로 보정은 상수(고정 크롭 위치)여야 한다 — 시간에 따라 바뀌면 의도한 틸트를 바꾼다
   const fixedRuns = [];
-  if (p.algorithm === STAB_ALGORITHM_V3) for (const [a, b] of segs) for (let i = a; i < b; ) { if (!exd[1][i]) { i++; continue; } let j = i; while (j < b && exd[1][j]) j++; fixedRuns.push([i, j - 1, a, b - 1]); i = j; }
+  if (v3) for (const [a, b] of segs) for (let i = a; i < b; ) { if (!exd[1][i]) { i++; continue; } let j = i; while (j < b && exd[1][j]) j++; fixedRuns.push([i, j - 1, a, b - 1]); i = j; }
   if (heads) {
     for (const h of heads) { hstat[h.src]++; if (h.top != null && h.top < 0) hstat.original_cut++; }
     // 확대는 클립 하나. 헤드룸 때문에 세로 보정을 잃는 단위가 있으면 최대 크롭 안에서 확대를 몇 가지 시험해 잃는 양이 가장 적은 것을 쓴다
@@ -280,7 +284,7 @@ export function planStabilizationV2(analysis, params, { manualTop = null } = {})
   const jitter = corr.reduce((s, c) => s + c[0] ** 2 + c[1] ** 2, 0) / Math.max(1, corr.length);
   const toFrames = (rs) => rs.map(([a, b]) => [unitFrame(a), unitFrame(b)]);
   return {
-    algorithm: p.algorithm === STAB_ALGORITHM_V3 ? STAB_ALGORITHM_V3 : STAB_ALGORITHM_V2, corr, zoom: z, crop_pct: Math.round((1 - 1 / z) * 1000) / 10, units: analysis.units, mean_correction_px: Math.round(Math.sqrt(jitter) * 10) / 10, segments: segs.length,
+    algorithm: v3 ? p.algorithm : STAB_ALGORITHM_V2, corr, zoom: z, crop_pct: Math.round((1 - 1 / z) * 1000) / 10, units: analysis.units, mean_correction_px: Math.round(Math.sqrt(jitter) * 10) / 10, segments: segs.length,
     excluded: { manual: toFrames(manual), auto: auto.map(([a, b, kind]) => [unitFrame(a), unitFrame(b), kind]), long_fail: toFrames(longFails), bridged_fail: toFrames(bridged) },
     headroom: { ...hstat, limited_ranges: toFrames(limitedRanges).slice(0, 200) },
     heads,

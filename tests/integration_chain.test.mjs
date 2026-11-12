@@ -236,7 +236,7 @@ async function fullCheck(t, src, name) {
   const ms = Math.round(performance.now() - t0);
   // 각 효과가 실제로 적용됐는지
   const pl = rep.pipeline.join(' | ');
-  for (const k of ['highpass 80Hz', 'nrs-spectral-attenuation-2', 'nrs-temporal-spatial-2', 'nrs-white-balance-3', 'tracking=shared:masked_exposure', 'nrs-masked-exposure-3', 'nrs-stabilize-3', 'audio:processed']) assert.ok(pl.includes(k), `${k} 없음: ${pl}`);
+  for (const k of ['highpass 80Hz', 'nrs-spectral-attenuation-2', 'nrs-temporal-spatial-2', 'nrs-white-balance-3', 'tracking=shared:masked_exposure', 'nrs-masked-exposure-3', 'nrs-stabilize-4', 'audio:processed']) assert.ok(pl.includes(k), `${k} 없음: ${pl}`);
   assert.equal(rep.video_stats.denoise.frames, N);
   assert.ok(rep.video_stats.exposure.mask_px > 0 && rep.video_stats.exposure.lost_frames >= 2);
   assert.ok(/crop=[1-9]/.test(pl), '흔들림 크롭 0');

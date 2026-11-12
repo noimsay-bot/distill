@@ -464,7 +464,9 @@ export function suggestStab(analysis) {
   const p90 = sorted[Math.floor(0.9 * (sorted.length - 1))] || 0;
   // 프레임당 이동 90% 분위수(원본 px) → 화면 폭 대비. 필드 단위 분석은 한 단계가 반 프레임이라 프레임당으로 맞춘다(D-059)
   const rel = (p90 * (analysis.units === 'field' ? 2 : 1)) / analysis.width;
-  const smoothing = rel > 0.01 ? 2 : rel > 0.004 ? 1.5 : 1;
+  // 걷기(2026-11-11 목표 1): 세로 움직임이 걸음 주기로 되풀이되면 걷기 촬영 값(D-070에서 실제 0156CB로 정한 평활 3초·세로 100)을 제안하고 크롭을 15%까지 허용
+  const walk = detectWalking(analysis);
+  const smoothing = walk.walking ? 3 : rel > 0.01 ? 2 : rel > 0.004 ? 1.5 : 1;
   // 세로 강화(D-062): 먼저 같은 평활로 가로·세로 떨림 폭을 재서 세로가 더 크면(어깨에 메고 걷기) 80, 아니면 40
   // 크롭 한도(D-059): 그 평활 시간으로 매끈하게 했을 때 원래 경로가 평활 경로에서 벗어나는 크기(95% 분위수)를 담을 만큼.
   // planStabilization의 이동 한도(여백 × 0.75)와 같은 식으로 거꾸로 구한다. 예전에는 한 단계 이동량으로만 정해
@@ -490,12 +492,46 @@ export function suggestStab(analysis) {
     return [p95(devs[0]), p95(devs[1])];
   };
   const d0 = deviation(0);
-  const vertical = d0[1] / H > d0[0] / W ? 80 : 40;
+  const vertical = walk.walking ? 100 : d0[1] / H > d0[0] / W ? 80 : 40;
   const vb = vertical / 100;
   const dev = deviation(vb);
   const need = Math.max((2 * dev[0]) / 0.75 / W, (2 * dev[1]) / verticalShare(vb) / H) * 100 * 1.1;
+  const cap = walk.walking ? 15 : 10;
   // 자동 크롭은 10%까지(D-062): 그보다 많이 필요하면 대개 흔들림이 아니라 의도한 큰 움직임(빠른 틸트·패닝)을 따라가지 못하는 것 —
   // 실제 P2 0157WR(책상 → 천장 틸트)은 12.9%로 키워도 떨림이 11.5 → 10.3px만 줄었다. 더 필요하면 사용자가 올린다
-  const max_crop = Math.round(Math.max(3, Math.min(10, need)) * 10) / 10;
-  return { params: { mode: 'smooth', smoothing, max_crop, vertical }, measured: { p90_shift_px: Math.round(p90 * 10) / 10, deviation_p95_px: dev.map((x) => Math.round(x * 10) / 10), vertical_dominant: vertical === 80, needed_crop_pct: Math.round(need * 10) / 10, crop_capped: need > 10, units: analysis.units, count: m.length, cuts: m.filter((x) => x[4]).length - 1 } };
+  const max_crop = Math.round(Math.max(3, Math.min(cap, need)) * 10) / 10;
+  return { params: { mode: 'smooth', smoothing, max_crop, vertical }, measured: { p90_shift_px: Math.round(p90 * 10) / 10, deviation_p95_px: dev.map((x) => Math.round(x * 10) / 10), vertical_dominant: vertical >= 80, needed_crop_pct: Math.round(need * 10) / 10, crop_capped: need > cap, crop_cap_pct: cap, walking: walk.walking, step_hz: walk.step_hz, walk_periodicity: walk.periodicity, units: analysis.units, count: m.length, cuts: m.filter((x) => x[4]).length - 1 } };
+}
+
+// 걷기 판정: 세로 이동(단위당 dy)의 자기상관이 걸음 주기(1.2~2.8Hz)에서 0.3 이상이고, 세로 떨림 RMS가 높이의 0.1% 이상인 구간이 클립의 30% 이상.
+// 2초 창(1초씩 옮김)마다 따로 본다 — 걷다 멈추는 클립도 잡는다. 의도한 틸트(한 방향)는 주기가 없어 걸리지 않는다.
+// 반환 { walking, step_hz(걸음 주기 중앙값), periodicity(걷는 창의 자기상관 중앙값), share(걷는 창 비율) }
+export function detectWalking(analysis) {
+  const m = analysis.motion, H = analysis.height;
+  const rate = (analysis.fps_num && analysis.fps_den ? analysis.fps_num / analysis.fps_den : 29.97) * (analysis.units === 'field' ? 2 : 1);
+  const win = Math.round(2 * rate), hop = Math.max(1, Math.round(rate)), lo = Math.max(2, Math.floor(rate / 2.8)), hi = Math.ceil(rate / 1.2);
+  const none = { walking: false, step_hz: null, periodicity: null, share: 0 };
+  if (m.length < win || hi >= win / 2) return none;
+  const hz = [], per = [];
+  let wins = 0;
+  for (let s = 0; s + win <= m.length; s += hop) {
+    wins++;
+    const x = new Float64Array(win);
+    let mean = 0, cut = false;
+    for (let i = 0; i < win; i++) { if (m[s + i][4] && i) cut = true; x[i] = m[s + i][1]; mean += x[i]; }
+    if (cut) continue;
+    mean /= win;
+    let e = 0;
+    for (let i = 0; i < win; i++) { x[i] -= mean; e += x[i] * x[i]; }
+    // 단위당 이동의 RMS → 걸음 한 번의 위치 진폭 ≈ rms·주기/(2π). 진폭이 높이의 0.1% 아래면 삼각대·손떨림 수준
+    if (e <= 0) continue;
+    let best = 0, lag = 0;
+    for (let k = lo; k <= hi; k++) { let c = 0; for (let i = 0; i + k < win; i++) c += x[i] * x[i + k]; c /= e * ((win - k) / win); if (c > best) { best = c; lag = k; } }
+    const amp = (Math.sqrt(e / win) * lag) / (2 * Math.PI);
+    if (best >= 0.3 && amp >= 0.001 * H) { hz.push(rate / lag); per.push(best); }
+  }
+  const med = (a) => [...a].sort((p, q) => p - q)[a.length >> 1];
+  const share = wins ? hz.length / wins : 0;
+  if (share < 0.3) return { ...none, share: Math.round(share * 100) / 100 };
+  return { walking: true, step_hz: Math.round(med(hz) * 100) / 100, periodicity: Math.round(med(per) * 100) / 100, share: Math.round(share * 100) / 100 };
 }
