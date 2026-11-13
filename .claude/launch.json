@@ -25,6 +25,20 @@
       "port": 4330
     },
     {
+      "name": "card-1113",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "app/server.mjs",
+        "--no-open",
+        "--port",
+        "4341"
+      ],
+      "env": {
+        "LOCALAPPDATA": "C:/Users/Jnote/AppData/Local/Temp/claude/30b0fdad679594dc/d37a0cf5-1fde-4761-9574-2207cd2f6a9b/scratchpad/data4341"
+      },
+      "port": 4341
+    },
+    {
       "name": "app-before",
       "runtimeExecutable": "node",
       "runtimeArgs": [

@@ -271,3 +271,56 @@ test('RESTORED-range 구간 복구 결과(D-109): 구간 프레임 [30,60) 연�
   await assert.rejects(linkRestored({ ...shot, id: 's25', frames: f25, video: [{ file: src25, frames: f25 }] }, out25, { ffprobe: tools.ffprobe, restoreSrcDir }), { code: 'RESTORED_RANGE_FPS' });
   assert.equal(await sha256File(src), before);
 });
+
+test('RESTORED-range-audio 음성만 구간 결과(D-119): 영상은 샷 그대로(위치 옮기지 않음), 음성을 구간 첫 표본 자리까지 늦춰 샷 길이로', async () => {
+  const src = path.join(ctx.dir, 'range_audio_src.mov');
+  assert.equal((await run(tools.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=30000/1001', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '3', '-c:v', 'mpeg2video', '-q:v', '3', '-c:a', 'pcm_s16le', src])).code, 0);
+  const frames = await packets(src);
+  const shot = { id: 'rangeaudio', label: 'RA', source: 'file', hasAudio: true, frames, video: [{ file: src, frames }], channels: [{ role: 'mixed', inputs: [] }], proxy: src };
+  const before = await sha256File(src);
+  const p = createProject('ra');
+  await addSource(p, src);
+  const f = p.clips[0].filters.find((x) => x.id === 'audio_restore');
+  Object.assign(f, { enabled: true, params: { ...f.params, strength: 50 } });
+  Object.assign(p.clips[0], { in_frame: 30, out_frame_exclusive: 60 });
+  const out = path.join(ctx.dir, 'range_audio.wav');
+  await renderProject(p, out, { reportPath: reportPathFor(out) });
+  const link = await linkRestored(shot, out, { ffprobe: tools.ffprobe, restoreSrcDir });
+  assert.equal(link.has_video, false);
+  assert.deepEqual(link.range, { in: 30, out: 60 });
+  assert.equal(link.shift, 0, '영상이 샷 그대로라 위치를 옮기지 않음');
+  const rep = JSON.parse(fs.readFileSync(reportPathFor(out), 'utf8'));
+  assert.equal(link.audio_delay_samples, Math.round(rep.audio_time.media_start_seconds * 48000));
+  assert.ok(Math.abs(link.audio_delay_samples - (30 / (30000 / 1001)) * 48000) <= 1, `늦출 표본 ${link.audio_delay_samples}`);
+  const rs = await restoredShot(shot, link, path.join(ctx.dir, 'rangeaudiodir'), tools);
+  assert.equal(rs.frames, frames);
+  assert.deepEqual(rs.video, shot.video, '영상은 샷 원본');
+  const w = (await decodePcm(rs.channels[0].inputs[0])).channels[0], o = (await decodePcm(out)).channels[0];
+  assert.ok(Math.abs(w.length - Math.round((frames / (30000 / 1001)) * 48000)) <= 1, `채널 길이 ${w.length}`);
+  const d = link.audio_delay_samples;
+  assert.ok(w.subarray(0, d).every((x) => x === 0), '구간 앞은 무음');
+  let maxDiff = 0;
+  for (let i = 0; i < o.length; i++) maxDiff = Math.max(maxDiff, Math.abs(w[d + i] - o[i]));
+  assert.ok(maxDiff < 1e-6, `구간 자리의 표본 = 복구 결과 표본 (차 ${maxDiff})`);
+  assert.ok(w.subarray(d + o.length).every((x) => x === 0), '구간 뒤는 무음');
+  // 출력 위치 = 샷 프레임 그대로(빼지 않음)
+  const r = buildProject([{ shot: { ...rs, name: `rangeaudio_r${link.sha256.slice(0, 8)}` }, kind: 'sync', mltPath: 'C:/x/ra.mlt', range: [35, 54] }], {});
+  assert.equal(r.total, 20);
+  // 미리보기: 샷 프록시 영상 + 늦춘 음성
+  const disp = restoredPreview(shot, out, false, link.sha256.slice(0, 16), d);
+  assert.equal(disp.proxy, src);
+  assert.equal(disp.audioFilter, `adelay=delays=${d}S:all=1`);
+  let st = await proxyState(disp, path.join(ctx.dir, 'preview_ra'), tools);
+  if (!st.file) st = { file: await st.job };
+  const pv = (await decodePcm(st.file)).channels[0];
+  const rms = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += pv[i] * pv[i]; return Math.sqrt(s / (b - a)); };
+  // 표시 전용 AAC라 표본 비교 대신: 구간 앞(0~0.9초)은 무음, 구간 자리(1.1~1.9초)에는 소리
+  assert.ok(rms(0, 43000) < 1e-3, `구간 앞 무음이어야 함 ${rms(0, 43000)}`);
+  // (잡음 제거가 일정한 사인을 잡음으로 보고 줄여 작다 — 앞 무음의 20배 넘게)
+  assert.ok(rms(53000, 91000) > 20 * Math.max(rms(0, 43000), 1e-4), `구간 자리에 소리 ${rms(53000, 91000)}`);
+  // 보고서의 음성 시작이 구간 밖이면 거부
+  fs.writeFileSync(reportPathFor(out), JSON.stringify({ ...rep, audio_time: { ...rep.audio_time, media_start_seconds: 0.2 } }));
+  await assert.rejects(linkRestored(shot, out, { ffprobe: tools.ffprobe, restoreSrcDir }), { code: 'RESTORED_BAD_REPORT' });
+  fs.writeFileSync(reportPathFor(out), JSON.stringify(rep));
+  assert.equal(await sha256File(src), before);
+});

@@ -9,6 +9,7 @@
 //
 // 강도 매핑: σ_luma = strength/100 × 0.06 × (루마 범위), σ_chroma = chroma/100 × 0.06 × (크로마 범위)
 import { planesOf } from './exposure.mjs';
+import { wasmPlanes } from './sad_wasm.mjs';
 import { EngineError } from './tools.mjs';
 
 export const DENOISE_ALGORITHM = 'nrs-temporal-spatial-1';
@@ -170,10 +171,23 @@ export function blockMotion(cur, nb, w, h, { B = BLOCK(w), range = 32, evenY = f
   const II = dc ? new Map([[Q1, integ(Q1)], [Q2, integ(Q2)], [H1, integ(H1)], [H2, integ(H2)], [F1, integ(F1)], [F2, integ(F2)]]) : null;
   // limit: 평균 절대 차가 이 값 이상이면 어차피 쓰지 않는 후보 — 줄 단위로 합이 넘으면 Infinity(값을 쓰는 곳은 limit 미만만 본다).
   // 음이 아닌 수를 더해 가는 합은 줄지 않으므로(부동소수점 덧셈도 단조) 넘은 뒤 끝까지 더해도 limit 미만이 될 수 없다 — 결과 같음(D-113)
+  // WebAssembly SIMD 정수 합(D-118, sad_wasm.mjs): 값 ×16이 정수라 합이 JS와 정확히 같다. 한계는 여유를 두어
+  // 정말 넘은 것만 멈춘다(−1 → Infinity). 끝까지 잰 값이 한계 이상이어도 그대로 돌려주는데, 부르는 곳은 한계 미만만 쓰므로 고르는 결과가 같다
+  //   SIMD 폭(8화소)보다 좁은 줄(16 블록의 1/4 해상도 = 4화소)은 JS가 더 빨라 그쪽으로(실측)
+  const WS = dc ? null : wasmPlanes([Q1, Q2, H1, H2, F1, F2]);
+  // 판마다 메모리 위치(o)를 같은 모양으로 붙인다 — 판 객체 모양이 섞이면 차 계산이 느린 경로로 빠진다(실측)
+  for (const P of [Q1, Q2, H1, H2, F1, F2]) P.o = WS?.offsets.get(P) ?? -1;
+  const wsad = WS?.sad;
   const sadAt = (A, Bp, s, bx, by, dx, dy, limit = Infinity) => {
     const bs = B / s, x0 = bx * bs, y0 = by * bs, x1 = Math.min(A.w, x0 + bs), y1 = Math.min(A.h, y0 + bs);
     if (x1 <= x0 || y1 <= y0) return Infinity;
     if (x0 + dx < 0 || y0 + dy < 0 || x1 + dx > Bp.w || y1 + dy > Bp.h) return Infinity;
+    if (wsad && bs >= 8) {
+      const np = (x1 - x0) * (y1 - y0);
+      const thr = limit === Infinity ? Infinity : limit * np * 16 * (1 + 1e-9) + 1;
+      const T = wsad(A.o + 2 * (y0 * A.w + x0), 2 * A.w, Bp.o + 2 * ((y0 + dy) * Bp.w + x0 + dx), 2 * Bp.w, x1 - x0, y1 - y0, thr);
+      return T < 0 ? Infinity : T / 16 / np;
+    }
     const off = dc ? meanOf(A, II.get(A), x0, y0, x1, y1) - meanOf(Bp, II.get(Bp), x0 + dx, y0 + dy, x1 + dx, y1 + dy) : 0;
     const np = (x1 - x0) * (y1 - y0), aa = A.a, ba = Bp.a, aw = A.w, bw2 = Bp.w;
     let t = 0;
@@ -187,6 +201,27 @@ export function blockMotion(cur, nb, w, h, { B = BLOCK(w), range = 32, evenY = f
   // 1/4 해상도 전부 탐색 후보(모든 블록이 같다 — 블록마다 다시 만들지 않음, 순서는 예전과 같은 dy 바깥·dx 안쪽)
   const QC = new Int32Array((2 * qr + 1) * (2 * qr + 1) * 2);
   { let n = 0; for (let dy = -qr; dy <= qr; dy++) for (let dx = -qr; dx <= qr; dx++) { QC[2 * n] = dx; QC[2 * n + 1] = dy; n++; } }
+  // 1/4 해상도 전부 탐색을 후보 8개씩 한 번에(D-118, sad8): 끝까지 잰 값(한계 없음)이라 pick이 쓰는 값(한계 미만)은 JS와 같다.
+  //   판 밖 후보는 Infinity(sadAt과 같은 범위 조건). SIMD를 못 쓰면 null → 예전처럼 후보마다 sadAt
+  const QV = new Float64Array(QC.length >> 1), QS = 2 * qr + 1;
+  const quarterAll = (bx, by) => {
+    if (!WS) return null;
+    const bs = B / 4, x0 = bx * bs, y0 = by * bs, x1 = Math.min(Q1.w, x0 + bs), y1 = Math.min(Q1.h, y0 + bs);
+    QV.fill(Infinity);
+    if (x1 <= x0 || y1 <= y0) return QV;
+    const np = (x1 - x0) * (y1 - y0), out = WS.out, pa = Q1.o + 2 * (y0 * Q1.w + x0);
+    for (let dy = -qr; dy <= qr; dy++) {
+      if (y0 + dy < 0 || y1 + dy > Q2.h) continue;
+      for (let st = -qr; st <= qr; st += 8) {
+        WS.sad8(pa, 2 * Q1.w, Q2.o + 2 * ((y0 + dy) * Q2.w + x0 + st), 2 * Q2.w, x1 - x0, y1 - y0, 0);
+        for (let j = 0; j < 8 && st + j <= qr; j++) {
+          const dx = st + j;
+          if (x0 + dx >= 0 && x1 + dx <= Q2.w) QV[(dy + qr) * QS + dx + qr] = out[j] / 16 / np;
+        }
+      }
+    }
+    return QV;
+  };
   const cbuf = new Int32Array(32), FOY = evenY ? [-2, 0, 2] : [-1, 0, 1];
   for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
     const k = by * bw + bx;
@@ -201,18 +236,18 @@ export function blockMotion(cur, nb, w, h, { B = BLOCK(w), range = 32, evenY = f
       return m;
     };
     // 후보는 [dx0, dy0, dx1, dy1, …] 평평한 배열, n쌍. 고른 후보의 값은 고를 때 끝까지 잰 값(한계 안 — 예전의 다시 재기와 같은 값)
-    const pick = (cands, n, A, Bp, s) => {
+    const pick = (cands, n, A, Bp, s, pre = null) => {
       let bx0 = 0, by0 = 0, found = false, bv = Infinity, bs = Infinity, bn = Infinity;
       for (let c = 0; c < n; c++) {
         const dx = cands[2 * c], dy = cands[2 * c + 1];
-        const v = sadAt(A, Bp, s, bx, by, dx, dy, bs * 1.02 * (1 + 1e-12) + 1e-9);
+        const v = pre ? pre[c] : sadAt(A, Bp, s, bx, by, dx, dy, bs * 1.02 * (1 + 1e-12) + 1e-9);
         if (!Number.isFinite(v)) continue;
         const nd = near(dx, dy, s);
         if (v < bs * 0.98 || (v <= bs * 1.02 && nd < bn)) { if (v < bs) bs = v; bx0 = dx; by0 = dy; bv = v; found = true; bn = nd; }
       }
       return found ? { best: [bx0, by0], v: bv } : null;
     };
-    let r = B >= 8 ? pick(QC, QC.length >> 1, Q1, Q2, 4) : null;
+    let r = B >= 8 ? pick(QC, QC.length >> 1, Q1, Q2, 4, quarterAll(bx, by)) : null;
     const b0 = r ? 2 * r.best[0] : 0, b1 = r ? 2 * r.best[1] : 0;
     let n = 0;
     for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { cbuf[2 * n] = b0 + ox; cbuf[2 * n + 1] = b1 + oy; n++; }

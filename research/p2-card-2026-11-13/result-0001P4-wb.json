@@ -1,0 +1,211 @@
+{
+  "open": {
+    "ms": 878,
+    "frames": 5701,
+    "video": "h264 1440x1080 yuv420p10le tt 30000/1001"
+  },
+  "auto": {
+    "ms": 618,
+    "params": null,
+    "measured": {
+      "method": "none",
+      "neutral_candidates_pct": 0.9,
+      "cells": 11,
+      "frame": 2851
+    },
+    "warnings": [
+      "WB_NO_EVIDENCE: 신뢰할 무채색 근거가 없어 자동 보정을 제안하지 않았습니다."
+    ],
+    "explain": "화면에서 무채색으로 볼 근거가 부족합니다(후보 0.9%, 퍼진 칸 11/16). 화면 평균으로 맞추면 조명 분위기까지 지워지므로 보정을 제안하지 않습니다. 주 조명을 받는 실제 흰색·회색 물체에 '기준 카드'를 놓고 측정하세요."
+  },
+  "card": {
+    "box": "0.73,0.40,0.12,0.10",
+    "ok": true,
+    "needed": {
+      "temperature": -93.4,
+      "tint": 28.4
+    },
+    "confidence": "high",
+    "n_valid": 83045,
+    "applied": {
+      "temperature": -65.4,
+      "tint": 19.9
+    },
+    "strength": 100,
+    "predicted_clip_pct": 0.1,
+    "warnings": [
+      "WB_REF_STRONG_CAST: 기준 영역 색 기운이 강합니다(보정 크기 97.6). 노란 벽처럼 원래 색이 있는 물체이면 그 색이 지워집니다 — 실제로 흰색·회색인 물체인지 확인하세요."
+    ]
+  },
+  "frames": [
+    {
+      "frame": 684,
+      "ms": 6327,
+      "stats": {
+        "denoise": null,
+        "wb": [
+          {
+            "px": 1555200,
+            "src_clipped_px": 13233,
+            "new_clipped_px": 1203,
+            "sat_boost_px": 8655
+          }
+        ],
+        "exposure": null,
+        "combo": {
+          "px": 97200,
+          "src_clip": 818,
+          "new_wb": 0,
+          "new_final": 252,
+          "crush_new": 0,
+          "face_px": 0,
+          "face_src_clip": 0,
+          "face_new_wb": 0,
+          "face_new_final": 0,
+          "face_y0": 0,
+          "face_y1": 0,
+          "face_cb0": 0,
+          "face_cr0": 0,
+          "face_cb1": 0,
+          "face_cr1": 0,
+          "face_c0": 0,
+          "face_c1": 0,
+          "frames": [
+            [
+              684,
+              0.26,
+              -1
+            ]
+          ]
+        }
+      },
+      "files": {
+        "orig": "f684_orig.png",
+        "processed": "f684_processed.png",
+        "compare": "f684_compare.png"
+      }
+    },
+    {
+      "frame": 2851,
+      "ms": 3930,
+      "stats": {
+        "denoise": null,
+        "wb": [
+          {
+            "px": 1555200,
+            "src_clipped_px": 13022,
+            "new_clipped_px": 1401,
+            "sat_boost_px": 9232
+          }
+        ],
+        "exposure": null,
+        "combo": {
+          "px": 97200,
+          "src_clip": 818,
+          "new_wb": 0,
+          "new_final": 257,
+          "crush_new": 0,
+          "face_px": 0,
+          "face_src_clip": 0,
+          "face_new_wb": 0,
+          "face_new_final": 0,
+          "face_y0": 0,
+          "face_y1": 0,
+          "face_cb0": 0,
+          "face_cr0": 0,
+          "face_cb1": 0,
+          "face_cr1": 0,
+          "face_c0": 0,
+          "face_c1": 0,
+          "frames": [
+            [
+              2851,
+              0.26,
+              -1
+            ]
+          ]
+        }
+      },
+      "files": {
+        "orig": "f2851_orig.png",
+        "processed": "f2851_processed.png",
+        "compare": "f2851_compare.png"
+      }
+    },
+    {
+      "frame": 4846,
+      "ms": 4714,
+      "stats": {
+        "denoise": null,
+        "wb": [
+          {
+            "px": 1555200,
+            "src_clipped_px": 13459,
+            "new_clipped_px": 1233,
+            "sat_boost_px": 9491
+          }
+        ],
+        "exposure": null,
+        "combo": {
+          "px": 97200,
+          "src_clip": 843,
+          "new_wb": 0,
+          "new_final": 268,
+          "crush_new": 0,
+          "face_px": 0,
+          "face_src_clip": 0,
+          "face_new_wb": 0,
+          "face_new_final": 0,
+          "face_y0": 0,
+          "face_y1": 0,
+          "face_cb0": 0,
+          "face_cr0": 0,
+          "face_cb1": 0,
+          "face_cr1": 0,
+          "face_c0": 0,
+          "face_c1": 0,
+          "frames": [
+            [
+              4846,
+              0.28,
+              -1
+            ]
+          ]
+        }
+      },
+      "files": {
+        "orig": "f4846_orig.png",
+        "processed": "f4846_processed.png",
+        "compare": "f4846_compare.png"
+      }
+    }
+  ],
+  "render": {
+    "ms": 72488,
+    "output": "0001P4_wb_2701_3001.mkv",
+    "range": [
+      2701,
+      3001
+    ],
+    "stage_ms": {
+      "validate_quick": 159,
+      "inspect": 1,
+      "setup": 4941,
+      "audio_decode": 595,
+      "audio_removed": 0,
+      "source_hash_before": 19163,
+      "encode": 53648,
+      "verify_output": 5291,
+      "wait_source_hash": 0,
+      "hash_after": 7524,
+      "video_detail": {
+        "decode_wait_ms": 14751,
+        "worker_wait_ms": 33916,
+        "encoder_wait_ms": 2323,
+        "assemble_ms": 56,
+        "assembled_mb": 1334.8,
+        "frame_mb": 4.4
+      }
+    }
+  }
+}

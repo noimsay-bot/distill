@@ -422,7 +422,7 @@ const sepOf = (p) => ({ engine: 'none', strength: 0, mode: 'mask', ...(p.separat
 let audioBuilt = false;
 function renderAudioPanel() {
   const f = audioFilter();
-  for (const id of ['aEnabled', 'aAlgo', 'setNp', 'addBp', 'addEq', 'resetAudio', 'addSk', 'clearSk', 'sepEngine', 'sepMode', 'limitOn', 'limitDb']) $(id).disabled = !f;
+  for (const id of ['aEnabled', 'aAlgo', 'setNp', 'addBp', 'addEq', 'resetAudio', 'addSk', 'clearSk', 'sepEngine', 'sepMode', 'limitOn', 'limitDb', 'ambKeep', 'voicePreset']) $(id).disabled = !f;
   if (!f) { for (const id of ['npBox', 'bpBox', 'eqBox', 'skBox', 'matchBox']) setHtml($(id), '<div class="hint">—</div>'); $('setMatch').disabled = $('clearMatch').disabled = true; return; }
   const p = effP();
   $('aEnabled').checked = f.enabled;
@@ -444,6 +444,11 @@ function renderAudioPanel() {
   $('sepMode').value = sp.mode;
   fillParams('s', SEP_PARAMS, sp);
   for (const id of ['sepMode', 'sr_strength', 'sn_strength']) $(id).disabled = sp.engine === 'none';
+  // 주변 소리 남김(원음 혼합의 dB 보기, 2026-11-13): 빼낸 성분을 (1 − wet) 배로 다시 섞는다 → 20·log10(1 − wet)
+  const wet = p.wet ?? 100, amb = $('ambKeep');
+  amb.value = [...amb.options].some((o) => o.value === String(wet)) ? String(wet) : 'custom';
+  $('ambHint').textContent = wet >= 100 ? '다 뺌' : wet <= 0 ? '원음 그대로' : `빼낸 소리 ${(20 * Math.log10(1 - wet / 100)).toFixed(1)} dB (원음 혼합 ${wet}%)`;
+  $('voicePreset').disabled = !(S.capabilities?.separation?.available);
   const cap = S.capabilities?.separation;
   setHtml($('sepStatus'), cap ? (cap.available ? `<span class="faint">엔진: ${esc(cap.message)}</span>` : `<span style="color:#f1867b">${esc(cap.message)}</span>`) : '');
   fillParams('d', DYN_PARAMS, p);
@@ -542,6 +547,9 @@ $('addEq').onclick = () => setParams({ eq: [...(effP().eq || []), { freq_hz: 300
 $('resetAudio').onclick = () => setParams({ algorithm: 'nrs-spectral-attenuation-2', strength: 0, strength_keyframes: [], wet: 100, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, bypass_ranges: [], attack_ms: 50, release_ms: 300, speech_protect: 50, tonal_suppress: 0, gate: 0, declick: 0, dereverb: 0, thump: 0, match: null, separation: null, level: 0, level_target_db: -26, compress: 0, limit_db: null });
 $('sepEngine').onchange = () => setParams({ separation: $('sepEngine').value === 'none' ? null : { ...sepOf(effP()), engine: $('sepEngine').value } });
 $('sepMode').onchange = () => setParams({ separation: { ...sepOf(effP()), mode: $('sepMode').value } });
+$('ambKeep').onchange = () => { if ($('ambKeep').value !== 'custom') setParams({ wet: Number($('ambKeep').value) }); };
+// 음성만 강조(2026-11-13 사용자 청취): 분리 80(마스크) + 겹친 억제 끔 + 주변 소리 −18dB. 다른 값(하이패스·톤 억제·톤 맞추기…)은 그대로
+$('voicePreset').onclick = () => setParams({ separation: { ...sepOf(effP()), engine: 'dfn3', strength: 80, mode: 'mask' }, strength: 0, strength_keyframes: [], gate: 0, wet: 87 });
 $('limitOn').onchange = () => setParams({ limit_db: $('limitOn').checked ? Math.min(0, Math.max(-20, Number($('limitDb').value) || -1)) : null });
 $('limitDb').onchange = () => { if ($('limitOn').checked) setParams({ limit_db: Math.min(0, Math.max(-20, Number($('limitDb').value) || -1)) }); };
 $('aEnabled').onchange = () => sendFilter({ enabled: $('aEnabled').checked });

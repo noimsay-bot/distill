@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EngineError, requireTool, run } from './tools.mjs';
 import { mp4VideoTiming } from './mp4_timing.mjs';
+import { mkvVideoTiming } from './mkv_timing.mjs';
 
 const ratio = (s) => {
   const [a, b] = String(s || '0/0').split('/').map(Number);
@@ -109,6 +110,11 @@ async function decodedTimestamps(file, { signal } = {}) {
 async function packetTimingVfr(file, format, stream) {
   if (String(format?.format_name || '').split(',').includes('mov')) {
     const t = mp4VideoTiming(file, stream.id);
+    if (t) return t.vfr;
+  }
+  // MKV/WebM는 블록 머리만 읽어 같은 판정(D-117). MTS(MPEG-TS)는 색인이 없어 지름길이 없다 — 전체 읽기 그대로
+  if (String(format?.format_name || '').split(',').includes('matroska')) {
+    const t = mkvVideoTiming(file);
     if (t) return t.vfr;
   }
   return variablePacketTiming(file, stream);

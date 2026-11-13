@@ -27,7 +27,7 @@
   const media = (c) => {
     const k = c.restored?.sha256.slice(0, 16);
     if (!k) return { key: c.name, url: `/api/proxy/${c.name}` };
-    return c.restored.has_video ? { key: 'r' + k, url: `/api/restored-proxy/${k}` } : { key: `r${k}_${c.name}`, url: `/api/restored-proxy/${k}?shot=${encodeURIComponent(c.name)}` };
+    return c.restored.has_video ? { key: 'r' + k, url: `/api/restored-proxy/${k}` } : { key: `r${k}_${c.name}`, url: `/api/restored-proxy/${k}?shot=${encodeURIComponent(c.name)}${c.restored.audio_delay_samples ? `&delay=${c.restored.audio_delay_samples}` : ''}` };
   };
 
   // ---------------------------------------------------------------- 시퀀스 상태 + 되돌리기
@@ -38,7 +38,8 @@
   const saveTracks = () => { store.set('nrs.tracks', T); applyMonitorGains(); draw(); };
   const len = (c) => c.out - c.in + 1;
   // 구간 복구 결과(D-109): 복구 파일 0초 = 샷 프레임 range.in — 재생 미디어 안 위치 = 샷 프레임 − off
-  const off = (c) => c?.restored?.range?.in || 0;
+  //   음성만 구간 결과(D-119)는 shift 0(영상은 샷 그대로, 음성을 늦춰 샷 길이로)
+  const off = (c) => c?.restored?.shift ?? c?.restored?.range?.in ?? 0;
   const inRange = (c, r) => !r || (c.in >= r.in && c.out < r.out);
   const total = () => Q.clips.reduce((s, c) => s + len(c), 0);
   const startOf = (i) => Q.clips.slice(0, i).reduce((s, c) => s + len(c), 0);

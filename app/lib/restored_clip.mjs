@@ -4,7 +4,9 @@
 //   영상 패킷 수·음성 길이 = 복구한 원본, 음성 채널 수 = 샷인지 확인한다. 하나라도 다르면 연결하지 않는다.
 // - 구간 렌더(D-107, 보고서 range_frames.full = false) 연결(D-109): 영상 패킷 수 = 구간 프레임 수, 음성 길이 = 구간 길이(원본 음성 끝에서는 거기까지).
 //   복구 원본이 타임라인과 같은 29.97 고정 간격일 때만(원본 프레임 = 샷 프레임). 연결 정보 range = 샷 프레임 [in, out) — 그 안에 다 들어가는 클립만 쓰고,
-//   출력·재생 때 클립 in/out에서 range.in을 뺀다. 음성만 구간 렌더한 결과는 아직 연결하지 않는다.
+//   출력·재생 때 클립 in/out에서 shift(= range.in)를 뺀다.
+//   음성만 구간 렌더한 결과(.wav, D-119): 영상은 샷 그대로라 위치를 옮기지 않는다(shift 0) — 대신 음성을 구간 첫 표본 자리까지 표본 단위로 늦춰
+//   샷 전체 길이의 채널로 만든다(앞뒤는 무음, 클립은 구간 안만 쓸 수 있어 들리지 않음). 늦출 표본 수 = 보고서 audio_time(처리 음성 첫 표본의 미디어 시각) × 표본율.
 // - 출력할 때: 연결 당시 크기·수정 시각이 다르면 SHA-256을 다시 계산해 바뀐 파일은 거부한다.
 // - 타임라인용 샷 사본: 영상 = 복구 파일(음성만 복구한 .wav면 원본 영상), 채널 = 복구 파일 음성을 채널별 WAV로(32비트 부동소수점, 샘플 그대로).
 //   원본 샷과 같은 배치 규칙(shotxml.mjs)을 그대로 쓴다. 원본 파일은 읽지도 바꾸지도 않는다.
@@ -68,13 +70,19 @@ export async function linkRestored(shot, file, { ffprobe, restoreSrcDir }) {
   const rf = report.range_frames;
   let range = null;
   if (rf && rf.full === false) {
-    if (!hasVideo) fail('RESTORED_RANGE_AUDIO_ONLY', '음성만 구간 렌더한 결과는 아직 타임라인에 연결하지 않습니다. 샷 전체를 렌더하거나 영상 효과를 켜서 구간 렌더하세요.');
     const sv = (await inspect(srcPath)).video[0];
     if (!sv || Math.abs(sv.fps_num / sv.fps_den - FPS) > 1e-6) fail('RESTORED_RANGE_FPS', `복구 원본이 29.97 고정 간격이 아니라(${sv ? `${sv.fps_num}/${sv.fps_den}` : '영상 없음'}) 구간 결과를 샷 프레임에 맞출 수 없습니다. 샷 전체를 렌더하세요.`);
     if (!(Number.isInteger(rf.in) && Number.isInteger(rf.out_exclusive) && rf.in >= 0 && rf.out_exclusive > rf.in && rf.out_exclusive <= shot.frames)) fail('RESTORED_BAD_REPORT', `보고서의 구간(${rf.in}~${rf.out_exclusive})이 샷(${shot.frames}프레임)과 맞지 않습니다.`);
     range = { in: rf.in, out: rf.out_exclusive };
-    const n = await countVideoPackets(ffprobe, file);
-    if (n !== range.out - range.in) fail('RESTORED_FRAMES', `구간 복구 결과 영상 프레임 수(${n})가 구간(${range.out - range.in})과 다릅니다.`);
+    if (hasVideo) {
+      const n = await countVideoPackets(ffprobe, file);
+      if (n !== range.out - range.in) fail('RESTORED_FRAMES', `구간 복구 결과 영상 프레임 수(${n})가 구간(${range.out - range.in})과 다릅니다.`);
+    } else {
+      // 음성만: 처리 음성 첫 표본의 미디어 시각이 구간 시작 근처여야 한다(음성이 구간보다 늦게 시작하면 그 자리) — 그 자리까지 늦춘다
+      const at = Number(report.audio_time?.media_start_seconds), sr = info.audio[0]?.sample_rate;
+      if (!(Number.isFinite(at) && sr > 0 && at >= range.in / FPS - 1 / sr && at < range.out / FPS)) fail('RESTORED_BAD_REPORT', '보고서에 음성 구간 시작 시각이 없거나 구간과 맞지 않습니다.');
+      range.audio_delay_samples = Math.max(0, Math.round(at * sr));
+    }
   } else if (hasVideo) {
     const [n, m] = [await countVideoPackets(ffprobe, file), await countVideoPackets(ffprobe, srcPath)];
     if (n !== m) fail('RESTORED_FRAMES', `복구 결과 영상 프레임 수(${n})가 복구한 원본(${m})과 다릅니다. 샷 전체를 렌더한 결과만 넣을 수 있습니다.`);
@@ -93,7 +101,7 @@ export async function linkRestored(shot, file, { ffprobe, restoreSrcDir }) {
   } else if (!hasVideo) fail('RESTORED_NO_VIDEO', '복구 결과에 영상도 음성도 없습니다.');
   const st = fs.statSync(file);
   return {
-    file, sha256, size: st.size, mtime_ms: Math.round(st.mtimeMs), report: reportPath, has_video: hasVideo, frames: shot.frames, ...(range && { range }),
+    file, sha256, size: st.size, mtime_ms: Math.round(st.mtimeMs), report: reportPath, has_video: hasVideo, frames: shot.frames, ...(range && { range: { in: range.in, out: range.out }, shift: hasVideo ? range.in : 0 }), ...(range?.audio_delay_samples != null && { audio_delay_samples: range.audio_delay_samples }),
     effects: (report.filters || []).filter((f) => f.enabled).map((f) => f.id), linked_at: new Date().toISOString(),
   };
 }
@@ -108,7 +116,8 @@ export async function verifyLink(link) {
 
 // 편집 모드 재생(표시 전용, browser_proxy.mjs serveProxy에 넘기는 모양). 원본 프록시와 같은 2채널 배치로 듣게 한다:
 // 미리보기 채널 c = 샷 채널 c(P2 카드 프록시는 CH1·CH2). 영상이 있는 결과는 그 파일 그대로, 음성만(.wav)이면 영상 = 샷 프록시, 음성 = 복구 파일
-export function restoredPreview(shot, file, hasVideo, key) {
+// delay = 음성만 구간 결과의 늦출 표본 수(D-119) — 샷 프록시 영상과 같은 자리에서 들리게
+export function restoredPreview(shot, file, hasVideo, key, delay = 0) {
   if (hasVideo) return { id: `restored_${key}`, proxy: file };
   if (!shot.proxy) return null;
   let audioFilter;
@@ -116,6 +125,7 @@ export function restoredPreview(shot, file, hasVideo, key) {
     const used = usedChannels(shot);
     audioFilter = 'pan=stereo|' + [0, 1].map((c) => (used.includes(c) ? `c${c}=c${used.indexOf(c)}` : `c${c}=0*c0`)).join('|');
   }
+  if (delay > 0) audioFilter = [audioFilter, `adelay=delays=${delay}S:all=1`].filter(Boolean).join(',');
   return { id: `restored_${key}`, proxy: shot.proxy, audio: file, audioFilter };
 }
 
@@ -127,7 +137,9 @@ export async function restoredShot(shot, link, dir, { ffmpeg }) {
   fs.mkdirSync(out, { recursive: true });
   const used = usedChannels(shot);
   // 구간 결과(D-109): 사본은 구간 길이의 샷 — 출력은 클립 in/out에서 range.in을 뺀 위치를 쓴다(buildSequence)
-  const frames = link.range ? link.range.out - link.range.in : shot.frames;
+  // 음성만 구간 결과(D-119)는 샷 전체 길이 — 음성을 audio_delay_samples만큼 늦춰 채운다
+  const frames = link.range && link.has_video ? link.range.out - link.range.in : shot.frames;
+  const delay = !link.has_video && link.audio_delay_samples > 0 ? `adelay=delays=${link.audio_delay_samples}S:all=1,` : '';
   const sec = (frames / FPS).toFixed(6);
   const inputs = [];
   for (const [k, ch] of used.entries()) {
@@ -135,7 +147,7 @@ export async function restoredShot(shot, link, dir, { ffmpeg }) {
     if (!fs.existsSync(wav)) {
       const tmp = `${wav}.part.wav`;
       // P2: 복구 파일 채널 k만(샘플 그대로). 일반 카메라: 원본 경로(prepareFileAudio)와 같이 모노로 합침
-      const af = shot.source === 'file' ? ['-af', 'apad', '-ac', '1'] : ['-af', `pan=mono|c0=c${k},apad`];
+      const af = shot.source === 'file' ? ['-af', `${delay}apad`, '-ac', '1'] : ['-af', `pan=mono|c0=c${k},${delay}apad`];
       const r = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-i', link.file, '-map', '0:a:0', ...af, '-t', sec, '-ar', '48000', '-c:a', 'pcm_f32le', tmp]);
       if (r.code !== 0) { fs.rmSync(tmp, { force: true }); throw new EngineError('RESTORED_AUDIO_FAILED', `복구 결과 음성을 채널로 나누지 못했습니다: ${r.stderr.slice(-300)}`, 5); }
       fs.renameSync(tmp, wav);

@@ -1,0 +1,235 @@
+{
+  "open": {
+    "ms": 21080,
+    "frames": 6849,
+    "video": "h264 1440x1080 yuv420p10le tt 30000/1001"
+  },
+  "face": {
+    "ms": 63332,
+    "keyframes": 430,
+    "confidence": 99,
+    "feather": 100,
+    "expand": 80,
+    "lost": [
+      [
+        6784,
+        6848
+      ]
+    ],
+    "warnings": [
+      "얼굴을 놓친 구간 1곳(6784~6848 프레임): 마지막 위치를 유지했습니다. 그 구간에서 마스크를 확인하고 직접 고치세요."
+    ]
+  },
+  "auto": {
+    "ms": 959,
+    "params": {
+      "algorithm": "nrs-masked-exposure-3",
+      "ev": 0.5,
+      "shadows": 0,
+      "midtones": 0,
+      "contrast": 0,
+      "saturation": 0,
+      "feather": 50,
+      "expand": 76,
+      "mix": 100,
+      "relight": 90,
+      "skin_mask": 100,
+      "shading": 50,
+      "highlight": 50,
+      "target_pct": 42,
+      "max_ev": 1.5,
+      "region_mode": "fixed",
+      "region_frame": 3425,
+      "reference_frame": 3425,
+      "adaptation_sec": 1.5
+    },
+    "measured": {
+      "skin_px": 77915,
+      "skin_lit_pct": 61.7,
+      "skin_shade_pct": 31.9,
+      "skin_mid_pct": 45.6,
+      "skin_specular_pct": 82.7,
+      "shade_stops": 1.7,
+      "background_median_pct": 48.4,
+      "dark_scene": false,
+      "face_noise_sigma_pct": 0.9,
+      "target_pct": 42,
+      "max_ev": 1.5,
+      "frame": 3425
+    },
+    "warnings": [],
+    "explain": "피부로 판단한 77915픽셀(눈·머리카락 등 어두운 10%·반사 2% 뺌)에서 밝은 면 61.7% · 그늘 면 31.9%(차이 1.7스톱). 밝은 면은 목표(42%) 근처라 그늘 면만 채웁니다: +0.5 스톱 + 채움광 90%(밝은 면은 거의 그대로). 명암 보존 50%로 코·볼 그늘은 남깁니다. 한 프레임에서 잰 제안입니다 — 고개 돌림·조명 변화가 큰 샷은 다른 프레임에서도 확인하세요."
+  },
+  "frames": [
+    {
+      "frame": 822,
+      "ms": 49931,
+      "stats": {
+        "denoise": null,
+        "wb": null,
+        "exposure": {
+          "frames": 0,
+          "mask_px": 83071,
+          "crushed_px": 1,
+          "src_clipped_px": 0,
+          "new_clipped_px": 0,
+          "lost_frames": 0
+        },
+        "combo": {
+          "px": 97200,
+          "src_clip": 1134,
+          "new_wb": 0,
+          "new_final": 0,
+          "crush_new": 0,
+          "face_px": 5197,
+          "face_src_clip": 0,
+          "face_new_wb": 0,
+          "face_new_final": 0,
+          "face_y0": 1044.3026706059854,
+          "face_y1": 1102.6750579027764,
+          "face_cb0": -84.91104594330481,
+          "face_cr0": 225.6324535679377,
+          "face_cb1": -85.89247311828088,
+          "face_cr1": 232.90909090909153,
+          "face_c0": 643.0398702594612,
+          "face_c1": 641.7081120535104,
+          "frames": [
+            [
+              822,
+              0,
+              0
+            ]
+          ]
+        }
+      },
+      "files": {
+        "orig": "f822_orig.png",
+        "processed": "f822_processed.png",
+        "compare": "f822_compare.png"
+      }
+    },
+    {
+      "frame": 3425,
+      "ms": 3462,
+      "stats": {
+        "denoise": null,
+        "wb": null,
+        "exposure": {
+          "frames": 0,
+          "mask_px": 83071,
+          "crushed_px": 0,
+          "src_clipped_px": 0,
+          "new_clipped_px": 0,
+          "lost_frames": 0
+        },
+        "combo": {
+          "px": 97200,
+          "src_clip": 2586,
+          "new_wb": 0,
+          "new_final": 4,
+          "crush_new": 0,
+          "face_px": 5197,
+          "face_src_clip": 5,
+          "face_new_wb": 0,
+          "face_new_final": 3,
+          "face_y0": 1269.115048715303,
+          "face_y1": 1320.4214628202185,
+          "face_cb0": -120.04301075268867,
+          "face_cr0": 263.89442815249595,
+          "face_cb1": -122.01661779081162,
+          "face_cr1": 270.3421309872961,
+          "face_c0": 658.4706503155212,
+          "face_c1": 656.9467392595932,
+          "frames": [
+            [
+              3425,
+              0,
+              0.06
+            ]
+          ]
+        }
+      },
+      "files": {
+        "orig": "f3425_orig.png",
+        "processed": "f3425_processed.png",
+        "matte": "f3425_matte.png",
+        "compare": "f3425_compare.png"
+      }
+    },
+    {
+      "frame": 5822,
+      "ms": 4277,
+      "stats": {
+        "denoise": null,
+        "wb": null,
+        "exposure": {
+          "frames": 0,
+          "mask_px": 83071,
+          "crushed_px": 1,
+          "src_clipped_px": 0,
+          "new_clipped_px": 0,
+          "lost_frames": 0
+        },
+        "combo": {
+          "px": 97200,
+          "src_clip": 2398,
+          "new_wb": 0,
+          "new_final": 3,
+          "crush_new": 0,
+          "face_px": 5197,
+          "face_src_clip": 2,
+          "face_new_wb": 0,
+          "face_new_final": 3,
+          "face_y0": 1257.5650346310626,
+          "face_y1": 1308.2486563869618,
+          "face_cb0": -107.57478005865218,
+          "face_cr0": 247.76246334310986,
+          "face_cb1": -108.73020527859344,
+          "face_cr1": 253.42521994135123,
+          "face_c0": 641.0858170182819,
+          "face_c1": 639.9390945346543,
+          "frames": [
+            [
+              5822,
+              0,
+              0.06
+            ]
+          ]
+        }
+      },
+      "files": {
+        "orig": "f5822_orig.png",
+        "processed": "f5822_processed.png",
+        "compare": "f5822_compare.png"
+      }
+    }
+  ],
+  "render": {
+    "ms": 64741,
+    "output": "006422_expo_3275_3575.mkv",
+    "range": [
+      3275,
+      3575
+    ],
+    "stage_ms": {
+      "validate_quick": 213,
+      "inspect": 1,
+      "setup": 5932,
+      "audio_decode": 586,
+      "audio_removed": 0,
+      "source_hash_before": 18864,
+      "encode": 43167,
+      "verify_output": 5219,
+      "wait_source_hash": 0,
+      "hash_after": 9002,
+      "video_detail": {
+        "decode_wait_ms": 7553,
+        "worker_wait_ms": 6839,
+        "encoder_wait_ms": 2176,
+        "assemble_ms": 7,
+        "assembled_mb": 1334.8,
+        "frame_mb": 4.4
+      }
+    }
+  }
+}

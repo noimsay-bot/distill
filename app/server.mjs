@@ -332,7 +332,7 @@ async function buildSequence(body) {
       const rs = await restoredShot(shot, c.restored, shotDir(shot), { ffmpeg: FFMPEG });
       rememberRestored(c.restored);
       const { mltPath } = await shotForTimeline(rs, kind, { channels: body.tracks || null });
-      const off = r ? r.in : 0;
+      const off = r ? (c.restored.shift ?? r.in) : 0; // 음성만 구간 결과는 0(D-119)
       items.push({ shot: { ...rs, name: `${shot.id}_r${c.restored.sha256.slice(0, 8)}` }, kind: 'sync', analysis: state.analysis[shot.id], mltPath, range: [a - off, b - off], caption: `${i + 1}. ${shot.label} (복구)` });
       continue;
     }
@@ -726,7 +726,9 @@ const server = http.createServer(async (req, res) => {
     if (rproxy) {
       const f = restoredFiles[rproxy[1]], audioOnly = url.searchParams.get('shot');
       const shot = audioOnly ? state.lib?.shot(audioOnly) : null;
-      const disp = f && fs.existsSync(f) && (audioOnly ? shot && restoredPreview(shot, f, false, rproxy[1]) : restoredPreview(null, f, true, rproxy[1]));
+      const delay = Number(url.searchParams.get('delay') || 0); // 음성만 구간 결과의 늦출 표본 수(D-119)
+      if (!(Number.isInteger(delay) && delay >= 0 && delay < 48000 * 86400 * 4)) return send(res, 400, { error: 'delay가 올바르지 않습니다.' });
+      const disp = f && fs.existsSync(f) && (audioOnly ? shot && restoredPreview(shot, f, false, rproxy[1], delay) : restoredPreview(null, f, true, rproxy[1]));
       return serveProxy(req, res, disp || null, path.join(DATA_DIR, 'preview'), { ffmpeg: FFMPEG, ffprobe: FFPROBE });
     }
     const proxy = p.match(/^\/api\/proxy\/([A-Za-z0-9]+)$/);

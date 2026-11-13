@@ -438,6 +438,10 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
             <select id="sepMode" title="원본에 쓰는 방법"><option value="mask">마스크 — 원본에서 깎기만 (권장)</option><option value="direct">직접 — 엔진 출력 그대로 (연구)</option></select></div>
           <div id="sepParams"></div>
           <div class="small" id="sepStatus"></div>
+          <div class="param"><label for="ambKeep"><span>주변 소리 남김</span><span class="hint" id="ambHint"></span></label>
+            <div class="pdesc">처리로 빼낸 소리(원본 − 처리 결과 = 실제로 녹음된 주변 소리)를 이만큼 줄여 다시 섞습니다. 다 빼면 목소리가 어색할 수 있어 현장감을 조금 남길 때 씁니다. 원음 혼합(wet)과 같은 값입니다 — 소리를 만들지 않습니다.</div>
+            <div class="row" style="flex-wrap:wrap"><select id="ambKeep"><option value="100">끔 (다 뺌)</option><option value="97">−30 dB (거의 안 들림)</option><option value="94">−24 dB (살짝)</option><option value="87">−18 dB (조금)</option><option value="75">−12 dB (분명히)</option><option value="50">−6 dB (많이)</option><option value="custom" disabled>직접 값</option></select>
+              <button class="tools" id="voicePreset" title="학습형 분리 80(마스크)을 켜고, 겹친 억제(잡음 감쇠·말 사이 게이트)를 끄고, 주변 소리를 −18dB 남깁니다. 하이패스·톤 억제·톤 맞추기 등 다른 값은 그대로.">음성만 강조</button></div></div>
           <div id="aParams"></div>
           <div class="sect">음량 (분리·잡음 감소 뒤, 원음 혼합 앞)</div>
           <div class="pdesc">셋 다 따로 켭니다. 넓은 대역 음량만 바꾸고 소리를 만들지 않습니다. 원음 혼합 0%·바이패스 구간은 원본 그대로입니다.</div>

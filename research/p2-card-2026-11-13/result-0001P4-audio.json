@@ -1,0 +1,460 @@
+{
+  "ch1": {
+    "floor_db": -58.7,
+    "speech_db": -39.2,
+    "speech_minus_floor_db": 19.5,
+    "lufs": -43.1
+  },
+  "auto": {
+    "params": {
+      "algorithm": "nrs-spectral-attenuation-2",
+      "strength": 56,
+      "highpass_hz": 80,
+      "wet": 100,
+      "speech_protect": 50,
+      "noise_profile": {
+        "start_sec": 125.9,
+        "end_sec": 126.9
+      },
+      "tonal_suppress": 80,
+      "declick": 60,
+      "gate": 50,
+      "eq": [
+        {
+          "freq_hz": 250,
+          "gain_db": -1,
+          "q": 1
+        }
+      ]
+    },
+    "measured": {
+      "noise_floor_dbfs": -47.1,
+      "speech_level_dbfs": -31.6,
+      "snr_db": 15.5,
+      "analyzed_sec": 180,
+      "channels": [
+        1
+      ],
+      "tonal_peaks": [
+        {
+          "hz": 14777,
+          "db": 14.4
+        },
+        {
+          "hz": 240,
+          "db": 13.4
+        },
+        {
+          "hz": 15252,
+          "db": 13.3
+        },
+        {
+          "hz": 674,
+          "db": 10.3
+        },
+        {
+          "hz": 211,
+          "db": 9.6
+        },
+        {
+          "hz": 270,
+          "db": 8.3
+        },
+        {
+          "hz": 14555,
+          "db": 7.1
+        },
+        {
+          "hz": 15146,
+          "db": 6.5
+        }
+      ],
+      "tone": {
+        "presence_deficit_db": 2.1,
+        "boom_excess_db": 4.4
+      }
+    }
+  },
+  "variants": {
+    "v0_original": {
+      "ms": 455,
+      "params": null,
+      "pipeline": null,
+      "lag_samples": 122,
+      "si_sdr_db": -8.3,
+      "timbre_vs_ch1_db": 3.4,
+      "floor_db": -45.9,
+      "speech_db": -33.5,
+      "speech_minus_floor_db": 12.4,
+      "lufs": -37.4
+    },
+    "v1_auto": {
+      "ms": 40820,
+      "params": {
+        "algorithm": "nrs-spectral-attenuation-2",
+        "strength": 56,
+        "highpass_hz": 80,
+        "wet": 100,
+        "speech_protect": 50,
+        "noise_profile": {
+          "start_sec": 125.9,
+          "end_sec": 126.9
+        },
+        "tonal_suppress": 80,
+        "declick": 60,
+        "gate": 50,
+        "eq": [
+          {
+            "freq_hz": 250,
+            "gain_db": -1,
+            "q": 1
+          }
+        ]
+      },
+      "pipeline": null,
+      "lag_samples": 123,
+      "si_sdr_db": -7.9,
+      "timbre_vs_ch1_db": 4.3,
+      "floor_db": -59.2,
+      "speech_db": -35.9,
+      "speech_minus_floor_db": 23.3,
+      "lufs": -39.4
+    },
+    "v2_auto_match": {
+      "ms": 56833,
+      "params": {
+        "algorithm": "nrs-spectral-attenuation-2",
+        "strength": 56,
+        "highpass_hz": 80,
+        "wet": 100,
+        "speech_protect": 50,
+        "noise_profile": {
+          "start_sec": 125.9,
+          "end_sec": 126.9
+        },
+        "tonal_suppress": 80,
+        "declick": 60,
+        "gate": 50,
+        "eq": [
+          {
+            "freq_hz": 250,
+            "gain_db": -1,
+            "q": 1
+          }
+        ],
+        "match": {
+          "ref_path": "C:\\Users\\Jnote\\Desktop\\news-editor\\p2-test\\20261113\\0001P4_ch1.wav",
+          "ref_channel": 0,
+          "amount": 100,
+          "level": true
+        }
+      },
+      "pipeline": null,
+      "lag_samples": 122,
+      "si_sdr_db": -6.8,
+      "timbre_vs_ch1_db": 2.1,
+      "floor_db": -66.9,
+      "speech_db": -42.8,
+      "speech_minus_floor_db": 24.1,
+      "lufs": -46.5
+    },
+    "v3_auto_dereverb_match": {
+      "ms": 101616,
+      "params": {
+        "algorithm": "nrs-spectral-attenuation-2",
+        "strength": 56,
+        "highpass_hz": 80,
+        "wet": 100,
+        "speech_protect": 50,
+        "noise_profile": {
+          "start_sec": 125.9,
+          "end_sec": 126.9
+        },
+        "tonal_suppress": 80,
+        "declick": 60,
+        "gate": 50,
+        "eq": [
+          {
+            "freq_hz": 250,
+            "gain_db": -1,
+            "q": 1
+          }
+        ],
+        "dereverb": 50,
+        "match": {
+          "ref_path": "C:\\Users\\Jnote\\Desktop\\news-editor\\p2-test\\20261113\\0001P4_ch1.wav",
+          "ref_channel": 0,
+          "amount": 100,
+          "level": true
+        }
+      },
+      "pipeline": null,
+      "lag_samples": 122,
+      "si_sdr_db": -6.7,
+      "timbre_vs_ch1_db": 2.2,
+      "floor_db": -65.8,
+      "speech_db": -43.8,
+      "speech_minus_floor_db": 22,
+      "lufs": -47.5
+    },
+    "v4_dfn_match": {
+      "ms": 210247,
+      "params": {
+        "algorithm": "nrs-spectral-attenuation-2",
+        "strength": 56,
+        "highpass_hz": 80,
+        "wet": 100,
+        "speech_protect": 50,
+        "noise_profile": {
+          "start_sec": 125.9,
+          "end_sec": 126.9
+        },
+        "tonal_suppress": 80,
+        "declick": 60,
+        "gate": 50,
+        "eq": [
+          {
+            "freq_hz": 250,
+            "gain_db": -1,
+            "q": 1
+          }
+        ],
+        "separation": {
+          "engine": "dfn3",
+          "strength": 80,
+          "mode": "mask"
+        },
+        "match": {
+          "ref_path": "C:\\Users\\Jnote\\Desktop\\news-editor\\p2-test\\20261113\\0001P4_ch1.wav",
+          "ref_channel": 0,
+          "amount": 100,
+          "level": true
+        }
+      },
+      "pipeline": null,
+      "lag_samples": 122,
+      "si_sdr_db": -5.6,
+      "timbre_vs_ch1_db": 2.7,
+      "floor_db": -87.4,
+      "speech_db": -45.4,
+      "speech_minus_floor_db": 42,
+      "lufs": -48.9
+    },
+    "v5_dfn_dereverb_match": {
+      "ms": 74290,
+      "params": {
+        "algorithm": "nrs-spectral-attenuation-2",
+        "strength": 56,
+        "highpass_hz": 80,
+        "wet": 100,
+        "speech_protect": 50,
+        "noise_profile": {
+          "start_sec": 125.9,
+          "end_sec": 126.9
+        },
+        "tonal_suppress": 80,
+        "declick": 60,
+        "gate": 50,
+        "eq": [
+          {
+            "freq_hz": 250,
+            "gain_db": -1,
+            "q": 1
+          }
+        ],
+        "dereverb": 50,
+        "separation": {
+          "engine": "dfn3",
+          "strength": 80,
+          "mode": "mask"
+        },
+        "match": {
+          "ref_path": "C:\\Users\\Jnote\\Desktop\\news-editor\\p2-test\\20261113\\0001P4_ch1.wav",
+          "ref_channel": 0,
+          "amount": 100,
+          "level": true
+        }
+      },
+      "pipeline": null,
+      "lag_samples": 122,
+      "si_sdr_db": -5.6,
+      "timbre_vs_ch1_db": 2.8,
+      "floor_db": -89,
+      "speech_db": -45.8,
+      "speech_minus_floor_db": 43.2,
+      "lufs": -49.2
+    },
+    "e1_voice": {
+      "ms": 50407,
+      "params": {
+        "algorithm": "nrs-spectral-attenuation-2",
+        "strength": 0,
+        "highpass_hz": 80,
+        "wet": 100,
+        "speech_protect": 50,
+        "noise_profile": {
+          "start_sec": 125.9,
+          "end_sec": 126.9
+        },
+        "tonal_suppress": 80,
+        "declick": 60,
+        "gate": 0,
+        "eq": [
+          {
+            "freq_hz": 250,
+            "gain_db": -1,
+            "q": 1
+          }
+        ],
+        "separation": {
+          "engine": "dfn3",
+          "strength": 80,
+          "mode": "mask"
+        },
+        "match": {
+          "ref_path": "C:\\Users\\Jnote\\Desktop\\news-editor\\p2-test\\20261113\\0001P4_ch1.wav",
+          "ref_channel": 0,
+          "amount": 100,
+          "level": true
+        }
+      },
+      "pipeline": null,
+      "lag_samples": 122,
+      "si_sdr_db": -5.6,
+      "timbre_vs_ch1_db": 2.7,
+      "floor_db": -83.4,
+      "speech_db": -45.3,
+      "speech_minus_floor_db": 38.1,
+      "lufs": -48.8
+    },
+    "e2_voice_amb24": {
+      "ms": 55033,
+      "params": {
+        "algorithm": "nrs-spectral-attenuation-2",
+        "strength": 0,
+        "highpass_hz": 80,
+        "wet": 94,
+        "speech_protect": 50,
+        "noise_profile": {
+          "start_sec": 125.9,
+          "end_sec": 126.9
+        },
+        "tonal_suppress": 80,
+        "declick": 60,
+        "gate": 0,
+        "eq": [
+          {
+            "freq_hz": 250,
+            "gain_db": -1,
+            "q": 1
+          }
+        ],
+        "separation": {
+          "engine": "dfn3",
+          "strength": 80,
+          "mode": "mask"
+        },
+        "match": {
+          "ref_path": "C:\\Users\\Jnote\\Desktop\\news-editor\\p2-test\\20261113\\0001P4_ch1.wav",
+          "ref_channel": 0,
+          "amount": 100,
+          "level": true
+        }
+      },
+      "pipeline": null,
+      "lag_samples": 122,
+      "si_sdr_db": -5.7,
+      "timbre_vs_ch1_db": 2.4,
+      "floor_db": -74.2,
+      "speech_db": -45,
+      "speech_minus_floor_db": 29.2,
+      "lufs": -48.6
+    },
+    "e3_voice_amb18": {
+      "ms": 54191,
+      "params": {
+        "algorithm": "nrs-spectral-attenuation-2",
+        "strength": 0,
+        "highpass_hz": 80,
+        "wet": 87,
+        "speech_protect": 50,
+        "noise_profile": {
+          "start_sec": 125.9,
+          "end_sec": 126.9
+        },
+        "tonal_suppress": 80,
+        "declick": 60,
+        "gate": 0,
+        "eq": [
+          {
+            "freq_hz": 250,
+            "gain_db": -1,
+            "q": 1
+          }
+        ],
+        "separation": {
+          "engine": "dfn3",
+          "strength": 80,
+          "mode": "mask"
+        },
+        "match": {
+          "ref_path": "C:\\Users\\Jnote\\Desktop\\news-editor\\p2-test\\20261113\\0001P4_ch1.wav",
+          "ref_channel": 0,
+          "amount": 100,
+          "level": true
+        }
+      },
+      "pipeline": null,
+      "lag_samples": 122,
+      "si_sdr_db": -5.7,
+      "timbre_vs_ch1_db": 2.2,
+      "floor_db": -69.1,
+      "speech_db": -44.6,
+      "speech_minus_floor_db": 24.5,
+      "lufs": -48.3
+    },
+    "e4_voice_amb12": {
+      "ms": 55743,
+      "params": {
+        "algorithm": "nrs-spectral-attenuation-2",
+        "strength": 0,
+        "highpass_hz": 80,
+        "wet": 75,
+        "speech_protect": 50,
+        "noise_profile": {
+          "start_sec": 125.9,
+          "end_sec": 126.9
+        },
+        "tonal_suppress": 80,
+        "declick": 60,
+        "gate": 0,
+        "eq": [
+          {
+            "freq_hz": 250,
+            "gain_db": -1,
+            "q": 1
+          }
+        ],
+        "separation": {
+          "engine": "dfn3",
+          "strength": 80,
+          "mode": "mask"
+        },
+        "match": {
+          "ref_path": "C:\\Users\\Jnote\\Desktop\\news-editor\\p2-test\\20261113\\0001P4_ch1.wav",
+          "ref_channel": 0,
+          "amount": 100,
+          "level": true
+        }
+      },
+      "pipeline": null,
+      "lag_samples": 122,
+      "si_sdr_db": -5.9,
+      "timbre_vs_ch1_db": 1.7,
+      "floor_db": -64.2,
+      "speech_db": -44,
+      "speech_minus_floor_db": 20.2,
+      "lufs": -47.8
+    }
+  }
+}
