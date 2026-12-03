@@ -8,8 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { requireTool } from '../engine/tools.mjs';
-import { serveProxy } from '../app/lib/browser_proxy.mjs';
-import { AAC_DELAY_SAMPLES, audioStartOf, probeSegSource, requestSeg, segDir, segManifest, segQueueState } from '../app/lib/proxy_segments.mjs';
+import { browserPlayable, serveProxy, warmProxy } from '../app/lib/browser_proxy.mjs';
+import { rememberProbe } from '../app/lib/probe_memo.mjs';
+import { AAC_DELAY_SAMPLES, audioStartOf, openSeg, probeSegSource, requestSeg, segDir, segManifest, segQueueState, setSegFill } from '../app/lib/proxy_segments.mjs';
 
 let dir, ffmpeg, ffprobe, mxf, vonly, wav, vfr;
 const SR = 48000;
@@ -203,4 +204,109 @@ test('SEG-6 만드는 중 흘려보내기(D-108): &stream=1 — 다 만들기 �
   } finally {
     srv.close();
   }
+});
+
+test('SEG-7 불러올 때 돌린 ffprobe 결과를 다시 쓴다(D-129): ffprobe를 부르지 않고 같은 구간 정보·재생 가능 판정, 파일이 바뀌면 버림', async () => {
+  const memo = path.join(dir, 'memo.mxf');
+  fs.copyFileSync(mxf, memo);
+  const json = JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', memo]).toString());
+  rememberProbe(memo, json);
+  const bad = path.join(dir, 'no-such-ffprobe.exe'); // 부르면 실패 → 기억한 결과를 썼다는 뜻
+  const got = await probeSegSource(bad, { proxy: memo });
+  const want = await probeSegSource(ffprobe, { proxy: mxf });
+  assert.deepEqual(got, want);
+  assert.equal(await browserPlayable(bad, memo), false, 'MPEG-2 4:2:2는 바로 재생 불가');
+  // 파일이 바뀌면(크기) 기억을 버리고 다시 ffprobe — 없는 ffprobe로는 구간 정보를 못 얻는다
+  fs.appendFileSync(memo, Buffer.alloc(16));
+  assert.equal(await probeSegSource(bad, { proxy: memo }), null);
+});
+
+test('SEG-8 미리 만들기·이어 채우기(D-129): 불러오면 첫 구간, 본 클립은 한가할 때 나머지 구간까지(뒤부터, 끝까지 간 뒤 앞)', async () => {
+  const src = path.join(dir, 'fill.mxf');
+  fs.copyFileSync(mxf, src);
+  const shot = { id: 'seg8', proxy: src };
+  const cache = path.join(dir, 'fill-cache');
+  setSegFill(true);
+  try {
+    assert.equal(await warmProxy(shot, cache, { ffmpeg, ffprobe }), true);
+    const sd = path.join(cache, fs.readdirSync(cache).find((f) => f.endsWith('_seg-v1')));
+    const has = (i) => fs.existsSync(path.join(sd, `0000${i}.v.mp4`)) && fs.existsSync(path.join(sd, `0000${i}.a.mp4`));
+    const until = async (ok, ms) => { const t = Date.now(); while (!ok() && Date.now() - t < ms) await new Promise((r) => setTimeout(r, 100)); return ok(); };
+    assert.ok(await until(() => has(0), 60000), '불러온 클립의 첫 구간을 미리 만들지 않음');
+    // 화면이 구간 1을 본다 → 그 뒤(2)와 그 앞(0, 이미 있음)까지 모두 — 화면이 더 요청하지 않아도
+    const info = await probeSegSource(ffprobe, shot);
+    assert.ok(await requestSeg(ffmpeg, shot, info, sd, 1));
+    assert.ok(await until(() => has(2), 60000), '본 클립의 남은 구간을 채우지 않음');
+    assert.ok(await until(() => segQueueState().fill === null && segQueueState().running === 0, 30000), `다 채운 뒤에도 일이 남음: ${JSON.stringify(segQueueState())}`);
+    assert.equal(fs.readdirSync(sd).filter((f) => f.includes('.part.')).length, 0);
+    // 이미 다 만든 클립은 미리 만들기가 할 일 없음(같은 구간을 다시 만들지 않음)
+    const before = fs.statSync(path.join(sd, '00000.v.mp4')).mtimeMs;
+    await warmProxy(shot, cache, { ffmpeg, ffprobe });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(fs.statSync(path.join(sd, '00000.v.mp4')).mtimeMs, before);
+  } finally {
+    setSegFill(false);
+  }
+});
+
+test('SEG-9 부분 구간(D-130): from 프레임부터 구간 끝까지 같은 프레임·같은 음성 위치, 구간 전체가 있으면 그것, 잘못된 from은 400', async () => {
+  const shots = { m: { id: 'seg9', proxy: mxf } };
+  const cache = path.join(dir, 'http9');
+  const srv = http.createServer((req, res) => serveProxy(req, res, shots.m, cache, { ffmpeg, ffprobe }));
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}/m`;
+  try {
+    const px = 80 * 46, src = gray(mxf), wavSrc = f32(wav);
+    for (const [i, from, want] of [[1, 120, 30], [2, 45, 15]]) { // 가운데 구간, 마지막(짧은) 구간
+      const [rv, ra] = await Promise.all(['v', 'a'].map((k) => fetch(`${base}?seg=${k}&i=${i}&stream=1&from=${from}`)));
+      assert.equal(rv.status, 200);
+      assert.equal(rv.headers.get('x-seg-from'), String(from));
+      assert.equal(ra.headers.get('x-seg-from'), String(from));
+      const vf = path.join(dir, `p${i}.v.mp4`), af = path.join(dir, `p${i}.a.mp4`);
+      fs.writeFileSync(vf, Buffer.from(await rv.arrayBuffer()));
+      fs.writeFileSync(af, Buffer.from(await ra.arrayBuffer()));
+      const seg = gray(vf);
+      assert.equal(seg.length / px, want, `구간 ${i} from ${from} 프레임 수`);
+      for (const j of [0, want - 1]) {
+        const k = i * 150 + from + j;
+        const d = [k - 1, k, k + 1].filter((x) => x < 360).map((x) => [x, mse(seg, j * px, src, x * px, px)]).sort((a, b) => a[1] - b[1]);
+        assert.equal(d[0][0], k);
+      }
+      // 음성 첫 표본 = (부분 구간 시작 − 여유) + AAC 지연(화면 seg_player.js place와 같은 식)
+      const at = Math.round((((i * 150 + from) * 1001) / 30000 - 0.2) * SR);
+      const [lag, r] = bestLag(f32(af), AAC_DELAY_SAMPLES + 2400, wavSrc, at + 2400, 9600, 200);
+      assert.equal(lag, 0);
+      assert.ok(r > 0.9);
+    }
+    for (const q of ['i=1&from=7', 'i=1&from=150', 'i=2&from=60', 'i=1&from=-15', 'i=1&from=x']) assert.equal((await fetch(`${base}?seg=v&${q}&stream=1`)).status, 400, q);
+    // 구간 전체가 생기면 from을 줘도 전체를 주고(X-Seg-From 0) 부분 파일은 지운다
+    const full = Buffer.from(await (await fetch(`${base}?seg=v&i=1`)).arrayBuffer());
+    const r = await fetch(`${base}?seg=v&i=1&stream=1&from=120`);
+    assert.equal(r.headers.get('x-seg-from'), '0');
+    assert.ok(Buffer.from(await r.arrayBuffer()).equals(full));
+    const sd = path.join(cache, fs.readdirSync(cache).find((f) => f.endsWith('_seg-v1')));
+    assert.equal(fs.readdirSync(sd).filter((f) => f.startsWith('00001.f')).length, 0);
+  } finally {
+    srv.closeAllConnections(); srv.close();
+  }
+});
+
+test('SEG-10 화면이 떠난 구간은 자리를 내준다(D-130): 빠르게 여러 곳으로 옮겨도 지금 위치만 기다리고, 다시 돌아오면 새로 만든다', async () => {
+  const shot = { id: 'seg10', proxy: mxf };
+  const info = await probeSegSource(ffprobe, shot);
+  const sd = segDir(shot, dir, path.join(dir, 'seg10_x_preview.mp4'));
+  const ask = (i, from) => { const ac = new AbortController(); return { ac, ...openSeg(ffmpeg, shot, info, sd, i, { from, signal: ac.signal }) }; };
+  const a = ask(0, 60), b = ask(1, 60), c = ask(2, 15); // c는 자리가 없어 대기
+  b.ac.abort(); c.ac.abort(); a.ac.abort();
+  const again = ask(1, 60), last = ask(0, 120); // b와 같은 곳으로 바로 되돌아옴(멈추는 중인 작업)
+  const st = segQueueState();
+  assert.deepEqual([...st.active.filter((j) => !j.stopping), ...st.queued].filter((j) => j.prio === 0 && j.i === 2), [], `떠난 구간이 남음: ${JSON.stringify(st)}`);
+  assert.equal(await a.done, null);
+  assert.equal(await c.done, null);
+  const base = await again.done;
+  assert.ok(base && await last.done);
+  assert.equal(gray(`${base}.v.mp4`).length / (80 * 46), 90, '다시 만든 부분 구간이 온전함');
+  // 부분 구간 뒤에는 구간 전체를 채운다 → 부분 파일은 사라진다
+  assert.ok(await requestSeg(ffmpeg, shot, info, sd, 0) && await requestSeg(ffmpeg, shot, info, sd, 1) && await requestSeg(ffmpeg, shot, info, sd, 2));
+  assert.deepEqual(fs.readdirSync(sd).filter((f) => /.fd|.part./.test(f)), []);
 });

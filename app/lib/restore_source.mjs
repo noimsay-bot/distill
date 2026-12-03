@@ -143,6 +143,54 @@ async function p2Direct(shot, workDir, { ffmpeg, ffprobe }, finish, originFiles,
   return done({ path: out, sha256 }, note);
 }
 
+// 일반 파일 한 개인데 음성이 스트림 여럿(XDCAM MXF 등 — 채널마다 스트림, D-127): 영상은 원본 그대로, 음성 스트림을 채널 순서대로
+// 작업용 WAV 하나로 합친다(엔진 src.audio — 엔진은 첫 음성 스트림만 처리하므로). 표본 그대로(같은 PCM 깊이), 섞지 않음.
+// 같은 원본(경로·크기·수정 시각)으로 이미 만든 WAV가 있으면 다시 쓴다(옆 .json 기록)
+async function fileStreamsDirect(shot, workDir, { ffmpeg, ffprobe }, finish, originFiles, onProgress) {
+  const video = shot.video[0].file;
+  const streams = shot.audioStreams;
+  const total = streams.reduce((a, b) => a + b, 0);
+  const done = (audio, note) => finish({ file: video, audio, wrapped: false, note }, (origin) => origin[0].sha256);
+  fs.mkdirSync(workDir, { recursive: true });
+  const out = path.join(workDir, `${shot.id}.audio.wav`);
+  const side = `${out}.json`;
+  const stamp = originFiles.map(statKey);
+  try {
+    const prev = JSON.parse(fs.readFileSync(side, 'utf8'));
+    const st = fs.statSync(out);
+    if (prev.sha256 && prev.kind === 'file-streams' && JSON.stringify(prev.stamp) === JSON.stringify(stamp) && prev.out_size === st.size && Math.round(st.mtimeMs) === prev.out_mtime) {
+      return done({ path: out, sha256: prev.sha256 }, `${prev.note} (이전에 만든 음성 파일 다시 씀)`);
+    }
+  } catch {}
+  fs.rmSync(side, { force: true });
+  fs.rmSync(out, { force: true });
+  const tmp = path.join(workDir, `.${shot.id}.part${process.pid}.wav`);
+  const codec = await audioCodec(ffprobe, video);
+  const args = ['-v', 'error', '-nostdin', '-y', '-progress', 'pipe:1', '-i', video,
+    '-filter_complex', `${streams.map((_, k) => `[0:a:${k}]`).join('')}amerge=inputs=${streams.length}[a]`, '-map', '[a]', '-c:a', codec, '-rf64', 'auto', tmp];
+  onProgress('음성 채널 합치는 중', 0);
+  const sec = shot.frames / (30000 / 1001);
+  const r = await run(ffmpeg, args, (s) => { const m = [...s.matchAll(/out_time_us=(\d+)/g)].at(-1); if (m && sec > 0) onProgress('음성 채널 합치는 중', Math.min(1, Number(m[1]) / 1e6 / sec)); });
+  if (r.code !== 0) { fs.rmSync(tmp, { force: true }); throw Object.assign(new Error(`음성 채널을 합치지 못했습니다: ${r.err.trim().slice(-400)}`), { code: 'WRAP_FAILED' }); }
+  // 검증: 채널 수 = 스트림 채널 합, 길이 = 첫 음성 스트림 길이(1프레임 이내 — amerge는 가장 짧은 스트림에서 끝난다)
+  const head = await audioHeader(ffprobe, tmp);
+  const src = await audioHeader(ffprobe, video);
+  const fail = (msg) => { fs.rmSync(tmp, { force: true }); throw Object.assign(new Error(msg), { code: 'WRAP_MISMATCH' }); };
+  if (!head || head.channels !== total) fail(`합친 음성 채널 수(${head?.channels})가 원본 채널 수(${total})와 다릅니다.`);
+  let lenNote = '길이는 헤더에 없어 확인 못 함';
+  if (head.samples != null && src?.samples != null) {
+    const tol = Math.ceil(head.sampleRate * 1001 / 30000);
+    if (Math.abs(head.samples - src.samples) > tol) fail(`합친 음성 길이(${(head.samples / head.sampleRate).toFixed(3)}초)가 원본 음성(${(src.samples / src.sampleRate).toFixed(3)}초)과 1프레임 넘게 다릅니다(스트림 길이가 서로 다름).`);
+    lenNote = `${head.samples}샘플 = 원본(1프레임 이내)`;
+  }
+  fs.renameSync(tmp, out);
+  const sha256 = await sha256File(out);
+  const st = fs.statSync(out);
+  const note = `영상 원본 그대로(복사 없음) + 음성 스트림 ${streams.length}개(${streams.map((n) => `${n}ch`).join('+')})를 작업용 WAV ${total}채널 ${codec}로 · ${lenNote}`;
+  fs.writeFileSync(side, JSON.stringify({ kind: 'file-streams', stamp, out_size: st.size, out_mtime: Math.round(st.mtimeMs), sha256, note }));
+  return done({ path: out, sha256 }, note);
+}
+
 // 반환: { file, sha256(file의), audio?: { path, sha256 }(음성이 다른 파일일 때), origin: [{ path, sha256 }], wrapped, note }
 // onProgress(단계, 0~1): 화면에 "묶는 중 43%" 등을 보이게(큰 클립은 수십 초 걸린다)
 // opts.deferHash(D-054): 원본 SHA-256을 기다리지 않고 돌려준다 — origin[].sha256과 (작업 파일이 원본 그대로일 때) sha256이 null이고,
@@ -170,6 +218,7 @@ export async function shotWorkingSource(shot, workDir, { ffmpeg, ffprobe }, onPr
     return { ...r, sha256: sha256Of(origin), origin };
   };
 
+  if (shot.source !== 'p2' && shot.video.length === 1 && shot.audioStreams?.length > 1) return fileStreamsDirect(shot, workDir, { ffmpeg, ffprobe }, finish, originFiles, onProgress);
   if (shot.source !== 'p2' && shot.video.length === 1) return finish({ file: shot.video[0].file, wrapped: false, note: '원본 파일 그대로' }, (origin) => origin[0].sha256);
   if (shot.source === 'p2' && shot.video.length === 1) return p2Direct(shot, workDir, { ffmpeg, ffprobe }, finish, originFiles, onProgress);
 
@@ -204,12 +253,16 @@ export async function shotWorkingSource(shot, workDir, { ffmpeg, ffprobe }, onPr
     else if (chans.length === 1) args.push('-map', '0:v', '-map', '1:a', '-c:a', codec);
     else args.push('-map', '0:v');
     note = `P2 묶음: 영상 ${shot.video.length}조각 스트림 복사 + 음성 ${chans.length}채널(${chans.map((c) => c.role).join('/')})을 한 스트림 ${codec}로`;
+  } else if (shot.audioStreams?.length > 1) {
+    const n = shot.audioStreams.length;
+    args.push('-filter_complex', `${shot.audioStreams.map((_, k) => `[0:a:${k}]`).join('')}amerge=inputs=${n}[a]`, '-map', '0:v', '-map', '[a]', '-c:a', await audioCodec(ffprobe, shot.video[0].file));
+    note = `분할 파일 ${shot.video.length}개 영상 스트림 복사로 이어 붙임 + 음성 스트림 ${n}개를 한 스트림 ${shot.audioStreams.reduce((a, b) => a + b, 0)}채널로(D-127)`;
   } else {
     args.push('-map', '0');
     note = `분할 파일 ${shot.video.length}개 스트림 복사로 이어 붙임`;
   }
   args.push('-c:v', 'copy', '-map_metadata', '0', tmp);
-  if (shot.source !== 'p2') args.splice(args.indexOf('-c:v'), 2, '-c', 'copy');
+  if (shot.source !== 'p2' && !(shot.audioStreams?.length > 1)) args.splice(args.indexOf('-c:v'), 2, '-c', 'copy');
   // 묶는 진행률: ffmpeg -progress의 out_time(초) / 샷 길이
   args.splice(args.indexOf('-nostdin') + 1, 0, '-progress', 'pipe:1');
   onProgress('묶는 중', 0);

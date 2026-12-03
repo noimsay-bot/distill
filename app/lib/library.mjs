@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { FPS, P2Card } from './p2.mjs';
 import { FFPROBE } from './paths.mjs';
+import { rememberProbe } from './probe_memo.mjs';
 
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.mxf', '.mts', '.m2ts', '.avi', '.mkv', '.m4v', '.3gp']);
 const UNSUPPORTED_EXT = { '.insv': 'Insta360 360° 원본입니다. Insta360 Studio에서 MP4로 내보낸 파일을 넣으세요.', '.360': 'GoPro MAX 360° 원본입니다. GoPro Player에서 MP4로 내보낸 파일을 넣으세요.' };
@@ -45,6 +46,7 @@ export async function prefetchFiles(list) {
     for (let i = next++; i < files.length; i = next++) {
       const out = await new Promise((resolve) => execFile(FFPROBE, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', files[i]], { maxBuffer: 1 << 24, windowsHide: true }, (e, so) => resolve(e ? null : so)));
       try { probeCache.set(files[i], out ? JSON.parse(out) : null); } catch { probeCache.set(files[i], null); }
+      rememberProbe(files[i], probeCache.get(files[i])); // 표시 프록시가 첫 재생 때 다시 ffprobe를 돌리지 않게(D-129)
     }
   };
   await Promise.all(Array.from({ length: Math.min(6, files.length) }, worker));
@@ -61,7 +63,9 @@ function probe(file) {
       maxBuffer: 1 << 24,
       windowsHide: true,
     });
-    return JSON.parse(out.toString());
+    const json = JSON.parse(out.toString());
+    rememberProbe(file, json); // D-129
+    return json;
   } catch {
     return null;
   }
@@ -321,11 +325,16 @@ export class Library {
       hasAudio: audio.length > 0,
       audioDesc: audio.map((a) => `${a.codec_name} ${a.channels}ch`).join(', '),
       files,
-      // 일반 카메라: 내장/연결 마이크 소리를 모노로 모아 한 채널로 다룬다(현장음 겸 음성 후보).
-      // 실제 WAV는 분석 시 prepareFileAudio()가 만든다.
-      channels: audio.length ? [{ role: 'mixed', inputs: [] }] : [],
+      // 일반 파일(D-127): 파일에 있는 모든 음성 스트림의 모든 채널을 각각 한 채널로 다룬다(XDCAM MXF = 채널마다 스트림, MP4 = 스테레오 스트림 하나 등).
+      // audioStreams = 음성 스트림마다 채널 수(파일 안 순서). 채널 번호는 스트림 순서대로 이어 붙인다.
+      // 역할: 채널이 하나면 'mixed'(양쪽 현장음), 여럿이면 P2와 같이 홀수 채널(CH1·CH3) = voice, 짝수 채널(CH2·CH4) = ambient.
+      // 실제 WAV(채널마다 하나)는 prepareFileAudio()가 만든다.
+      audioStreams: audio.map((a) => Math.max(1, Number(a.channels) || 1)),
+      channels: fileChannelRoles(audio.reduce((n, a) => n + Math.max(1, Number(a.channels) || 1), 0)).map((role) => ({ role, inputs: [] })),
       proxy: findProxy(first.file) || first.file,
       icon: null,
+      // 편집 모니터: 프록시가 원본 그대로이고 채널이 스트림 여럿에 나뉘었거나 한 스트림에 3개 이상이면 CH1·CH2를 그대로 왼쪽·오른쪽으로(browser_proxy)
+      ...(!findProxy(first.file) && files.length === 1 && (audio.length > 1 || (audio[0] && Number(audio[0].channels) > 2)) && { monitorStreams: audio.length }),
     };
   }
 
@@ -360,38 +369,71 @@ export class Library {
   }
 }
 
-// 일반 카메라 파일의 오디오를 48kHz 모노 WAV 하나로 모은다(분할 파일 이어 붙임). 캐시. (비동기: 서버를 멈추지 않음)
-export function fileAudioPath(shot, dir) {
-  return path.join(dir, 'audio', `${shot.id}_mix.wav`);
+// 일반 파일 채널 역할(D-127): 하나면 'mixed', 여럿이면 홀수 = voice, 짝수 = ambient(P2 배치 규칙과 같음)
+export function fileChannelRoles(n) {
+  if (n <= 0) return [];
+  if (n === 1) return ['mixed'];
+  return Array.from({ length: n }, (_, i) => (i % 2 === 0 ? 'voice' : 'ambient'));
+}
+// 파일 채널 c → [음성 스트림 순번(a:k), 그 스트림 안 채널]
+export function fileChannelSource(shot, c) {
+  const streams = shot.audioStreams?.length ? shot.audioStreams : [shot.channels.length || 1];
+  let k = 0, base = 0;
+  while (k < streams.length && c >= base + streams[k]) { base += streams[k]; k++; }
+  return k < streams.length ? [k, c - base] : null;
+}
+// 일반 파일의 오디오를 채널마다 48kHz WAV 하나로 꺼낸다(분할 파일 이어 붙임, 표본 그대로·모노). 캐시. (비동기: 서버를 멈추지 않음)
+// 채널이 하나뿐인 예전 방식(스트림 하나를 모노로 합침)은 그 파일의 첫 스트림만 읽어 다른 스트림 채널을 잃었다(D-127)
+export function fileAudioPath(shot, dir, c = 0) {
+  return path.join(dir, 'audio', `${shot.id}_ch${c + 1}.wav`);
 }
 export function attachCachedFileAudio(shot, dir) {
   if (shot.source !== 'file' || !shot.hasAudio) return;
-  const out = fileAudioPath(shot, dir);
-  if (fs.existsSync(out)) shot.channels[0].inputs = [out];
+  const outs = shot.channels.map((_, c) => fileAudioPath(shot, dir, c));
+  if (outs.length && outs.every((f) => fs.existsSync(f))) outs.forEach((f, c) => (shot.channels[c].inputs = [f]));
 }
+const filePrep = new Map(); // 같은 샷을 동시에 두 번 꺼내지 않게
 export function prepareFileAudio(shot, dir, ffmpeg) {
-  if (shot.source !== 'file' || !shot.hasAudio) return Promise.resolve(null);
-  const out = fileAudioPath(shot, dir);
-  if (fs.existsSync(out)) {
-    shot.channels[0].inputs = [out];
-    return Promise.resolve(out);
+  if (shot.source !== 'file' || !shot.hasAudio || !shot.channels.length) return Promise.resolve(null);
+  const outs = shot.channels.map((_, c) => fileAudioPath(shot, dir, c));
+  if (outs.every((f) => fs.existsSync(f))) {
+    outs.forEach((f, c) => (shot.channels[c].inputs = [f]));
+    return Promise.resolve(outs);
   }
-  fs.mkdirSync(path.dirname(out), { recursive: true });
+  const key = outs[0];
+  if (filePrep.has(key)) return filePrep.get(key);
+  fs.mkdirSync(path.dirname(outs[0]), { recursive: true });
   const inputs = shot.video.flatMap((p) => ['-i', p.file]);
   const n = shot.video.length;
-  // 분할 파일 이어 붙이고(concat), 길이를 영상에 맞춰 무음으로 채운다(apad). 한 필터그래프 안에서 처리.
-  const chain = n > 1 ? `${shot.video.map((_, i) => `[${i}:a:0]`).join('')}concat=n=${n}:v=0:a=1,apad[a]` : '[0:a:0]apad[a]';
-  const filter = ['-filter_complex', chain, '-map', '[a]'];
-  const tmp = out + '.part.wav';
-  return new Promise((resolve, reject) => {
-    const p = spawn(ffmpeg, ['-v', 'error', '-nostdin', '-y', ...inputs, ...filter, '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le', '-t', (shot.frames / FPS).toFixed(6), tmp], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  const streams = shot.audioStreams?.length ? shot.audioStreams : [1];
+  // 음성 스트림마다: 분할 파일 이어 붙이고(concat) 채널로 나눈 뒤(channelsplit), 채널마다 길이를 영상에 맞춰 무음으로 채운다(apad). 한 필터그래프.
+  const fc = [], maps = [];
+  let c = 0;
+  streams.forEach((nch, k) => {
+    const joined = n > 1 ? `${shot.video.map((_, i) => `[${i}:a:${k}]`).join('')}concat=n=${n}:v=0:a=1` : `[0:a:${k}]anull`;
+    const labels = Array.from({ length: nch }, (_, j) => `c${c + j}`);
+    // 채널 고르기는 번호로(pan c0=cJ — 섞지 않음, 표본 그대로). 채널 배치 이름(stereo 등)에 기대지 않는다
+    if (nch > 1) fc.push(`${joined},asplit=${nch}${labels.map((l) => `[${l}s]`).join('')}`);
+    else fc.push(`${joined}[${labels[0]}s]`);
+    labels.forEach((l, j) => { fc.push(`[${l}s]pan=mono|c0=c${j},apad[${l}]`); maps.push(l); });
+    c += nch;
+  });
+  const sec = (shot.frames / FPS).toFixed(6);
+  const tmps = outs.map((f) => f + '.part.wav');
+  const args = ['-v', 'error', '-nostdin', '-y', ...inputs, '-filter_complex', fc.join(';')];
+  maps.forEach((l, i) => args.push('-map', `[${l}]`, '-ar', '48000', '-c:a', 'pcm_s24le', '-t', sec, tmps[i]));
+  const pr = new Promise((resolve, reject) => {
+    const p = spawn(ffmpeg, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     let err = '';
     p.stderr.on('data', (d) => (err += d));
     p.on('close', (code) => {
-      if (code !== 0) return reject(new Error('오디오 추출 실패: ' + err.slice(-500)));
-      fs.renameSync(tmp, out);
-      shot.channels[0].inputs = [out];
-      resolve(out);
+      filePrep.delete(key);
+      if (code !== 0) { tmps.forEach((t) => fs.rmSync(t, { force: true })); return reject(new Error('오디오 추출 실패: ' + err.slice(-500))); }
+      tmps.forEach((t, i) => fs.renameSync(t, outs[i]));
+      outs.forEach((f, i) => (shot.channels[i].inputs = [f]));
+      resolve(outs);
     });
   });
+  filePrep.set(key, pr);
+  return pr;
 }

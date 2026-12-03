@@ -4,11 +4,17 @@
 // 음성 = 구간 앞뒤 여유 포함, 첫 표본은 AAC 지연 뒤 → timestampOffset = (음성 시작 − 지연), append window = [구간 시작, 다음 구간 시작)
 // 로 잘라 구간 경계에서 소리가 겹치거나 비지 않는다. 받은 구간이 많아지면 재생 위치에서 먼 부분을 버린다(브라우저 메모리 상한).
 // 화면이 기다리는 구간의 영상(첫 화면·먼 탐색)은 서버가 만드는 중에 쓴 조각부터 흘려받아 바로 붙인다(D-108, &stream=1).
+// 구간 가운데로 옮기면 그 프레임부터(D-130, &from=F, 15프레임 단위) 받는다 — 구간 앞부분이 다 될 때까지 기다리지 않는다.
+// 그렇게 받은 구간은 part(시작 프레임)로 기억하고, 그 앞을 보거나 이어서 재생해 들어올 때 구간 전체를 받는다.
+// 다른 곳으로 옮기면 더는 보지 않는 구간의 요청을 끊는다(서버도 그 구간을 멈추고 지금 위치를 먼저 만든다).
 (() => {
   const VTYPE = 'video/mp4; codecs="avc1.640028"', ATYPE = 'audio/mp4; codecs="mp4a.40.2"';
   const ok = !!window.MediaSource && MediaSource.isTypeSupported(VTYPE) && MediaSource.isTypeSupported(ATYPE);
   const KEEP_BEHIND = 30, KEEP_AHEAD = 90, MAX_SPAN = 150; // 초
   const AHEAD = 2;
+  const STEP = 15, NEAR = 45; // 프레임: 부분 구간 시작 단위, 받는 중인 것을 그대로 기다릴 거리
+  const TAIL = 0.35; // 초: 구간 끝이 이보다 가까우면 바로 뒤 구간도 같이 — 브라우저는 뒤 프레임이 몇 개 더 와야 화면을 낸다
+  const SNAP = 0.1; // 초: 받은 범위 바로 앞으로 옮기면 크롬은 기다리지 않고 범위의 첫 프레임(다른 프레임)을 보인다
   const players = new WeakMap();
 
   // 실제 영상 형식(avcC의 프로파일·레벨) — 구간이 만든 그대로를 SourceBuffer에 알린다
@@ -26,7 +32,7 @@
 
   class SegPlayer {
     constructor(video, url, m) {
-      Object.assign(this, { video, url, m, dead: false, have: { v: new Set(), a: new Set() }, queued: new Set(), inflight: new Map(), ops: [], busy: { v: false, a: false }, focus: -1 });
+      Object.assign(this, { video, url, m, dead: false, have: { v: new Set(), a: new Set() }, part: { v: new Map(), a: new Map() }, touched: { v: new Set(), a: new Set() }, streams: new Map(), aborts: new Map(), queued: new Set(), inflight: new Map(), ops: [], busy: { v: false, a: false }, focus: -1 });
       this.segSec = (m.seg_frames * m.fps_den) / m.fps_num;
       this.ms = new MediaSource();
       this.objUrl = URL.createObjectURL(this.ms);
@@ -38,85 +44,139 @@
     }
     t0(i) { return (i * this.m.seg_frames * this.m.fps_den) / this.m.fps_num; }
     segAt(t) { return Math.max(0, Math.min(this.m.segs - 1, Math.floor((t + 1e-6) / this.segSec))); }
+    frames(i) { return Math.min(this.m.seg_frames, this.m.frames ? this.m.frames - i * this.m.seg_frames : this.m.seg_frames); }
+    // 시각 t가 구간 i의 몇 번째 프레임인지(없는 끝 프레임은 마지막 프레임)
+    need(i, t) { return Math.max(0, Math.min(this.frames(i) - 1, Math.floor(((t - this.t0(i)) * this.m.fps_num) / this.m.fps_den + 1e-3))); }
+    at(i, from) { return this.t0(i) + (from * this.m.fps_den) / this.m.fps_num; }
     async open() {
       try {
         this.ms.duration = this.m.duration;
-        const i = (this.focus = this.segAt(this.video.currentTime || this.startAt || 0));
+        const t = this.video.currentTime || this.startAt || 0, i = (this.focus = this.segAt(t));
         // 첫 구간은 다 만들기를 기다리지 않고 앞 조각부터 붙인다(D-108) — 형식(avcC)이 보일 때까지만 먼저 읽는다
-        const st = await this.stream('v', i);
-        if (this.dead) { st.reader.cancel().catch(() => {}); return; }
+        const st = await this.stream('v', i, this.need(i, t));
+        if (this.dead) { st.cancel(); return; }
         this.sbv = this.ms.addSourceBuffer(avcCodec(st.head));
         this.sbv.mode = 'segments';
         if (this.m.audio) { this.sba = this.ms.addSourceBuffer(ATYPE); this.sba.mode = 'segments'; }
         this.enqueue('v', i, null, st);
-        this.want(i);
+        this.want(i, this.need(i, t));
         this.readyResolve();
         this.tick();
       } catch (e) { this.fail(e); }
     }
-    async get(kind, i) {
+    async get(kind, i, ahead = 0) {
       const k = `${kind}${i}`;
       if (!this.inflight.has(k)) {
-        this.inflight.set(k, fetch(`${this.url}${sep(this.url)}seg=${kind}&i=${i}`).then(async (r) => {
+        const ac = new AbortController();
+        this.aborts.set(k, ac);
+        const p = fetch(`${this.url}${sep(this.url)}seg=${kind}&i=${i}${ahead ? `&ahead=${ahead}` : ''}`, { signal: ac.signal }).then(async (r) => {
           if (!r.ok) throw new Error(`구간 ${kind}${i}: ${r.status}`);
           return r.arrayBuffer();
-        }).finally(() => this.inflight.delete(k)));
+        }).finally(() => { if (this.inflight.get(k) === p) { this.inflight.delete(k); this.aborts.delete(k); } }); // 끊고 새로 받는 것은 지우지 않는다
+        this.inflight.set(k, p);
       }
       return this.inflight.get(k);
     }
     // 만드는 중인 구간을 조각이 생기는 대로 받는다(D-108). head = 형식 상자(avcC)가 보일 때까지 모은 앞부분
-    async stream(kind, i) {
-      const r = await fetch(`${this.url}${sep(this.url)}seg=${kind}&i=${i}&stream=1`);
-      if (!r.ok || !r.body) throw new Error(`구간 ${kind}${i}: ${r.status}`);
-      const reader = r.body.getReader();
-      let head = new Uint8Array(0), done = false;
-      while (kind === 'v' && !done && avcCodec(head) === VTYPE && head.length < (1 << 22)) {
-        const x = await reader.read();
-        done = x.done;
-        if (x.value) { const n = new Uint8Array(head.length + x.value.length); n.set(head); n.set(x.value, head.length); head = n; }
-      }
-      return { reader, head, done };
+    // need = 보려는 프레임 → 그 프레임이 든 15프레임 묶음부터(D-130). 실제 시작은 서버가 X-Seg-From으로 알린다(구간 전체가 있으면 0)
+    async stream(kind, i, need = 0) {
+      const k = `${kind}${i}`, ac = new AbortController();
+      // 보려는 프레임보다 적어도 한 프레임 앞에서 시작(브라우저 시각은 마이크로초로 잘려 경계 바로 앞이 될 수 있다).
+      // 프레임 수를 모르는 안내(보정 영상 조각)는 구간 처음부터
+      const from = this.m.frames ? Math.floor(Math.max(0, need - 1) / STEP) * STEP : 0;
+      const st = { kind, i, from, head: new Uint8Array(0), done: false, cancelled: false, cancel: () => { st.cancelled = true; ac.abort(); if (this.streams.get(k) === st) this.streams.delete(k); } };
+      this.streams.set(k, st);
+      try {
+        const open = (f) => fetch(`${this.url}${sep(this.url)}seg=${kind}&i=${i}&stream=1${f ? `&from=${f}` : ''}`, { signal: ac.signal });
+        let r = await open(from);
+        if (!r.ok && from) r = await open(0);
+        if (!r.ok || !r.body) throw new Error(`구간 ${kind}${i}: ${r.status}`);
+        st.from = Number(r.headers.get('X-Seg-From')) || 0;
+        st.reader = r.body.getReader();
+        while (kind === 'v' && !st.done && avcCodec(st.head) === VTYPE && st.head.length < (1 << 22)) {
+          const x = await st.reader.read();
+          st.done = x.done;
+          if (x.value) { const n = new Uint8Array(st.head.length + x.value.length); n.set(st.head); n.set(x.value, st.head.length); st.head = n; }
+        }
+        return st;
+      } catch (e) { if (this.streams.get(k) === st) this.streams.delete(k); throw e; }
     }
-    want(i) {
+    // need = 지금 보려는 프레임(화면이 기다리는 구간), null = 미리 받기(구간 전체)
+    want(i, need = null, ahead = 1) {
       if (i < 0 || i >= this.m.segs || this.dead) return;
       // 화면이 지금 기다리는 구간(재생·찾기 위치)은 영상·음성 모두 흘려받기 — 화면은 두 버퍼가 모두 그 시각을 가져야 프레임을 보인다
-      const now = i === this.focus;
       for (const kind of this.m.audio ? ['v', 'a'] : ['v']) {
-        // queued = 받아서 붙이기를 기다리거나 붙이는 중(그동안 다시 받지 않는다)
-        if (this.have[kind].has(i) || this.inflight.has(`${kind}${i}`) || this.queued.has(`${kind}${i}`)) continue;
-        if (now) {
-          const k = `${kind}${i}`;
+        const k = `${kind}${i}`;
+        if (this.have[kind].has(i) || this.queued.has(k)) continue; // queued = 받아서 붙이기를 기다리거나 붙이는 중(그동안 다시 받지 않는다)
+        if (need != null) {
+          if (this.part[kind].get(i) < need) continue; // 보려는 곳부터 끝까지 이미 있음
+          // 미리 받던 중이어도 흘려받는다(먼저 온 쪽을 쓴다) — 다 만들 때까지 기다리지 않게
           this.queued.add(k);
-          this.stream(kind, i).then((st) => { this.queued.delete(k); this.enqueue(kind, i, null, st); }, (e) => { this.queued.delete(k); this.fail(e); });
+          this.stream(kind, i, need).then((st) => { if (st.cancelled) return; this.queued.delete(k); this.enqueue(kind, i, null, st); }, (e) => { if (e.name === 'AbortError') return; this.queued.delete(k); this.fail(e); });
           continue;
         }
-        this.get(kind, i).then((buf) => this.enqueue(kind, i, buf), (e) => this.fail(e));
+        if (this.inflight.has(k)) continue;
+        this.get(kind, i, ahead).then((buf) => this.enqueue(kind, i, buf), (e) => { if (e.name !== 'AbortError') this.fail(e); });
+      }
+    }
+    left(i) { return this.t0(i) + this.segSec - this.video.currentTime; }
+    buffered(kind, t) { const b = (kind === 'v' ? this.sbv : this.sba)?.buffered; for (let n = 0; n < (b?.length || 0); n++) if (b.start(n) <= t && t < b.end(n)) return true; return false; }
+    // 옮긴 뒤(D-130): 보지 않게 된 구간의 요청을 끊는다. 같은 구간이어도 보려는 프레임 앞부터가 아니거나 한참 뒤면 그 위치부터 다시 받는다
+    dropStale(i, need) {
+      for (const [k, st] of [...this.streams]) {
+        if (st.i === i + 1 && !st.from && (!this.video.paused || this.left(i) < TAIL)) continue; // 이어 보일 바로 뒤 구간
+        if (st.i === i && (st.from < need || !st.from) && (need - st.from <= NEAR || !this.m.frames || this.buffered(st.kind, this.video.currentTime))) continue;
+        st.cancel();
+        this.queued.delete(k);
+        const q = this.ops.findIndex((o) => o.st === st);
+        if (q >= 0) this.ops.splice(q, 1);
+      }
+      for (const [k, ac] of [...this.aborts]) {
+        const j = Number(k.slice(1));
+        if (j < i || j > i + AHEAD) { ac.abort(); this.inflight.delete(k); this.aborts.delete(k); }
       }
     }
     enqueue(kind, i, buf, st) {
-      if (this.dead || this.have[kind].has(i)) { st?.reader.cancel().catch(() => {}); return; }
+      if (this.dead || this.have[kind].has(i)) { st?.cancel(); return; }
       this.queued.add(`${kind}${i}`);
       this.ops.push({ kind, i, buf, st });
       this.run();
     }
+    // 붙이기 전 시각 설정. from = 구간 안 시작 프레임
+    place(sb, kind, i, from) {
+      sb.appendWindowStart = 0; sb.appendWindowEnd = Infinity;
+      if (kind === 'v') { sb.timestampOffset = this.at(i, from); return; }
+      const a = this.m.audio;
+      sb.appendWindowStart = this.at(i, from);
+      sb.appendWindowEnd = i + 1 < this.m.segs ? this.t0(i + 1) : this.m.duration + 1;
+      sb.timestampOffset = Math.max(this.at(i, from) - a.margin, a.first) - a.delay;
+    }
     // 흘려받는 구간 붙이기: 앞부분 → 조각마다. 중간에 끊기면 붙인 것을 지우고 다 만든 파일을 한 번에 받아 붙인다
+    // 결과 = 끝까지 붙였으면 시작 프레임, 화면이 떠나 끊었으면 null(붙인 만큼은 버퍼에 남고, 다시 보면 새로 받는다)
     async appendStream(sb, op) {
+      const { st } = op;
       try {
-        if (op.st.head.length) await this.append(sb, op.st.head);
-        for (let done = op.st.done; !done && !this.dead;) {
-          const x = await op.st.reader.read();
+        if (st.head.length) await this.append(sb, st.head);
+        for (let done = st.done; !done && !this.dead && !st.cancelled;) {
+          const x = await st.reader.read();
           done = x.done;
-          if (x.value?.length) await this.append(sb, x.value);
+          if (x.value?.length && !st.cancelled) await this.append(sb, x.value);
         }
+        if (!st.cancelled) return st.from;
       } catch (e) {
-        if (this.dead || e.name === 'QuotaExceededError') throw e;
-        op.st.reader.cancel().catch(() => {});
-        const off = sb.timestampOffset, ws = sb.appendWindowStart, we = sb.appendWindowEnd;
-        try { sb.abort(); } catch {}
-        await this.remove(sb, this.t0(op.i), op.i + 1 < this.m.segs ? this.t0(op.i + 1) : this.m.duration + 1);
-        sb.appendWindowEnd = Infinity; sb.appendWindowStart = ws; sb.appendWindowEnd = we; sb.timestampOffset = off;
-        await this.append(sb, await this.get(op.kind, op.i));
+        if (!st.cancelled) {
+          if (this.dead || e.name === 'QuotaExceededError') throw e;
+          st.cancel();
+          try { sb.abort(); } catch {}
+          await this.remove(sb, this.t0(op.i), op.i + 1 < this.m.segs ? this.t0(op.i + 1) : this.m.duration + 1);
+          this.part[op.kind].delete(op.i);
+          this.place(sb, op.kind, op.i, 0);
+          await this.append(sb, await this.get(op.kind, op.i));
+          return 0;
+        }
       }
+      try { sb.abort(); } catch {} // 조각 중간에서 끊겼을 수 있다 — 다음 붙이기가 새 조각부터 읽게
+      return null;
     }
     // SourceBuffer마다 따로 한 번에 하나(updateend까지 기다림) — 흘려받는 영상이 끝나기를 음성이 기다리지 않게(D-108). 시각 설정은 붙이기 바로 전에
     run() { for (const kind of ['v', 'a']) this.runKind(kind); }
@@ -133,19 +193,13 @@
           this.ops.splice(this.ops.indexOf(op), 1);
           if (this.have[op.kind].has(op.i)) { this.queued.delete(`${op.kind}${op.i}`); continue; }
           const sb = op.kind === 'v' ? this.sbv : this.sba;
-          if (op.kind === 'v') {
-            sb.appendWindowStart = 0; sb.appendWindowEnd = Infinity;
-            sb.timestampOffset = this.t0(op.i);
+          this.place(sb, op.kind, op.i, op.st?.from || 0);
+          this.touched[op.kind].add(op.i);
+          let from = 0;
+          if (op.st) {
+            try { from = await this.appendStream(sb, op); } finally { if (this.streams.get(`${op.kind}${op.i}`) === op.st) this.streams.delete(`${op.kind}${op.i}`); }
+            if (from == null) { this.part[kind].delete(op.i); continue; } // 끊음(덮어쓰다 만 자리에 틈이 생겼을 수 있어 part도 버림) — queued는 끊을 때 지웠다(그새 새 요청이 다시 넣었을 수 있다)
           } else {
-            const a = this.m.audio;
-            const start = Math.max(this.t0(op.i) - a.margin, a.first);
-            sb.appendWindowEnd = Infinity;
-            sb.appendWindowStart = this.t0(op.i);
-            sb.appendWindowEnd = op.i + 1 < this.m.segs ? this.t0(op.i + 1) : this.m.duration + 1;
-            sb.timestampOffset = start - a.delay;
-          }
-          if (op.st) await this.appendStream(sb, op);
-          else {
             try {
               await this.append(sb, op.buf);
             } catch (e) {
@@ -154,7 +208,8 @@
               await this.append(sb, op.buf);
             }
           }
-          this.have[op.kind].add(op.i);
+          if (from) this.part[op.kind].set(op.i, Math.min(from, this.part[op.kind].get(op.i) ?? from));
+          else { this.have[op.kind].add(op.i); this.part[op.kind].delete(op.i); }
           this.queued.delete(`${op.kind}${op.i}`);
           await this.evict(kind, false);
           this.maybeEnd();
@@ -162,9 +217,15 @@
       } catch (e) { this.fail(e); }
       this.busy[kind] = false;
     }
+    fix() {
+      const t = this.snapped;
+      if (t == null || this.dead || !this.buffered('v', t)) return;
+      this.snapped = null;
+      if (this.video.paused && this.video.currentTime === t) this.video.currentTime = t;
+    }
     append(sb, buf) {
       return new Promise((resolve, reject) => {
-        const done = () => { sb.removeEventListener('updateend', done); sb.removeEventListener('error', bad); resolve(); };
+        const done = () => { sb.removeEventListener('updateend', done); sb.removeEventListener('error', bad); this.fix(); resolve(); };
         const bad = () => { sb.removeEventListener('updateend', done); sb.removeEventListener('error', bad); reject(new Error('구간 붙이기 실패')); };
         sb.addEventListener('updateend', done);
         sb.addEventListener('error', bad);
@@ -178,30 +239,44 @@
     // 재생 위치에서 먼 구간을 버린다(받은 길이가 MAX_SPAN을 넘거나 브라우저가 거부할 때)
     // 버퍼(kind)마다 따로 — 다른 버퍼가 붙이는 중이어도 건드리지 않는다
     async evict(kind, force) {
-      const span = [...this.have[kind]].length * this.segSec;
+      const span = this.touched[kind].size * this.segSec;
       if (!force && span <= MAX_SPAN) return;
       const ct = this.video.currentTime;
       const lo = this.segAt(Math.max(0, ct - (force ? 10 : KEEP_BEHIND))), hi = this.segAt(ct + (force ? 30 : KEEP_AHEAD));
       const sb = kind === 'v' ? this.sbv : this.sba;
       if (!sb) return;
-      for (const i of [...this.have[kind]]) {
+      for (const i of [...this.touched[kind]]) {
         if (i >= lo && i <= hi) continue;
         await this.remove(sb, this.t0(i), i + 1 < this.m.segs ? this.t0(i + 1) : this.m.duration + 1);
         this.have[kind].delete(i);
+        this.part[kind].delete(i);
+        this.touched[kind].delete(i);
       }
     }
+    holds(kind, i) { return this.have[kind].has(i) || this.part[kind].has(i); }
     maybeEnd() {
       const last = this.m.segs - 1;
-      if (this.ms.readyState !== 'open' || !this.have.v.has(last) || (this.m.audio && !this.have.a.has(last)) || this.ops.length) return;
+      if (this.ms.readyState !== 'open' || !this.holds('v', last) || (this.m.audio && !this.holds('a', last)) || this.ops.length) return;
       if (this.sbv.updating || this.sba?.updating) return;
       try { this.ms.endOfStream(); } catch {}
     }
     tick() {
       if (this.dead || !this.sbv) return;
-      const v = this.video, i = (this.focus = this.segAt(v.currentTime));
-      this.want(i);
-      // 구간 끝 가까이 또는 재생 중이면 다음 구간들
-      if (!v.paused || v.currentTime - this.t0(i) > this.segSec - 1.5) for (let n = 1; n <= AHEAD; n++) this.want(i + n);
+      const v = this.video, i = (this.focus = this.segAt(v.currentTime)), need = this.need(i, v.currentTime);
+      if (v.seeking) {
+        this.dropStale(i, need);
+        // 크롬이 범위의 첫 프레임으로 대신 보인 자리 — 그 프레임이 오면 다시 찾는다(fix)
+        const b = this.sbv.buffered, t = v.currentTime;
+        this.snapped = null;
+        for (let n = 0; n < b.length; n++) if (t < b.start(n) && b.start(n) - t < SNAP) this.snapped = t;
+      }
+      this.want(i, need);
+      // 구간 끝 가까이 또는 재생 중이면 다음 구간들. 재생 중 남은 것이 2초가 안 되면 바로 뒤 구간은 지금 구간과 함께 만든다(ahead 0)
+      const left = this.left(i);
+      // 지금 위치가 이미 보이면 뒤 구간도 만드는 중에 흘려받는다(미리 받던 것은 다 될 때까지 붙일 수 없다)
+      if (left < TAIL) this.want(i + 1, 0);
+      else if (!v.paused && left < 2 && this.buffered('v', v.currentTime) && (!this.m.audio || this.buffered('a', v.currentTime))) this.want(i + 1, 0);
+      if (!v.paused || left < 1.5) for (let n = 1; n <= AHEAD; n++) this.want(i + n, null, n === 1 && !v.paused && left < 2 ? 0 : n);
     }
     fail(e) {
       if (this.dead) return;
@@ -213,6 +288,8 @@
     }
     destroy() {
       this.dead = true;
+      for (const st of [...this.streams.values()]) st.cancel();
+      for (const ac of this.aborts.values()) ac.abort();
       for (const e of ['seeking', 'timeupdate', 'waiting', 'play']) this.video.removeEventListener(e, this.onEv);
       URL.revokeObjectURL(this.objUrl);
       players.delete(this.video);
@@ -240,5 +317,5 @@
     video.removeAttribute('src');
     video.load();
   };
-  window.segPlayerState = (video) => { const p = players.get(video); return p && { segs: p.m.segs, v: [...p.have.v].sort((a, b) => a - b), a: [...p.have.a].sort((a, b) => a - b), pending: p.ops.length, inflight: [...p.inflight.keys()] }; };
+  window.segPlayerState = (video) => { const p = players.get(video); return p && { segs: p.m.segs, v: [...p.have.v].sort((a, b) => a - b), a: [...p.have.a].sort((a, b) => a - b), part: { v: [...p.part.v], a: [...p.part.a] }, pending: p.ops.length, inflight: [...p.inflight.keys()] }; };
 })();

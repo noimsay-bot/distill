@@ -1,11 +1,11 @@
 {
   "open": {
-    "ms": 878,
+    "ms": 11638,
     "frames": 5701,
     "video": "h264 1440x1080 yuv420p10le tt 30000/1001"
   },
   "auto": {
-    "ms": 618,
+    "ms": 484,
     "params": null,
     "measured": {
       "method": "none",
@@ -40,7 +40,7 @@
   "frames": [
     {
       "frame": 684,
-      "ms": 6327,
+      "ms": 5797,
       "stats": {
         "denoise": null,
         "wb": [
@@ -87,7 +87,7 @@
     },
     {
       "frame": 2851,
-      "ms": 3930,
+      "ms": 4134,
       "stats": {
         "denoise": null,
         "wb": [
@@ -134,7 +134,7 @@
     },
     {
       "frame": 4846,
-      "ms": 4714,
+      "ms": 4975,
       "stats": {
         "denoise": null,
         "wb": [
@@ -181,28 +181,28 @@
     }
   ],
   "render": {
-    "ms": 72488,
+    "ms": 67773,
     "output": "0001P4_wb_2701_3001.mkv",
     "range": [
       2701,
       3001
     ],
     "stage_ms": {
-      "validate_quick": 159,
+      "validate_quick": 179,
       "inspect": 1,
-      "setup": 4941,
-      "audio_decode": 595,
+      "setup": 4851,
+      "audio_decode": 527,
       "audio_removed": 0,
-      "source_hash_before": 19163,
-      "encode": 53648,
-      "verify_output": 5291,
+      "source_hash_before": 16804,
+      "encode": 51292,
+      "verify_output": 3919,
       "wait_source_hash": 0,
-      "hash_after": 7524,
+      "hash_after": 6492,
       "video_detail": {
-        "decode_wait_ms": 14751,
-        "worker_wait_ms": 33916,
-        "encoder_wait_ms": 2323,
-        "assemble_ms": 56,
+        "decode_wait_ms": 12201,
+        "worker_wait_ms": 34592,
+        "encoder_wait_ms": 2190,
+        "assemble_ms": 6,
         "assembled_mb": 1334.8,
         "frame_mb": 4.4
       }

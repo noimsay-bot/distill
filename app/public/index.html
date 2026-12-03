@@ -3,46 +3,178 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>뉴스 원본 편집기</title>
+<title>뉴스 편집기</title>
 <link rel="stylesheet" href="/static/fc-theme.css">
 <style>
-  /* 화이트밸런스 기준 카드·제안(D-078) */
-  .card-panel { border: 1px solid var(--line, #3a414c); border-radius: 6px; padding: 8px; margin: 8px 0; }
-  .swatch { display: inline-block; width: 22px; height: 16px; border: 1px solid #000; border-radius: 3px; vertical-align: middle; margin-right: 4px; }
+/* 2026-12-01 단순화(D-126): 기능은 컷편집 · 음성 복구 · 흔들림 보정만. 배치는 한 화면(가운데 모니터 · 오른쪽 복구 카드 · 아래 타임라인),
+   색은 짙은 남색 + 청록(docs/design/ui-candidates.html — 배치 A안, 색 C안) */
+html, body { height: 100%; overflow: hidden; }
+.app { display: grid; grid-template-rows: 48px minmax(0, 1fr) 22px; height: 100vh; min-width: 1024px; }
+
+/* ---- 머리줄 ---- */
+.fc-header { height: 48px; gap: 10px; padding: 0 14px; position: relative; border-bottom: 1px solid var(--separator); }
+.fc-brand { font-size: 14px; font-weight: 700; margin-right: 6px; }
+.fc-brand .mark { width: 26px; height: 26px; border-radius: 7px; background: #e5484d; font-size: 13px; }
+.hbtn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 7px; border: 1px solid var(--button-border); background: var(--control-surface); color: var(--text); cursor: pointer; white-space: nowrap; }
+.hbtn:hover { background: var(--button-hover); }
+.hbtn.on { border-color: var(--focus); color: var(--hot-text); }
+.hbtn.pri { background: #4fd1c5; border-color: #4fd1c5; color: #062320; font-weight: 800; }
+.hbtn.pri:hover { background: #6fe0d6; }
+.modeseg { display: inline-flex; border: 1px solid var(--button-border); border-radius: 7px; overflow: hidden; }
+.modeseg button { background: transparent; border: 0; padding: 6px 16px; cursor: pointer; color: var(--text-faint); font-weight: 600; }
+.modeseg button.on { background: #17263a; color: var(--hot-text); }
+.fc-title { position: absolute; left: 50%; transform: translateX(-50%); font-weight: 600; color: var(--text-dim); max-width: 26%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 .engine { display: flex; align-items: center; gap: 6px; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; }
 .dot.bad { background: var(--danger); }
-.plabel { font-weight: 700; letter-spacing: .5px; color: var(--text-dim); margin-right: 4px; }
-/* 재생 소리를 고른 쪽 모니터(클릭으로 원본/복구 전환) */
-.fc-tabs .listen { display: none; margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 11px; background: var(--focus); color: #fff; }
+.exitdlg { background: var(--panel-bg); color: var(--text); border: 1px solid var(--separator); border-radius: 10px; padding: 16px 18px; max-width: 440px; }
+.exitdlg::backdrop { background: rgba(0,0,0,.55); }
+
+/* ---- 작업 화면: 파일 서랍(왼쪽, 접힘) | 모니터 | 복구 카드, 아래 타임라인 ---- */
+.ws { display: grid; grid-template-columns: 0 minmax(0, 1fr) 340px; grid-template-rows: minmax(160px, 1fr) minmax(190px, 36%); grid-template-areas: "drawer mon side" "drawer bot bot"; gap: 6px; padding: 6px; min-height: 0; min-width: 0; }
+body.drawer-open .ws { grid-template-columns: 330px minmax(0, 1fr) 340px; }
+#pBin { grid-area: drawer; display: none; }
+body.drawer-open #pBin { display: flex; }
+.mon { grid-area: mon; display: grid; gap: 6px; min-width: 0; min-height: 0; }
+body.mode-restore .mon { grid-template-columns: 1fr 1fr; }
+.side { grid-area: side; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.side > .fc-panel { flex: 1; }
+.bot { grid-area: bot; display: grid; grid-template-rows: 40px minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) 92px; gap: 0 6px; min-width: 0; min-height: 0; }
+.fc-panel { border-radius: 8px; border: 1px solid var(--separator); }
+body.mode-edit .only-restore, body.mode-export .only-restore { display: none !important; }
+body.mode-restore .only-edit, body.mode-export .only-edit { display: none !important; }
+/* 편집 모니터: 소스와 타임라인(프로그램)이 같은 자리 — 위 탭으로 바꾼다(재생·I/O 키도 보이는 쪽으로) */
+body.mode-edit[data-mon="src"] #pMonitor, body.mode-edit:not([data-mon="src"]) #pSource { display: none; }
+.montabs { display: inline-flex; gap: 2px; }
+.montabs button { background: none; border: 0; padding: 0 10px; height: 30px; color: var(--tab-text); cursor: pointer; border-bottom: 2px solid transparent; font-weight: 600; }
+.montabs button.on { color: var(--text); border-bottom-color: var(--focus); }
+.fc-tabs { height: 32px; }
+.fc-tabs > span.tab { font-weight: 600; }
+
+/* 모니터 · 플레이어 · 레코더 */
+.monitor .fc-body { display: flex; flex-direction: column; padding: 0; background: var(--monitor-bg); }
+.screen { flex: 1; min-height: 0; display: grid; place-items: center; padding: 8px; container-type: size; }
+.viewer { --ar: 1.7778; position: relative; background: #000; width: min(100cqw, 100cqh * var(--ar)); aspect-ratio: 16 / 9; user-select: none; touch-action: none; border-radius: 6px; overflow: hidden; }
+.viewer img, .viewer video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.viewer img { object-fit: fill; }
+.viewer video { object-fit: contain; background: #000; }
+#srcVideo, #recVideo, #pvVideo { display: none; }
+#viewer.playing #srcVideo { display: block; }
+#pviewer.playing #recVideo { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+#pviewer.playing .wipe { display: none !important; }
+.viewer .wipe { position: absolute; inset: 0; overflow: hidden; pointer-events: none; display: none; border-right: 2px solid var(--focus); }
+.viewer .wipe img { width: auto; height: 100%; }
+.viewer .empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 10px; }
+.viewer .badge-src { position: absolute; left: 8px; top: 8px; background: rgba(7,11,18,.72); padding: 2px 8px; border-radius: 4px; font-size: 11px; pointer-events: none; }
+.scrub { flex: none; padding: 2px 12px 0; }
+.scrub input[type=range] { display: block; width: 100%; height: 14px; margin: 0; }
+.mbar { display: flex; align-items: center; gap: 6px; padding: 4px 10px 6px; flex-wrap: nowrap; overflow: hidden; min-height: 38px; }
+.mbar .grow { flex: 1; }
+.mbar .btn.icon { padding: 3px 8px; min-width: 30px; }
+.mbar .play { width: 34px; height: 34px; border-radius: 50%; background: var(--text); color: #0d1420; border: 0; font-size: 13px; padding: 0; cursor: pointer; }
+.bigtc { font-family: var(--mono); color: var(--timecode); font-size: 15px; letter-spacing: .5px; }
+.bigtc.dim { color: var(--text-faint); }
+.inout { font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+.fc-tabs .listen { display: none; margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 11px; background: var(--accent); color: #04201d; }
 #pPlayer.listening .listen, #pRecorder.listening .listen { display: inline; }
-.opened { display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow: auto; }
-.presetForm { margin-top: 6px; padding: 6px; border: 1px solid var(--separator); border-radius: 4px; }
-.presetForm .pgrid { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; font-size: 12px; }
-.verify { margin-top: 6px; font-size: 11px; display: grid; grid-template-columns: auto auto auto; gap: 1px 10px; }
-.verify .fail { color: var(--danger); } .verify .unknown { color: var(--text-faint); }
-.opened .item { display: flex; gap: 2px; min-width: 0; }
-.opened .item > button[data-i] { flex: 1; min-width: 0; }
-.opened button.rm { flex: none; color: var(--text-faint); padding: 3px 5px; }
-.opened button.rm:hover { color: var(--text); }
-.opened button { text-align: left; background: none; border: 1px solid transparent; border-radius: 3px; padding: 3px 6px; color: var(--text); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.opened button:hover { border-color: var(--separator); }
-.opened button.on { border-color: var(--focus); }
-.opened button .fx { margin-left: 6px; padding: 0 4px; border-radius: 3px; font-size: 10px; background: var(--separator); color: var(--text-dim); }
-.exitdlg { background: var(--panel-bg); color: var(--text); border: 1px solid var(--separator); border-radius: 6px; padding: 14px 16px; max-width: 440px; }
-.exitdlg::backdrop { background: rgba(0,0,0,.5); }
+
+/* 음성 파형 비교(복구 결과 칸에서) */
+#recWave { flex: 1; min-height: 0; overflow: auto; padding: 6px 10px; display: none; }
+#pRecorder.wavemode #recWave { display: block; }
+#pRecorder.wavemode .screen { display: none; }
+.wave { position: relative; height: 62px; background: #050910; border: 1px solid var(--separator); border-radius: var(--radius-sm); overflow: hidden; cursor: crosshair; user-select: none; }
+.wave + .wave { margin-top: 4px; }
+.wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wave .lbl { position: absolute; left: 6px; top: 3px; font-size: 11px; font-weight: 600; pointer-events: none; }
+.wave.dimmed { opacity: .5; }
+.wave.spec { height: 96px; }
+.wave .sel { position: absolute; top: 0; bottom: 0; background: rgba(79,209,197,.16); border-left: 1px solid var(--focus); border-right: 1px solid var(--focus); pointer-events: none; display: none; }
+.wave .np { position: absolute; top: 0; height: 4px; background: #4ea1ff; pointer-events: none; }
+.wave .bp { position: absolute; bottom: 0; height: 4px; background: var(--render-red); pointer-events: none; }
+.wave .sb { position: absolute; top: 0; bottom: 0; background: rgba(78, 200, 120, .18); border-left: 1px solid #4ec878; border-right: 1px solid #4ec878; pointer-events: none; }
+.wave .dk { position: absolute; top: 0; bottom: 0; background: rgba(160, 160, 160, .22); pointer-events: none; }
+.wave .kf { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed #f5c542; pointer-events: none; }
+.wave .kf span { position: absolute; top: 5px; left: 2px; font-size: 10px; color: #f5c542; background: rgba(0,0,0,.55); padding: 0 2px; }
+.wave .head-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--playhead); pointer-events: none; }
+.transport { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+#loopBtn.on { border-color: var(--focus); color: var(--hot-text); }
+
+/* ---- 오른쪽: 복구 카드(복구) / 고른 클립(편집) ---- */
+.cardtabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px 10px 4px; flex: none; }
+.cardtabs button { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--separator); background: var(--control-well); color: var(--text-dim); cursor: pointer; font-weight: 700; text-align: left; }
+.cardtabs button.on { border-color: #4fd1c566; background: #142033; color: var(--text); box-shadow: 0 0 0 1px #4fd1c533 inset; }
+.cardtabs .st { margin-left: auto; font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 99px; background: #1b2636; color: var(--text-faint); }
+.cardtabs .st.on { background: #4fd1c5; color: #062320; }
+#pFx .fc-body { padding: 4px 12px 10px; }
+.vt { display: none; }
+.vt.on { display: block; }
+#pFx .pdesc { display: none; }
+#pFx.showdesc .pdesc { display: block; }
+.pdesc { grid-column: 1 / -1; font-size: 12px; color: var(--text-faint); line-height: 1.55; margin: 0 0 3px; }
+#pFx .sect.fold { cursor: pointer; user-select: none; margin: 10px 0 4px; }
+#pFx .sect.fold::before { content: "▾"; color: var(--text-faint); width: 10px; }
+#pFx .sect.fold.closed::before { content: "▸"; }
+#pFx .folded { display: none !important; }
+#pFx .param { margin-top: 4px; }
+.fx-head { margin: 6px -12px 2px; padding: 8px 12px; background: #142033; border-top: 1px solid var(--separator); border-bottom: 1px solid var(--separator); }
+.fx-head b { font-size: 13px; }
+.autobtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 8px 0 4px; padding: 9px 12px; border: 0; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 800; color: #062320; background: #4fd1c5; }
+.autobtn:hover { background: #6fe0d6; }
+.autobtn:disabled { opacity: .5; cursor: default; }
+.autobtn .ico { font-size: 15px; }
+.autonote { font-size: 11px; color: #cdeeea; background: rgba(79,209,197,.10); border: 1px solid rgba(79,209,197,.35); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; display: none; }
+.autonote.on { display: block; }
+.step2 { font-size: 11px; color: var(--text-faint); margin: 4px 0 2px; }
+.chans { display: flex; gap: 6px; flex-wrap: wrap; }
+.chans label { display: flex; gap: 4px; align-items: center; padding: 3px 8px; border: 1px solid var(--field-border); border-radius: 4px; background: var(--control-well); cursor: pointer; font-size: 11px; }
+.legacy { margin: 8px 0; padding: 8px 10px; border: 1px solid #e3a94866; background: rgba(227,169,72,.08); border-radius: 8px; font-size: 12px; color: #f0d29a; display: none; }
+.legacy.on { display: block; }
+.legacy .row { margin-top: 6px; }
+.selcard { border: 1px solid var(--separator); border-radius: 8px; padding: 10px; background: var(--control-well); }
+.bigbtn { display: flex; width: 100%; justify-content: center; gap: 8px; margin-top: 10px; padding: 10px; border-radius: 8px; border: 0; background: #4fd1c5; color: #062320; font-weight: 800; cursor: pointer; font-size: 13px; }
+.bigbtn:disabled { opacity: .4; cursor: default; }
+.bigbtn.sub { background: var(--control-surface); color: var(--text); border: 1px solid var(--button-border); font-weight: 600; }
+
+/* ---- 아래: 도구 줄 · 타임라인 · 미터 ---- */
+#pTools { grid-column: 1 / -1; flex-direction: row; border-radius: 8px 8px 0 0; border-bottom: 0; }
+#pTools .fc-body { display: flex; align-items: center; gap: 4px; padding: 4px 8px; overflow-x: auto; overflow-y: hidden; }
+#pTools .tbtn { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; background: var(--control-surface); border: 1px solid var(--button-border); border-radius: 6px; color: var(--text-dim); cursor: pointer; font-size: 13px; white-space: nowrap; }
+#pTools .tbtn small { font-size: 11px; color: var(--text-faint); }
+#pTools .tbtn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+#pTools .tbtn:disabled { opacity: .35; cursor: default; }
+#pTools .tbtn.primary { color: #062320; background: #4fd1c5; border-color: #4fd1c5; font-weight: 700; }
+#pTools .tbtn.primary small { color: #0b3b36; }
+#pTools .tsep { width: 1px; height: 18px; background: var(--separator); margin: 0 4px; flex: none; }
+#pTools .grow { flex: 1; }
+#pSeq, #pTimeline { border-radius: 0 0 0 8px; }
+.tl { display: grid; grid-template-columns: 64px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; overflow: hidden; }
+.tl-heads { border-right: 1px solid var(--separator); min-height: 0; overflow: hidden; }
+.tl-heads div { display: flex; align-items: center; justify-content: center; font-weight: 600; color: var(--text-dim); border-bottom: 1px solid #000; font-size: 11px; }
+.tl-heads .on { background: var(--track-target); color: #fff; border-radius: 3px; margin: 2px 3px; }
+.trk { background: #142033; border: 1px solid #2a3d59; color: #aebbd0; border-radius: 3px; font-size: 10px; padding: 0 4px; line-height: 15px; cursor: pointer; }
+.trk.m-on { background: #8a6d1d; color: #fff; border-color: #c9a227; }
+.trk.o-on { background: #6b2020; color: #fff; border-color: #dc513d; }
+.tl-canvas { position: relative; min-width: 0; min-height: 0; overflow: hidden; cursor: default; }
+.tl-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tl-canvas.drop { outline: 2px dashed var(--focus); outline-offset: -2px; }
+.monitor.drop, #pTimeline.drop { outline: 2px dashed var(--focus); outline-offset: -3px; }
+#pMeter { border-radius: 0 0 8px 0; }
+#pMeter .fc-body { display: flex; flex-direction: column; padding: 4px 4px 2px; overflow: hidden; }
+#meterCanvas { flex: 1; min-height: 0; width: 100%; display: block; }
+#meterNote { flex: none; font-size: 9px; color: var(--text-faint); text-align: center; line-height: 1.2; padding-top: 2px; }
+
+/* ---- 파일 서랍: 폴더 트리 + 클립 미리보기 / 불러온 파일 ---- */
 .binview { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.bfsplit { flex: 1; min-height: 120px; display: grid; grid-template-columns: minmax(110px, 38%) 1fr; gap: 4px; margin-top: 4px; }
-.bfsplit > div { min-height: 0; border: 1px solid var(--separator); border-radius: 4px; overflow: hidden; display: flex; flex-direction: column; }
+.bfsplit { flex: 1; min-height: 120px; display: grid; grid-template-rows: minmax(90px, 38%) 1fr; gap: 6px; margin-top: 6px; }
+.bfsplit > div { min-height: 0; border: 1px solid var(--separator); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; background: var(--control-well); }
 .tree { flex: 1; overflow: auto; padding: 4px 0; font-size: 12px; outline: none; }
-.clipgrid { flex: 1; overflow: auto; padding: 6px; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); align-content: start; gap: 6px; outline: none; }
+.clipgrid { flex: 1; overflow: auto; padding: 6px; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); align-content: start; gap: 6px; outline: none; }
 .clipgrid .grp { grid-column: 1 / -1; }
-.clip { cursor: default; border: 2px solid transparent; border-radius: 4px; padding: 2px; user-select: none; }
+.clip { cursor: default; border: 2px solid transparent; border-radius: 5px; padding: 2px; user-select: none; }
 .clip:hover { background: var(--hover); }
 .clip.sel { border-color: var(--focus); background: var(--hover); }
-.clip.tl { box-shadow: inset 0 -2px 0 var(--render-green); }
+.clip.tl { box-shadow: inset 0 -2px 0 var(--focus); }
 .clip .cthumb { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 3px; overflow: hidden; }
-/* 칸을 영상으로 꽉 채운다(검은 여백 없이 — 16:9가 아닌 영상은 가장자리를 조금 잘라 보임) */
 .clip .cthumb img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .clip .tc { position: absolute; right: 3px; bottom: 2px; font: 9px var(--mono); color: #fff; text-align: right; line-height: 1.2; text-shadow: 0 0 2px #000, 0 0 2px #000; }
 .clip .badges { position: absolute; left: 3px; top: 2px; display: flex; gap: 2px; }
@@ -50,111 +182,45 @@
 .clipline { font-size: 11px; margin-top: 3px; min-height: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree .node { display: flex; align-items: center; gap: 4px; padding: 2px 6px; cursor: default; white-space: nowrap; border-radius: 3px; }
 .tree .node:hover { background: var(--hover); }
-.tree .node.sel { background: var(--clip-selected); color: #fff; }
+.tree .node.sel { background: #1f6f6a; color: #fff; }
 .tree .node.dim { opacity: .5; }
 .tree .tw { width: 14px; text-align: center; flex: none; color: var(--text-faint); cursor: pointer; }
 .tree .grp { padding: 6px 8px 2px; font-size: 11px; color: var(--text-faint); }
 .tree .name { overflow: hidden; text-overflow: ellipsis; }
-.tag { font-size: 10px; padding: 0 4px; border-radius: 3px; background: var(--separator); color: var(--text-dim); flex: none; }
-.tag.p2 { background: #2a5d8f; color: #fff; }
-.treesel { margin-top: 6px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag { display: inline-block; font-size: 10px; padding: 0 4px; border-radius: 3px; background: #1b2636; color: var(--text-dim); flex: none; }
+.tag.p2 { background: #1f6f6a; color: #fff; }
+.opened { display: flex; flex-direction: column; gap: 2px; max-height: none; overflow: auto; }
+.opened .item { display: flex; gap: 2px; min-width: 0; }
+.opened .item > button[data-i] { flex: 1; min-width: 0; }
+.opened button { text-align: left; background: none; border: 1px solid transparent; border-radius: 4px; padding: 4px 6px; color: var(--text); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opened button:hover { border-color: var(--separator); }
+.opened button.on { border-color: var(--focus); }
+.opened button.rm { flex: none; color: var(--text-faint); padding: 3px 5px; }
+.opened button.rm:hover { color: var(--text); }
+.opened button .fx { margin-left: 6px; padding: 0 4px; border-radius: 3px; font-size: 10px; background: #1b2636; color: var(--text-dim); }
 .opened button .dir { color: var(--text-faint); margin-left: 6px; font-size: 11px; }
-/* 모드 전환 */
-.modeseg { display: inline-flex; border: 1px solid var(--button-border); border-radius: 5px; overflow: hidden; margin-left: 10px; }
-.modeseg button { background: transparent; border: 0; padding: 5px 16px; cursor: pointer; color: var(--text-dim); font-weight: 600; }
-.modeseg button.on { background: var(--accent); color: #fff; }
 
-/* 모니터 · 플레이어 · 레코더 */
-.monitor .fc-body { display: flex; flex-direction: column; padding: 0; background: var(--monitor-bg); }
-/* 화면 칸은 보이는 영역 안에 들어가야 한다: .screen 크기(컨테이너)에서 폭과 높이 중 작은 쪽에 맞춘다(예전엔 폭에 맞춰 아래가 잘림) */
-.screen { flex: 1; min-height: 0; display: grid; place-items: center; padding: 6px; container-type: size; }
-.viewer { --ar: 1.7778; position: relative; background: #000; width: min(100cqw, 100cqh * var(--ar)); aspect-ratio: 16 / 9; user-select: none; touch-action: none; }
-.viewer img, .viewer video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.viewer img { object-fit: fill; }
-.viewer video { object-fit: contain; background: #000; }
-/* 복구 모드 재생 중에만 영상을 보인다(정지하면 프레임 미리보기로 돌아감) */
-#srcVideo, #recVideo, #pvVideo { display: none; }
-#viewer.playing #srcVideo { display: block; }
-#pviewer.playing #recVideo { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
-#pviewer.playing .wipe { display: none !important; }
-.viewer svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
-.viewer .wipe { position: absolute; inset: 0; overflow: hidden; pointer-events: none; display: none; border-right: 2px solid var(--focus); }
-.viewer .wipe img { width: auto; height: 100%; }
-.viewer .empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 10px; }
-.viewer .badge-src { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.6); padding: 2px 8px; border-radius: 3px; font-size: 11px; pointer-events: none; }
-.mbar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-top: 1px solid var(--separator); flex-wrap: wrap; min-height: 36px; }
-.mbar .grow { flex: 1; }
-.bigtc { font-family: var(--mono); color: var(--timecode); font-size: 15px; letter-spacing: .5px; }
-.inout { font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
-
-/* 레코더 파형 비교 */
-#recWave { flex: 1; min-height: 0; overflow: auto; padding: 6px 8px; display: none; }
-#pRecorder.wavemode #recWave { display: block; }
-#pRecorder.wavemode .screen { display: none; }
-.wave { position: relative; height: 66px; background: #000; border: 1px solid var(--separator); border-radius: var(--radius-sm); overflow: hidden; cursor: crosshair; user-select: none; }
-.wave + .wave { margin-top: 4px; }
-.wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.wave .lbl { position: absolute; left: 6px; top: 3px; font-size: 11px; font-weight: 600; pointer-events: none; }
-.wave.dimmed { opacity: .5; }
-.wave.spec { height: 100px; }
-.wave .sel { position: absolute; top: 0; bottom: 0; background: rgba(88,149,236,.18); border-left: 1px solid var(--playhead); border-right: 1px solid var(--playhead); pointer-events: none; display: none; }
-.wave .np { position: absolute; top: 0; height: 4px; background: #4ea1ff; pointer-events: none; }
-.wave .bp { position: absolute; bottom: 0; height: 4px; background: var(--render-red); pointer-events: none; }
-.wave .kf { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed #f5c542; pointer-events: none; }
-.wave .kf span { position: absolute; top: 5px; left: 2px; font-size: 10px; color: #f5c542; background: rgba(0,0,0,.55); padding: 0 2px; }
-.wave .head-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--playhead); pointer-events: none; }
-.transport { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
-
-/* 빈 */
-.bintable { width: 100%; border-collapse: collapse; font-size: 11px; }
-.bintable th { position: sticky; top: 0; background: var(--control-surface); color: var(--text-faint); font-weight: 500; text-align: left; padding: 4px 5px; z-index: 1; }
-.bintable td { padding: 3px 5px; border-bottom: 1px solid #262626; white-space: nowrap; }
-.bintable tr[data-name] { cursor: pointer; }
-.bintable tr[data-name]:hover { background: var(--hover); }
-.bintable tr.sel { background: var(--row-selected); outline: 1px solid var(--focus); outline-offset: -1px; }
-.bintable tr.off td:not(:first-child) { opacity: .38; }
-.thumb { width: 48px; height: 27px; object-fit: cover; border-radius: 2px; background: #222; display: block; }
-.binwrap { flex: 1; min-height: 60px; overflow: auto; border: 1px solid var(--separator); border-radius: var(--radius-sm); background: var(--control-well); margin-top: 6px; }
-.pill { display: inline-block; min-width: 40px; text-align: center; padding: 0 6px; border-radius: 99px; font-size: 11px; font-weight: 600; cursor: pointer; }
-.pill.sync { color: #9ec5ff; background: rgba(64,150,243,.18); }
-.pill.sketch { color: var(--text-dim); background: #2a2a2a; }
-.pill.none { color: var(--text-faint); cursor: default; }
-.pill.user::after { content: " ✎"; font-weight: 400; }
-.tag { display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 10px; margin-right: 2px; background: #2a2a2a; color: var(--text-dim); }
-.tag.wb { color: #f0c08a; } .tag.ex { color: #7fd8b5; } .tag.nr { color: #9ec5ff; }
-.trim { color: #f1867b; }
-.toggle { display: flex; gap: 6px; align-items: flex-start; padding: 5px 7px; border: 1px solid var(--field-border); border-radius: var(--radius-sm); cursor: pointer; background: var(--control-well); font-size: 11px; }
-.toggle b { display: block; font-weight: 600; }
-.toggle span { color: var(--text-faint); font-size: 10px; }
-.toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
-
-/* 팔레트 */
-#pPalette .fc-body { padding-top: 0; }
-.vt { display: none; }
-.vt.on { display: block; }
-.keybox { margin-top: 8px; padding: 6px 8px 8px; background: var(--control-well); border: 1px solid var(--field-border); border-radius: var(--radius-sm); }
-.pdesc { grid-column: 1 / -1; font-size: 12px; color: var(--text-faint); line-height: 1.55; margin: 0 0 3px; }
-/* 자동 복구: 먼저 누르는 큰 버튼 */
-.autobtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 10px 0 4px; padding: 10px 12px; border: 0; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 700; color: #fff; background: linear-gradient(180deg, #3f7ce8, #2f6bdf); box-shadow: 0 0 0 1px #5794ec inset, 0 2px 8px rgba(47,107,223,.35); }
-.autobtn:hover { background: linear-gradient(180deg, #4a88f0, #3574e6); }
-.autobtn:disabled { opacity: .5; cursor: default; }
-.autobtn .ico { font-size: 16px; }
-.autonote { font-size: 11px; color: #cfe0ff; background: rgba(47,107,223,.14); border: 1px solid rgba(87,148,236,.35); border-radius: 5px; padding: 6px 8px; margin-bottom: 6px; display: none; }
-.autonote.on { display: block; }
-.step2 { font-size: 11px; color: var(--text-faint); margin: 6px 0 2px; }
-.chans { display: flex; gap: 6px; flex-wrap: wrap; }
-.chans label { display: flex; gap: 4px; align-items: center; padding: 3px 8px; border: 1px solid var(--field-border); border-radius: 4px; background: var(--control-well); cursor: pointer; font-size: 11px; }
-.scope { position: relative; background: #000; border-radius: var(--radius-sm); overflow: hidden; }
-.scope img { display: block; width: 100%; height: 100%; object-fit: fill; }
-.scope svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.scope.wf { aspect-ratio: 480 / 256; } .scope.par { aspect-ratio: 1440 / 256; } .scope.vec { aspect-ratio: 1; max-width: 260px; margin: 0 auto; } .scope.hist { aspect-ratio: 256 / 100; }
-.scale { position: absolute; left: 3px; font: 10px var(--mono); color: #8d8d8d; transform: translateY(-50%); pointer-events: none; }
-.loud { width: 100%; border-collapse: collapse; font-size: 11px; }
-.loud td, .loud th { padding: 3px 4px; text-align: right; border-bottom: 1px solid #262626; }
-.loud th { color: var(--text-faint); font-weight: 500; }
-.loud td:first-child, .loud th:first-child { text-align: left; color: var(--text-dim); }
-.loud .v { font-family: var(--mono); color: var(--hot-text); }
+/* ---- 내보내기(대상 · 설정 · 미리보기/요약) ---- */
+.ws-export { display: none; gap: 6px; padding: 6px; min-height: 0; grid-template-columns: minmax(200px, .2fr) minmax(320px, .4fr) minmax(280px, .4fr); }
+body.mode-export .ws { display: none; }
+body.mode-export .ws-export { display: grid; }
+.xtargets button { display: block; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 6px; padding: 7px 9px; color: var(--text); cursor: pointer; margin-bottom: 3px; }
+.xtargets button:hover { background: var(--hover); }
+.xtargets button.on { background: var(--row-selected); border-color: var(--focus); }
+.xtargets button .hint { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xjobs > div { font-size: 11px; padding: 6px 7px; border: 1px solid var(--separator); border-radius: 6px; margin-bottom: 4px; }
+.xjobs b { font-weight: 600; display: block; }
+.xsec { display: none; }
+.xsec.on { display: block; }
+.xprev { position: relative; background: #000; aspect-ratio: 16 / 9; display: grid; place-items: center; border-radius: 6px; overflow: hidden; }
+.xprev img { max-width: 100%; max-height: 100%; display: block; }
+.xprev .empty { position: absolute; inset: 0; display: grid; place-items: center; }
+#pExPreview .kv { grid-template-columns: 96px 1fr; }
+#pExPreview .kv .warn { color: #f0c08a; }
+.presetForm { margin-top: 6px; padding: 6px; border: 1px solid var(--separator); border-radius: 6px; }
+.presetForm .pgrid { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; font-size: 12px; }
+.verify { margin-top: 6px; font-size: 11px; display: grid; grid-template-columns: auto auto auto; gap: 1px 10px; }
+.verify .fail { color: var(--danger); } .verify .unknown { color: var(--text-faint); }
 .fname { margin-top: 6px; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--control-well); border: 1px dashed var(--field-border); font-family: var(--mono); word-break: break-all; }
 .fname em { color: var(--hot-text); font-style: normal; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
@@ -163,130 +229,26 @@ details summary { cursor: pointer; color: var(--text-dim); margin-top: 6px; }
 .chip .x { margin-left: 5px; color: var(--text-faint); }
 .chip .x:hover { color: var(--danger); }
 
-/* 타임라인 (편집 시퀀스 · 복구 클립 공통) */
-.tl { display: grid; grid-template-columns: 64px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; overflow: hidden; }
-.tl-heads { border-right: 1px solid var(--separator); min-height: 0; overflow: hidden; }
-.tl-heads div { display: flex; align-items: center; justify-content: center; font-weight: 600; color: var(--text-dim); border-bottom: 1px solid #000; font-size: 11px; }
-.tl-heads .on { background: var(--track-target); color: #fff; border-radius: 3px; margin: 2px 3px; }
-.trk { background: #2a2a2a; border: 1px solid #4b4b4b; color: #b0b0b0; border-radius: 3px; font-size: 10px; padding: 0 4px; line-height: 15px; cursor: pointer; }
-.trk.m-on { background: #8a6d1d; color: #fff; border-color: #c9a227; }
-.trk.o-on { background: #6b2020; color: #fff; border-color: #dc513d; }
-.tl-canvas { position: relative; min-width: 0; min-height: 0; overflow: hidden; cursor: default; }
-.tl-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.tl-canvas.drop { outline: 2px dashed var(--focus); outline-offset: -2px; }
-.monitor.drop, #pTimeline.drop { outline: 2px dashed var(--focus); outline-offset: -3px; }
-#loopBtn.on { border-color: var(--focus); color: var(--hot-text); }
-
-/* ---- 작업공간 골격(FilmCraft식, layout.js가 비율을 정함): 위 행과 아래 행의 열 경계가 따로다 ---- */
-html, body { height: 100%; overflow: hidden; }
-.app { display: grid; grid-template-rows: 40px minmax(0, 1fr) 20px; height: 100vh; min-width: 1024px; }
-.app > .ws, .app > .ws-export { grid-row: 2; }
-.fc-header { height: 40px; position: relative; }
-.fc-title { position: absolute; left: 50%; transform: translateX(-50%); font-weight: 600; color: var(--text); max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
-.ws { display: grid; grid-template-rows: minmax(160px, .57fr) 4px minmax(150px, .43fr); padding: 3px 3px 0; min-height: 0; min-width: 0; }
-.ws-top, .ws-bottom { display: grid; min-height: 0; min-width: 0; }
-.ws-top { grid-template-columns: minmax(220px, .357fr) 4px minmax(240px, .357fr) 4px minmax(220px, .286fr); }
-.ws-bottom { grid-template-columns: minmax(200px, .327fr) 4px 64px minmax(280px, .673fr) 116px; }
-.ws-top > *, .ws-bottom > * { min-width: 0; min-height: 0; }
-.ws-export { display: none; padding: 3px 3px 0; min-height: 0; grid-template-columns: minmax(180px, .19fr) 4px minmax(320px, .41fr) 4px minmax(280px, .4fr); }
-body.mode-export .ws { display: none; }
-body.mode-export .ws-export { display: grid; }
-body.mode-edit .only-restore, body.mode-export .only-restore { display: none !important; }
-body.mode-restore .only-edit, body.mode-export .only-edit { display: none !important; }
-#pTools { margin-right: 4px; }
-#pMeter { margin-left: 4px; }
-/* 경계: 끌어서 크기, 두 번 누르면 기본값, 포커스 후 화살표 */
-.splitter { position: relative; z-index: 2; border-radius: 2px; outline: none; }
-.splitter.v { cursor: col-resize; }
-.splitter.h { cursor: row-resize; }
-.splitter:hover, .splitter.drag, .splitter:focus-visible { background: var(--focus); }
-/* 왼쪽 위 묶음: 소스 / 효과 컨트롤 — 같은 자리를 탭으로 나눈다 */
-.pgroup { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.pgroup > .fc-panel { flex: 1; }
-.pgroup > .fc-panel:not(.gon) { display: none; }
-/* 오른쪽 위 묶음: 효과 컨트롤은 복구에만 — 편집·가져오기에서는 고른 탭과 상관없이 속성 */
-body:not(.mode-restore) #gSide > #pPalette { display: flex; }
-body.mode-edit #pSource { display: flex; }
-.fc-tabs .gtab .listen { margin-left: 6px; }
-.subbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 34px; padding: 4px 6px; flex: none; border-bottom: 1px solid var(--separator); }
-.subbar > * { flex-shrink: 0; white-space: nowrap; }
-.subbar .plabel { margin-right: auto; }
-.fc-tabs.sub { height: 24px; background: #191919; }
-.fc-tabs.sub > button { height: 24px; padding: 0 8px; font-size: 11px; }
-/* 모니터 아래 조작부: 시간코드 · 스크럽 · 재생 버튼을 한 줄로 작게 */
-.scrub { flex: none; padding: 4px 10px 0; }
-.scrub input[type=range] { display: block; width: 100%; height: 14px; margin: 0; }
-.mbar { flex-wrap: nowrap; overflow: hidden; min-height: 32px; padding: 2px 8px 3px; gap: 4px; border-top: 0; }
-.mbar .btn.icon { padding: 2px 6px; min-width: 26px; }
-.mbar .bigtc.dim { color: var(--text-dim); }
-/* 세로 편집 도구: 실제로 연결된 동작만 */
-#pTools .fc-body { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 3px; overflow-y: auto; }
-#pTools .tbtn { width: 52px; min-height: 36px; padding: 2px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; background: transparent; border: 1px solid transparent; border-radius: 4px; color: var(--text-dim); cursor: pointer; font-size: 15px; line-height: 1; }
-#pTools .tbtn small { font-size: 9px; line-height: 1.1; color: var(--text-faint); white-space: nowrap; }
-#pTools .tbtn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-#pTools .tbtn:disabled { opacity: .35; cursor: default; }
-#pTools .tbtn.primary { color: #fff; background: var(--accent); }
-#pTools .tsep { width: 30px; height: 1px; background: var(--separator); margin: 2px 0; flex: none; }
-/* 오디오 미터 */
-#pMeter .fc-body { display: flex; flex-direction: column; padding: 4px 4px 2px; overflow: hidden; }
-#meterCanvas { flex: 1; min-height: 0; width: 100%; display: block; }
-#meterNote { flex: none; font-size: 9px; color: var(--text-faint); text-align: center; line-height: 1.2; padding-top: 2px; }
-/* 상태줄 */
-.fc-status { display: flex; align-items: center; gap: 12px; padding: 0 10px; font-size: 11px; color: var(--text-faint); background: var(--header-bg); border-top: 1px solid #000; white-space: nowrap; overflow: hidden; }
+/* 상태줄 · 포커스 */
+.fc-status { display: flex; align-items: center; gap: 12px; padding: 0 12px; font-size: 11px; color: var(--text-faint); background: var(--header-bg); border-top: 1px solid var(--separator); white-space: nowrap; overflow: hidden; }
 .fc-status .grow { flex: 1; }
 .fc-status #perfHint { font-family: var(--mono); font-size: 10px; }
-/* 작업공간 메뉴 */
-.wsmenu { position: relative; }
-.wsmenu .menu { position: absolute; right: 0; top: 30px; z-index: 50; width: 300px; padding: 6px; background: var(--panel-bg); border: 1px solid var(--separator); border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.5); white-space: normal; }
-.wsmenu .menu button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 6px 8px; border-radius: 4px; color: var(--text); cursor: pointer; }
-.wsmenu .menu button:hover, .wsmenu .menu button:focus-visible { background: var(--hover); outline: none; }
-.wsmenu .menu .hint { padding: 4px 8px 2px; }
-/* 키보드 포커스가 보이게 */
 button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, input[type=range]:focus-visible, [tabindex]:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
-/* 효과 컨트롤: 작은 행 · 접는 묶음 · 설명은 필요할 때만 */
-#pFx .pdesc { display: none; }
-#pFx.showdesc .pdesc { display: block; }
-#pFx .sect.fold { cursor: pointer; user-select: none; margin: 8px 0 4px; }
-#pFx .sect.fold::before { content: "▾"; color: var(--text-faint); width: 10px; }
-#pFx .sect.fold.closed::before { content: "▸"; }
-#pFx .folded { display: none !important; }
-#pFx .autobtn { margin: 6px 0 3px; padding: 6px 10px; font-size: 12px; box-shadow: 0 0 0 1px #5794ec inset; }
-#pFx .step2 { margin: 3px 0 1px; }
-#pFx .param { margin-top: 3px; }
-#pFx .fc-body { padding: 4px 10px 8px; }
-/* 출력 작업 화면(대상 · 설정 · 미리보기/요약) */
-.xtargets button { display: block; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 4px; padding: 6px 8px; color: var(--text); cursor: pointer; margin-bottom: 2px; }
-.xtargets button:hover { background: var(--hover); }
-.xtargets button.on { background: var(--row-selected); border-color: var(--focus); }
-.xtargets button .hint { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.xjobs > div { font-size: 11px; padding: 5px 6px; border: 1px solid var(--separator); border-radius: 4px; margin-bottom: 4px; }
-.xjobs b { font-weight: 600; display: block; }
-.xsec { display: none; }
-.xsec.on { display: block; }
-.xprev { position: relative; background: #000; aspect-ratio: 16 / 9; display: grid; place-items: center; border-radius: 4px; overflow: hidden; }
-.xprev img { max-width: 100%; max-height: 100%; display: block; }
-.xprev .empty { position: absolute; inset: 0; display: grid; place-items: center; }
-#pExPreview .kv { grid-template-columns: 96px 1fr; }
-#pExPreview .kv .warn { color: #f0c08a; }
-.xact { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
+.fc-panel.focus { outline-color: transparent; border-color: #4fd1c566; }
 </style>
 </head>
-<body class="mode-edit">
+<body class="mode-edit" data-mon="tl">
 <div class="app">
   <header class="fc-header">
-    <div class="fc-brand"><span class="mark">N</span>뉴스 원본 편집기</div>
-    <nav class="fc-workspaces" id="modeSeg" aria-label="작업 흐름" title="가져오기(Alt+1): 빈을 넓게 · 편집(Alt+2): 컷편집 · 복구(Alt+3): 원본/복구 비교 · 내보내기(Alt+4): 출력 작업 화면">
-      <button data-m="import">가져오기</button><button data-m="edit" class="on">편집</button><button data-m="restore">복구</button><button data-m="export">내보내기</button>
+    <div class="fc-brand"><span class="mark">N</span>뉴스 편집기</div>
+    <button class="hbtn" id="drawerBtn" title="폴더·카드에서 클립을 고르는 파일 서랍을 열고 닫습니다">📂 파일</button>
+    <nav class="modeseg" id="modeSeg" aria-label="작업" title="편집(Alt+1): 컷편집 · 복구(Alt+2): 고른 클립의 음성 복구·흔들림 보정">
+      <button data-m="edit" class="on">✂ 편집</button><button data-m="restore">✦ 복구</button>
     </nav>
     <div class="fc-title" id="projName"></div>
     <div class="right"><span id="dirty"></span><span id="integrity"></span><span class="engine small" id="engine"><span class="dot"></span>엔진 확인 중</span>
-      <div class="wsmenu"><button class="btn small" id="wsMenuBtn" aria-haspopup="menu" aria-expanded="false" title="패널 배치">작업공간 ▾</button>
-        <div class="menu" id="wsMenu" role="menu" hidden>
-          <button role="menuitem" id="wsReset">기본 배치로 되돌리기</button>
-          <div class="hint">패널 경계를 끌어 크기를 바꿉니다. 경계를 두 번 누르면 그 경계만 기본값으로, 경계에 포커스를 두고 화살표로도 옮깁니다. 배치·탭은 이 컴퓨터 브라우저에만 저장되며 프로젝트·복구 설정과 따로입니다.</div>
-        </div>
-      </div>
-      <button class="btn small" id="exitBtn" title="작업 저장 여부를 묻고 프로그램을 끝냅니다">종료</button></div>
+      <button class="hbtn pri" id="exportOpen" title="내보내기(Alt+3): 편집 타임라인 MPEG-2 출력 · 복구 클립 렌더">내보내기</button>
+      <button class="hbtn" id="exitBtn" title="작업 저장 여부를 묻고 프로그램을 끝냅니다">종료</button></div>
     <dialog id="exitDlg" class="exitdlg">
       <div class="sect" style="margin-top:0">종료</div>
       <div id="exitMsg"></div>
@@ -297,78 +259,74 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
   </header>
 
   <main class="ws" id="ws">
-    <div class="ws-top" id="wsTop">
-      <!-- 왼쪽 위: 소스(편집 = 빈에서 고른 클립, 복구 = 원본 플레이어) / 효과 컨트롤(복구) -->
-      <div class="pgroup" id="gSource">
-        <section class="fc-panel monitor only-edit gon" id="pSource" data-g="src" data-gv="src">
-          <div class="fc-tabs" role="tablist"><button class="gtab on" data-g="src" data-v="src" role="tab">소스</button><div class="tools small muted"><span id="srcName"></span></div></div>
-          <div class="fc-body">
-            <div class="screen"><div class="viewer" id="srcViewer">
-              <video id="srcMonVideo" preload="auto"></video>
-              <div class="empty faint" id="srcEmpty">빈에서 클립을 고르면 여기 보입니다. I / O로 구간을 정해 타임라인에 추가하세요.</div>
-            </div></div>
-            <div class="scrub"><input type="range" id="srcScrub" min="0" max="0" value="0" step="1" title="소스 위치(끌어서 찾기)" aria-label="소스 위치"></div>
-            <div class="mbar">
-              <span class="bigtc" id="srcTc">00:00:00:00</span>
-              <span class="grow"></span>
-              <button class="btn icon" id="srcIn" title="소스 시작점 (I)">{</button>
-              <button class="btn icon" id="srcPrev" title="이전 프레임 (←)">◀</button>
-              <button class="btn primary icon" id="srcPlay" title="소스 재생/정지 (Space)" style="min-width:38px">▶</button>
-              <button class="btn icon" id="srcNext" title="다음 프레임 (→)">▶</button>
-              <button class="btn icon" id="srcOut" title="소스 끝점 (O)">}</button>
-              <span class="grow"></span>
-              <span class="inout" id="srcInOut">—</span>
-              <button class="btn small primary" id="srcAdd" title="타임라인 끝에 추가 (Enter)">타임라인에 추가</button>
-            </div>
-          </div>
-        </section>
-        <section class="fc-panel monitor only-restore gon" id="pPlayer" data-g="src" data-gv="src">
-          <div class="fc-tabs" role="tablist"><span class="tab on">소스 · 원본<span class="listen">듣는 중</span></span></div>
-          <div class="subbar">
-            <span class="plabel small" title="마스크·기준 카드·클릭 지점은 원본 프레임 좌표로 저장됩니다">마스크</span>
-          <div class="seg" id="mTarget" title="편집할 마스크"><button data-id="face1" class="on">인물</button><button data-id="wb1">WB1</button><button data-id="wb2">WB2</button><button data-id="head1" title="흔들림 헤드룸 보호 영역(머리카락·모자까지 머리 전체를 그리세요)">머리</button></div>
-          <div class="seg" id="mType"><button data-m="ellipse" class="on" title="타원">◯</button><button data-m="polygon" title="다각형">⬠</button><button data-m="wand" title="마법봉: 클릭한 곳과 색·밝기가 비슷하고 이어진 영역을 선택">🪄</button></div>
-          <span class="row small" id="wandBox" style="display:none;gap:4px" title="허용 범위: 클릭한 색과 얼마나 다른 색까지 포함할지"><span class="hint">허용</span><input type="range" id="wandTol" min="0" max="100" step="1" value="30" style="width:70px"><span class="mono" id="wandTolV">30</span></span>
-          <span class="row small" id="angBox" style="display:none;gap:4px" title="타원 회전(도, + = 시계 방향). 지금 프레임에 키프레임으로 저장합니다. 플레이어에서 타원 위 동그란 손잡이를 끌어도 됩니다(Shift: 15° 단위)."><span class="hint">회전</span><input type="number" id="mAngle" min="-180" max="180" step="1" value="0" style="width:56px"><span class="hint">°</span><button class="btn icon" id="mAngle0" title="회전 0°로">0°</button></span>
-          <button class="btn icon" id="mClear" title="편집 중인 마스크 지우기">✕</button>
-          </div>
-          <div class="fc-body">
-        <div class="screen"><div class="viewer" id="viewer">
-          <img id="srcImg" alt=""><video id="srcVideo" muted playsinline preload="auto"></video><svg id="maskSvg"></svg><span class="badge-src" id="srcBadge" style="display:none" title="마스크·기준 카드·클릭 지점은 모두 원본 프레임 좌표로 저장됩니다(흔들림 보정 화면 좌표가 아님)">원본 좌표 · 편집·측정은 여기서</span>
-          <div class="empty faint" id="viewerEmpty">복구할 클립을 여세요.</div>
-        </div></div>
-            <div class="scrub"><input type="range" id="fScrub" min="0" max="0" value="0" step="1" title="원본 프레임 위치(끌어서 찾기)" aria-label="원본 프레임 위치"></div>
-        <div class="mbar">
-          <span class="bigtc" id="ftc">--:--:--:--</span>
-          <button class="btn icon" id="fPrev" title="이전 프레임 (←)">◀</button>
-          <button class="btn icon" id="fNext" title="다음 프레임 (→)">▶</button>
-          <input type="number" id="fNum" min="0" value="0" title="프레임 번호">
-          <span class="grow small muted" id="clipName"></span>
-          <button class="btn small" id="kfDel" title="현재 프레임의 키프레임 삭제">◆ 삭제</button>
-          <span class="small muted" id="pickInfo"></span><span class="small" id="maskShare" style="color:#e5b450"></span>
-        </div>
-          </div>
-        </section>
+    <!-- 파일 서랍: 폴더 트리 → 그 폴더의 클립(편집: 고르면 소스 모니터, 더블클릭·끌기 = 타임라인 / 복구: 더블클릭 = 복구로 열기) -->
+    <section class="fc-panel" id="pBin">
+      <div class="fc-tabs" id="binTabs"><button data-b="bin" class="on">폴더</button><button data-b="proj">불러온 파일</button>
+        <div class="tools"><span class="small muted" id="binCount"></span><button class="btn small" id="drawerClose" title="서랍 닫기">✕</button></div>
       </div>
-      <div class="splitter v" data-split="tl" tabindex="0" role="separator" aria-orientation="vertical" aria-label="소스와 프로그램 경계" title="끌어서 크기 · 두 번 눌러 기본값"></div>
+      <div class="fc-body" id="binBody" style="display:flex;flex-direction:column">
+        <div id="binTab" style="display:flex;flex-direction:column;min-height:0;flex:1">
+          <div class="binview" id="binFolder">
+            <div class="row"><input type="text" id="browseDir" style="flex:1;width:0" placeholder="폴더 경로 (Enter로 이동)" title="경로를 입력하고 Enter"><button class="btn small" id="treeRefresh" title="드라이브 다시 읽기(카드를 꽂은 뒤)">↻</button><button class="btn small" id="pickFiles" title="영상 파일을 골라(여러 개 가능) 타임라인 끝에 얹습니다">파일…</button></div>
+            <div class="bfsplit">
+              <div><div class="tree" id="tree" tabindex="0"></div></div>
+              <div><div class="clipgrid" id="clipGrid" tabindex="0"><div class="grp faint">위에서 폴더를 고르면 그 폴더의 영상이 보입니다.</div></div></div>
+            </div>
+            <div class="clipline mono" id="clipLine"></div>
+            <div class="row" style="gap:6px"><span class="small" id="treeStatus" style="flex:1"></span>
+              <span class="small muted" title="클릭: 고르고 소스 모니터에서 보기(Ctrl·Shift로 여러 개, Ctrl+A 전부, 화살표로 이동) · Shift+Enter: 고른 클립을 타임라인 끝에 · 더블클릭·끌어 놓기도 됨 · 폴더 더블클릭: 펼치기">Shift+Enter: 타임라인 ⓘ</span></div>
+            <div class="status" id="anStatus"></div>
+          </div>
+        </div>
+        <div id="projTab" style="display:none">
+          <div class="row" style="margin-top:4px"><button class="btn primary" id="newBtn" title="복구할 파일을 여러 개 한 번에 고를 수 있습니다(Ctrl/Shift+클릭). 불러올 때마다 목록에 쌓입니다.">복구할 파일 불러오기…</button></div>
+          <div class="sect">불러온 파일 <span class="faint small" id="workCount"></span></div>
+          <div id="openedList" class="opened"></div>
+          <div class="status" id="projStatus"></div>
+        </div>
+      </div>
+    </section>
 
-      <!-- 가운데 위: 프로그램(편집 = 타임라인 재생, 복구 = 복구 결과) -->
-      <section class="fc-panel monitor only-edit" id="pMonitor">
-        <div class="fc-tabs"><span class="tab on">프로그램</span><div class="tools small muted"><span id="monName"></span></div></div>
+    <!-- 가운데: 편집 = 소스/타임라인 모니터(탭), 복구 = 원본 | 복구 결과 나란히 -->
+    <div class="mon" id="gMon">
+      <section class="fc-panel monitor only-edit" id="pSource">
+        <div class="fc-tabs"><div class="montabs"><button data-mon="src" class="on">소스</button><button data-mon="tl">타임라인</button></div><div class="tools small muted"><span id="srcName"></span></div></div>
         <div class="fc-body">
-        <div class="screen"><div class="viewer" id="monViewer">
-          <video id="monVideo" preload="auto"></video>
-          <video id="monVideo2" preload="auto" style="visibility:hidden"></video>
-          <span class="badge-src" id="monBadge" style="display:none"></span>
-          <div class="empty faint" id="monEmpty">빈에서 클립을 고르거나(소스) 타임라인에 클립을 넣으세요.</div>
-        </div></div>
+          <div class="screen"><div class="viewer" id="srcViewer">
+            <video id="srcMonVideo" preload="auto"></video>
+            <div class="empty faint" id="srcEmpty">파일 서랍에서 클립을 고르면 여기 보입니다. I / O로 구간을 정해 타임라인에 추가하세요.</div>
+          </div></div>
+          <div class="scrub"><input type="range" id="srcScrub" min="0" max="0" value="0" step="1" title="소스 위치(끌어서 찾기)" aria-label="소스 위치"></div>
+          <div class="mbar">
+            <span class="bigtc" id="srcTc">00:00:00:00</span>
+            <span class="grow"></span>
+            <button class="btn icon" id="srcIn" title="소스 시작점 (I)">{</button>
+            <button class="btn icon" id="srcPrev" title="이전 프레임 (←)">◀</button>
+            <button class="play" id="srcPlay" title="소스 재생/정지 (Space)">▶</button>
+            <button class="btn icon" id="srcNext" title="다음 프레임 (→)">▶</button>
+            <button class="btn icon" id="srcOut" title="소스 끝점 (O)">}</button>
+            <span class="grow"></span>
+            <span class="inout" id="srcInOut">—</span>
+            <button class="btn small primary" id="srcAdd" title="타임라인 끝에 추가 (Enter)">타임라인에 추가</button>
+          </div>
+        </div>
+      </section>
+      <section class="fc-panel monitor only-edit" id="pMonitor">
+        <div class="fc-tabs"><div class="montabs"><button data-mon="src">소스</button><button data-mon="tl" class="on">타임라인</button></div><div class="tools small muted"><span id="monName"></span></div></div>
+        <div class="fc-body">
+          <div class="screen"><div class="viewer" id="monViewer">
+            <video id="monVideo" preload="auto"></video>
+            <video id="monVideo2" preload="auto" style="visibility:hidden"></video>
+            <span class="badge-src" id="monBadge" style="display:none"></span>
+            <div class="empty faint" id="monEmpty">위 '📂 파일'에서 클립을 골라 타임라인에 넣으세요.</div>
+          </div></div>
           <div class="scrub"><input type="range" id="monScrub" min="0" max="0" value="0" step="1" title="타임라인 위치(끌어서 찾기)" aria-label="타임라인 위치"></div>
           <div class="mbar">
             <span class="bigtc" id="monTc">00:00:00:00</span>
             <span class="grow"></span>
             <button class="btn icon" id="monHome" title="처음 (Home)">⏮</button>
             <button class="btn icon" id="monPrev" title="이전 프레임 (←)">◀</button>
-            <button class="btn primary icon" id="monPlay" title="재생/정지 (Space)" style="min-width:38px">▶</button>
+            <button class="play" id="monPlay" title="재생/정지 (Space)">▶</button>
             <button class="btn icon" id="monNext" title="다음 프레임 (→)">▶</button>
             <button class="btn icon" id="monEnd" title="끝 (End)">⏭</button>
             <span class="grow"></span>
@@ -376,63 +334,85 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           </div>
         </div>
       </section>
-    <section class="fc-panel monitor listening only-restore" id="pRecorder">
-      <div class="fc-tabs"><span class="tab on">프로그램 · 복구 결과<span class="listen">듣는 중</span></span>
-        <div class="tools"><div class="seg" id="vab"><button data-k="processed" class="on">처리</button><button data-k="split">분할</button><button data-k="matte" title="편집 중인 마스크의 최종 선택 영역(색상 키 포함)">매트</button><button data-k="wave" title="음성 원본/복구/제거 성분 파형·스펙트로그램과 A/B 재생">음성 파형</button></div></div>
-      </div>
-      <div class="fc-body">
-        <div class="screen"><div class="viewer" id="pviewer"><img id="frameImg" alt=""><canvas id="recVideo"></canvas><video id="pvVideo" muted playsinline preload="auto"></video><span class="badge-src" id="recLive" style="display:none"></span><span class="badge-src" id="recBadge" style="display:none"></span><div class="wipe" id="wipe"><img id="wipeImg" alt=""></div><div class="empty faint" id="pviewerEmpty">복구 결과가 여기에 보입니다.</div></div></div>
-        <div id="recWave">
-          <div class="row small muted" style="margin-bottom:4px;flex-wrap:wrap">
-            <div class="seg" id="waveCh" title="표시·재생할 채널"></div>
-            작업 구간 <span class="mono" id="workInfo">—</span><span style="flex:1"></span><button class="btn small" id="previewBtn" disabled>미리듣기 만들기</button>
-          </div>
-          <div id="waves">
-            <div class="wave" data-k="orig"><canvas></canvas><span class="lbl" style="color:var(--orig)">원본</span><div class="sel"></div></div>
-            <div class="wave" data-k="processed"><canvas></canvas><span class="lbl" style="color:var(--proc)">복구 결과</span><div class="sel"></div></div>
-            <div class="wave" data-k="removed"><canvas></canvas><span class="lbl" style="color:var(--rem)">제거된 성분 (원본 − 결과)</span><div class="sel"></div></div>
-            <div class="wave spec" data-k="spec"><canvas></canvas><span class="lbl" id="specLbl">스펙트로그램</span><div class="sel"></div></div>
-          </div>
-          <div class="transport">
-            <button class="btn primary" id="playBtn" disabled>▶ 재생</button>
-            <button class="btn small" id="loopBtn" title="작업 구간(I~O)을 끊김 없이 반복 재생">↻ 반복</button>
-            <div class="seg" id="ab"><button data-k="orig">A 원본</button><button data-k="processed" class="on">B 복구</button><button data-k="removed">제거 성분</button></div>
-            <label class="small" title="비교 청취 전용: 복구음을 원본과 같은 라우드니스로 들려줍니다(재생 이득만). 렌더 결과·프로젝트 설정에는 들어가지 않습니다."><input type="checkbox" id="listenMatch" checked> 청취 음량 맞춤<span class="muted" id="listenMatchDb"></span></label>
-            <span class="tc" id="tc">--:--:--:--</span>
-            <span class="small muted" id="selInfo"></span>
-          </div>
-          <div class="hint" style="margin-top:4px">스페이스: 재생/정지 · A / B: 즉시 전환(같은 위치·같은 레벨) · 파형 드래그: 구간 선택(→ 음성 팔레트에서 잡음 샘플/바이패스) · 작업 구간은 타임라인에서 I / O</div>
-          <div class="status" id="pvStatus"></div>
-          <div class="warnlist" id="pvWarn"></div>
-        </div>
-        <div class="mbar">
-          <span class="bigtc" id="ptc">--:--:--:--</span>
-          <span class="small muted" id="frStatus" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1"></span>
-          <input type="range" id="wipePos" min="0" max="100" value="50" style="width:110px;display:none" title="분할 위치">
-        </div>
-      </div>
-    </section>
-      <div class="splitter v" data-split="tc" tabindex="0" role="separator" aria-orientation="vertical" aria-label="프로그램과 속성 경계" title="끌어서 크기 · 두 번 눌러 기본값"></div>
 
-      <!-- 오른쪽 위: 복구 = 효과 컨트롤(원본·복구 결과를 보면서 조정) / 속성 · 스코프 · 라우드니스, 편집 = 속성 -->
-      <div class="pgroup" id="gSide">
-        <section class="fc-panel only-restore gon" id="pFx" data-g="side" data-gv="fx">
-        <div class="fc-tabs" role="tablist"><button class="gtab on" data-g="side" data-v="fx" role="tab">효과 컨트롤</button><button class="gtab" data-g="side" data-v="info" role="tab">속성 · 스코프</button>
-          <div class="tools"><label class="small row" style="gap:4px" title="효과마다 붙은 설명 문단을 보입니다"><input type="checkbox" id="fxDesc">설명</label></div></div>
-        <div class="fc-tabs sub" id="fxTabs">
-          <button data-t="audio" class="on">음성</button><button data-t="expo">노출</button><button data-t="dn">노이즈</button><button data-t="stab">흔들림</button><button data-t="wb">WB</button>
+      <section class="fc-panel monitor only-restore" id="pPlayer">
+        <div class="fc-tabs"><span class="tab on">원본<span class="listen">듣는 중</span></span><div class="tools small muted"><span id="clipName"></span></div></div>
+        <div class="fc-body">
+          <div class="screen"><div class="viewer" id="viewer">
+            <img id="srcImg" alt=""><video id="srcVideo" muted playsinline preload="auto"></video>
+            <div class="empty faint" id="viewerEmpty">편집 타임라인에서 클립을 고르고 '✦ 복구 열기'를 누르세요.</div>
+          </div></div>
+          <div class="scrub"><input type="range" id="fScrub" min="0" max="0" value="0" step="1" title="원본 프레임 위치(끌어서 찾기)" aria-label="원본 프레임 위치"></div>
+          <div class="mbar">
+            <span class="bigtc" id="ftc">--:--:--:--</span>
+            <span class="grow"></span>
+            <button class="btn icon" id="fPrev" title="이전 프레임 (←)">◀</button>
+            <input type="number" id="fNum" min="0" value="0" title="프레임 번호">
+            <button class="btn icon" id="fNext" title="다음 프레임 (→)">▶</button>
+          </div>
+        </div>
+      </section>
+      <section class="fc-panel monitor listening only-restore" id="pRecorder">
+        <div class="fc-tabs"><span class="tab on">복구 결과<span class="listen">듣는 중</span></span>
+          <div class="tools"><div class="seg" id="vab"><button data-k="processed" class="on">화면</button><button data-k="split" title="왼쪽 원본 | 오른쪽 복구를 한 화면에서 나눠 봅니다">나눠 보기</button><button data-k="wave" title="음성 원본/복구/제거 성분 파형·스펙트로그램과 A/B 재생">음성 파형</button></div></div>
         </div>
         <div class="fc-body">
+          <div class="screen"><div class="viewer" id="pviewer"><img id="frameImg" alt=""><canvas id="recVideo"></canvas><video id="pvVideo" muted playsinline preload="auto"></video><span class="badge-src" id="recLive" style="display:none"></span><span class="badge-src" id="recBadge" style="display:none"></span><div class="wipe" id="wipe"><img id="wipeImg" alt=""></div><div class="empty faint" id="pviewerEmpty">복구 결과가 여기에 보입니다.</div></div></div>
+          <div id="recWave">
+            <div class="row small muted" style="margin-bottom:4px;flex-wrap:wrap">
+              <div class="seg" id="waveCh" title="표시·재생할 채널"></div>
+              작업 구간 <span class="mono" id="workInfo">—</span><span style="flex:1"></span><button class="btn small" id="previewBtn" disabled>미리듣기 만들기</button>
+            </div>
+            <div id="waves">
+              <div class="wave" data-k="orig"><canvas></canvas><span class="lbl" style="color:var(--orig)">원본</span><div class="sel"></div></div>
+              <div class="wave" data-k="processed"><canvas></canvas><span class="lbl" style="color:var(--proc)">복구 결과</span><div class="sel"></div></div>
+              <div class="wave" data-k="removed"><canvas></canvas><span class="lbl" style="color:var(--rem)">제거된 성분 (원본 − 결과)</span><div class="sel"></div></div>
+              <div class="wave spec" data-k="spec"><canvas></canvas><span class="lbl" id="specLbl">스펙트로그램</span><div class="sel"></div></div>
+            </div>
+            <div class="transport">
+              <button class="btn primary" id="playBtn" disabled>▶ 재생</button>
+              <button class="btn small" id="loopBtn" title="작업 구간(I~O)을 끊김 없이 반복 재생">↻ 반복</button>
+              <div class="seg" id="ab"><button data-k="orig">A 원본</button><button data-k="processed" class="on">B 복구</button><button data-k="removed">제거 성분</button></div>
+              <label class="small" title="비교 청취 전용: 복구음을 원본과 같은 라우드니스로 들려줍니다(재생 이득만). 렌더 결과·프로젝트 설정에는 들어가지 않습니다."><input type="checkbox" id="listenMatch" checked> 청취 음량 맞춤<span class="muted" id="listenMatchDb"></span></label>
+              <span class="tc" id="tc">--:--:--:--</span>
+              <span class="small muted" id="selInfo"></span>
+            </div>
+            <div class="hint" style="margin-top:4px">스페이스: 재생/정지 · A / B: 즉시 전환(같은 위치·같은 레벨) · 파형 드래그: 구간 선택(→ 음성 카드의 잡음 샘플/바이패스) · 작업 구간은 타임라인에서 I / O</div>
+            <div class="status" id="pvStatus"></div>
+            <div class="warnlist" id="pvWarn"></div>
+          </div>
+          <div class="mbar">
+            <span class="bigtc" id="ptc">--:--:--:--</span>
+            <span class="small muted" id="frStatus" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1"></span>
+            <input type="range" id="wipePos" min="0" max="100" value="50" style="width:110px;display:none" title="나눠 보기 위치">
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 오른쪽: 복구 = 복구 카드 두 장(음성 · 흔들림) / 편집 = 고른 클립 -->
+    <div class="side" id="gSide">
+      <section class="fc-panel only-restore" id="pFx">
+        <div class="fc-tabs"><span class="tab on">복구</span>
+          <div class="tools"><label class="small row" style="gap:4px" title="값마다 붙은 설명 문단을 보입니다"><input type="checkbox" id="fxDesc">설명</label></div></div>
+        <div class="cardtabs" id="fxTabs">
+          <button data-t="audio" class="on">🎙 음성 복구<span class="st" id="stAudio">꺼짐</span></button>
+          <button data-t="stab">〰 흔들림 보정<span class="st" id="stStab">꺼짐</span></button>
+        </div>
+        <div class="fc-body">
+        <div class="legacy" id="legacyFx"></div>
         <div class="vt on" data-tab="audio">
           <button class="autobtn" data-auto="audio"><span class="ico">✦</span>자동 복구 (음성)</button>
           <div class="autonote" id="autoNote_audio"></div>
-          <div class="step2">자동 복구 뒤 필요하면 아래에서 세세하게 조정하세요.</div>
+          <div class="step2">자동 복구 뒤 필요하면 아래에서 세세하게 조정하세요. 접힌 묶음(▸)을 누르면 펼쳐집니다.</div>
           <div class="fx-head"><input type="checkbox" id="aEnabled" disabled><b>음성 복구 사용</b><select id="aAlgo" class="tools" title="감쇠 알고리즘"><option value="nrs-spectral-attenuation-2">v2 (MCRA + log-MMSE)</option><option value="nrs-spectral-attenuation-1">v1 (파워 차감, 예전 프로젝트)</option></select></div>
           <div class="sect">처리할 채널</div>
           <div class="chans" id="aChans"></div>
           <div class="pdesc" style="margin-top:3px">체크한 채널만 잡음을 줄이고, 나머지 채널은 원본 그대로 둡니다. 채널마다 다른 목소리가 들어 있으면 채널마다 따로 설정합니다 — 파형 위 CH 탭으로 채널을 고르면 아래 값이 그 채널 것이 됩니다. 자동 복구도 켠 채널마다 따로 잽니다.</div>
           <div class="small" id="aEditCh" style="margin-top:4px"></div>
-          <div class="sect">학습형 음성 분리 <span class="hint">(연구용 · 검증 전)</span></div>
+          <div class="sect">잡음 줄이기</div>
+          <div id="aParams"></div>
+          <div class="sect" data-adv>학습형 음성 분리 <span class="hint">(연구용 · 검증 전)</span></div>
           <div class="pdesc">로컬에서 DeepFilterNet3를 돌려 말하는 도중 겹친 잡음까지 줄입니다(인터넷 사용 안 함). 기본 '마스크' 방식은 엔진 결과를 보고 원본 소리를 깎기만 합니다(이득 ≤ 1, 원본 위상 그대로 — 소리를 더하지 않음). 일반 잡음 억제이며, <b>주변 사람의 말소리는 잡음이 아니라 말소리로 남습니다</b>(대상 화자 분리는 지원하지 않음). 강하게 하면 작은 말·약한 자음도 함께 줄 수 있으니 '제거 성분'으로 확인하세요.</div>
           <div class="row" style="flex-wrap:wrap"><select id="sepEngine" title="분리 엔진"><option value="none">끔</option><option value="dfn3">DeepFilterNet3 (연구용)</option></select>
             <select id="sepMode" title="원본에 쓰는 방법"><option value="mask">마스크 — 원본에서 깎기만 (권장)</option><option value="direct">직접 — 엔진 출력 그대로 (연구)</option></select></div>
@@ -441,75 +421,54 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           <div class="param"><label for="ambKeep"><span>주변 소리 남김</span><span class="hint" id="ambHint"></span></label>
             <div class="pdesc">처리로 빼낸 소리(원본 − 처리 결과 = 실제로 녹음된 주변 소리)를 이만큼 줄여 다시 섞습니다. 다 빼면 목소리가 어색할 수 있어 현장감을 조금 남길 때 씁니다. 원음 혼합(wet)과 같은 값입니다 — 소리를 만들지 않습니다.</div>
             <div class="row" style="flex-wrap:wrap"><select id="ambKeep"><option value="100">끔 (다 뺌)</option><option value="97">−30 dB (거의 안 들림)</option><option value="94">−24 dB (살짝)</option><option value="87">−18 dB (조금)</option><option value="75">−12 dB (분명히)</option><option value="50">−6 dB (많이)</option><option value="custom" disabled>직접 값</option></select>
-              <button class="tools" id="voicePreset" title="학습형 분리 80(마스크)을 켜고, 겹친 억제(잡음 감쇠·말 사이 게이트)를 끄고, 주변 소리를 −18dB 남깁니다. 하이패스·톤 억제·톤 맞추기 등 다른 값은 그대로.">음성만 강조</button></div></div>
-          <div id="aParams"></div>
-          <div class="sect">음량 (분리·잡음 감소 뒤, 원음 혼합 앞)</div>
+              <button class="btn small" id="voicePreset" title="학습형 분리 80(마스크, 말소리 15dB까지만)을 켜고, 겹친 억제(잡음 감쇠·말 사이 게이트)를 끄고, 울림 줄이기 60·주변 소리 −24dB·말소리 레벨링(목표 −26dBFS)·봉우리 제한 −2dBTP를 겁니다. 출력 이득·하이패스·톤 억제·톤 맞추기 등 다른 값은 그대로.">음성만 강조</button></div></div>
+          <div class="sect" data-adv>음량 (분리·잡음 감소 뒤, 원음 혼합 앞)</div>
           <div class="pdesc">셋 다 따로 켭니다. 넓은 대역 음량만 바꾸고 소리를 만들지 않습니다. 원음 혼합 0%·바이패스 구간은 원본 그대로입니다.</div>
           <div id="dynParams"></div>
-          <div class="param"><label for="limitOn"><span>봉우리 제한</span><span class="hint">끄면 제한 없음</span></label><div class="pdesc">샘플 사이 봉우리(트루피크 근사)가 이 값을 넘지 않게 앞서 살짝 줄입니다. 실제 트루피크는 라우드니스 표에서 확인하세요.</div>
+          <div class="param"><label for="limitOn"><span>봉우리 제한</span><span class="hint">끄면 제한 없음</span></label><div class="pdesc">샘플 사이 봉우리(트루피크 근사)가 이 값을 넘지 않게 앞서 살짝 줄입니다.</div>
             <div class="row"><input type="checkbox" id="limitOn"> 상한 <input type="number" id="limitDb" min="-20" max="0" step="0.5" style="width:60px"> dBTP</div></div>
-          <div class="sect">잡음 샘플 구간</div>
-          <div class="pdesc">말소리 없이 잡음만 있는 구간. 이 구간의 소리를 "잡음"으로 보고 전체에서 그만큼 줄입니다. 없으면 자동으로 추정합니다.</div>
+          <div class="sect" data-adv>잡음 샘플 · 바이패스 구간</div>
+          <div class="pdesc">잡음 샘플: 말소리 없이 잡음만 있는 구간. 이 구간의 소리를 "잡음"으로 보고 전체에서 그만큼 줄입니다. 없으면 자동으로 추정합니다. 바이패스: 처리하지 않고 원음을 그대로 둘 구간.</div>
+          <div class="small muted" style="margin-top:4px">잡음 샘플</div>
           <div class="ranges" id="npBox"></div>
-          <div class="sect">바이패스 구간 (원음 그대로)</div>
-          <div class="pdesc">처리하지 않고 원음을 그대로 둘 구간. 처리 때문에 말이 어색해진 곳에 씁니다.</div>
+          <div class="small muted" style="margin-top:4px">바이패스 (원음 그대로)</div>
           <div class="ranges" id="bpBox"></div>
           <div class="row" style="margin-top:6px;flex-wrap:wrap">
             <button class="btn small" id="setNp" disabled>선택 → 잡음 샘플</button>
             <button class="btn small" id="addBp" disabled>선택 → 바이패스</button>
           </div>
-          <div class="pdesc" style="margin-top:3px">레코더의 "음성 파형"에서 구간을 드래그해 고른 뒤 누르세요.</div>
-          <div class="sect">구간별 강도 (키프레임)</div>
-          <div class="pdesc">시간에 따라 잡음 감쇠 강도를 바꿉니다(예: 차가 지나가는 동안만 세게). 키프레임 사이는 직선으로 이어지고, 처음 앞·마지막 뒤는 그 값을 씁니다. 키프레임이 있으면 위 '잡음 감쇠 강도' 슬라이더 대신 이 값들을 씁니다. 파형 위 노란 눈금이 키프레임 위치입니다.</div>
+          <div class="hint" style="margin-top:3px">복구 결과 칸의 "음성 파형"에서 구간을 드래그해 고른 뒤 누르세요.</div>
+          <div class="sect" data-adv>결함 구간 대체 (다른 채널의 실제 녹음으로)</div>
+          <div class="pdesc">핀 마이크(이 채널)가 옷에 스치거나 부딪히거나 무선이 끊긴 곳만, 같은 순간을 녹음한 다른 채널(예: 카메라 마이크)의 소리로 바꿉니다. 시간 차·극성·음색·크기를 이 채널에 맞추고 경계는 짧게 교차 페이드합니다. 구간 밖 표본은 그대로이며 소리를 만들지 않습니다 — 주는 채널에도 없는 소리는 되살리지 못합니다. '결함 구간 찾기'는 제안만 하니 들어 보고 고치세요.</div>
+          <div class="row" style="flex-wrap:wrap">주는 채널 <select id="subFrom" title="대신 쓸 채널"></select>
+            경계 <input type="number" id="subFade" min="2" max="200" step="1" style="width:52px" title="교차 페이드(ms)">ms
+            <button class="btn small" id="findDefects" disabled>결함 구간 찾기</button></div>
+          <div class="small" id="subInfo"></div>
+          <div class="ranges" id="subBox"></div>
+          <div class="row" style="margin-top:4px;flex-wrap:wrap"><button class="btn small" id="addSub" disabled>선택 → 대체</button><button class="btn small" id="clearSub" disabled>대체 모두 지우기</button></div>
+          <div class="sect" data-adv>낮출 구간 (기자 목소리 등)</div>
+          <div class="pdesc">이 구간의 소리 전체를 지정한 만큼 낮춥니다(30ms 경사). 인터뷰이 말만 중요할 때 카메라 가까운 기자 질문을 줄이는 데 씁니다. '낮출 목소리 찾기'는 크기·음높이로 추정한 제안일 뿐이며, 두 사람 목소리가 비슷하면 맞히지 못합니다.</div>
+          <div class="row" style="flex-wrap:wrap">낮추는 양 <input type="number" id="duckDepth" min="0" max="60" step="1" style="width:52px">dB
+            <button class="btn small" id="findSpeakers" disabled>낮출 목소리 찾기</button></div>
+          <div class="small" id="duckInfo"></div>
+          <div class="ranges" id="duckBox"></div>
+          <div class="row" style="margin-top:4px;flex-wrap:wrap"><button class="btn small" id="addDuck" disabled>선택 → 낮추기</button><button class="btn small" id="clearDuck" disabled>낮출 구간 모두 지우기</button></div>
+          <div class="sect" data-adv>구간별 강도 (키프레임)</div>
+          <div class="pdesc">시간에 따라 잡음 감쇠 강도를 바꿉니다(예: 차가 지나가는 동안만 세게). 키프레임이 있으면 '잡음 감쇠 강도' 슬라이더 대신 이 값들을 씁니다. 파형 위 노란 눈금이 키프레임 위치입니다.</div>
           <div class="ranges" id="skBox"></div>
           <div class="row" style="margin-top:6px;flex-wrap:wrap">
             <button class="btn small" id="addSk" disabled>재생 위치에 키프레임</button>
             <button class="btn small" id="clearSk" disabled>키프레임 모두 지우기</button>
           </div>
-          <div class="sect">EQ (사용자가 지정한 경우만)</div>
-          <div class="pdesc">특정 주파수를 올리거나 내립니다. 먹먹하면 3kHz를 1~3dB, 웅웅거리면 250Hz를 1~3dB 내리는 정도로 조금만 쓰세요(자동 복구는 측정해서 필요할 때만 제안). 올리면 잡음도 함께 커지고 클리핑에 주의하세요.</div>
+          <div class="sect" data-adv>EQ · 톤 맞추기</div>
+          <div class="pdesc">EQ: 특정 주파수를 올리거나 내립니다. 먹먹하면 3kHz를 1~3dB, 웅웅거리면 250Hz를 1~3dB 내리는 정도로 조금만 쓰세요. 톤 맞추기: 다른 때 녹음한 음성을 기준 음성의 음색·크기에 맞춥니다(EQ ±12dB와 음량만 — 소리를 만들지 않음).</div>
           <div class="ranges" id="eqBox"></div>
-          <div class="sect" style="margin-top:8px" title="다른 때 녹음한 음성(예: 다시 읽은 한 문장)을 기준 음성의 음색·크기에 맞춥니다. 말소리 구간의 평균 스펙트럼 차이로 EQ(±12dB)와 음량을 정해 클립 전체에 똑같이 겁니다. 소리를 만들지 않습니다.">톤 맞추기 (기준 음성)</div>
+          <div class="row" style="margin-top:4px"><button class="btn small" id="addEq" disabled>+ EQ 밴드</button></div>
+          <div class="small muted" style="margin-top:6px">톤 맞추기 (기준 음성)</div>
           <div class="ranges" id="matchBox"></div>
           <div class="row" style="margin-top:4px"><button class="btn small" id="setMatch" disabled>기준 파일…</button><button class="btn small" id="clearMatch" disabled>지우기</button></div>
-          <div class="row" style="margin-top:6px"><button class="btn small" id="addEq" disabled>+ EQ 밴드</button><button class="btn small" id="resetAudio" disabled style="margin-left:auto">기본값</button></div>
-          <div class="hint" style="margin-top:8px">잡음 처리는 감쇠만 합니다(이득 ≤ 1, 학습형 분리 '직접' 방식은 예외 — 연구용). 녹음되지 않은 말이나 소리를 만들지 않으며, 잡음에 완전히 묻힌 말은 되살릴 수 없습니다. 근접 마이크로 녹음한 것과 같아진다는 보장은 없습니다.</div>
-        </div>
-        <div class="vt" data-tab="expo">
-          <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
-          <div class="vbody">
-            <button class="autobtn" data-auto="expo"><span class="ico">✦</span>자동 복구 (인물 노출)</button>
-            <div class="autonote" id="autoNote_expo"></div>
-            <div class="step2">자동 복구 뒤 마스크를 얼굴에 맞게 옮기고 값을 조정하세요.</div>
-            <div class="row" style="flex-wrap:wrap"><label><input type="checkbox" id="eFixed">보정 영역 화면 고정 · 부드러운 노출</label><button class="btn small" id="eSetReference">현재 화면을 기준으로</button></div>
-            <div class="pdesc">위치·모양·피부 경계를 기준 프레임에 고정합니다. 밝기 변화에는 보정량만 천천히 적응합니다. 인물이 영역 밖으로 이동하면 영역을 직접 다시 지정하세요.</div>
-            <label class="row">노출 적응 시간 <input id="eAdaptation" type="number" min="0.25" max="5" step="0.25" value="1.5" style="width:65px">초 <span id="eReference" class="hint"></span></label>
-            <div class="row" style="margin-top:6px;gap:6px"><button class="btn small" id="faceAuto" title="클립 전체에서 가장 큰 얼굴을 찾아 따라가는 타원 마스크를 만듭니다">얼굴 자동 마스크</button><button class="btn small" id="facePick" title="플레이어에서 따라갈 얼굴을 클릭합니다">얼굴 골라서</button><button class="btn small" id="faceCancel" style="display:none">취소</button></div>
-            <div class="pdesc">Windows 내장 얼굴 검출기로 얼굴 위치만 찾습니다(누구인지 판별하지 않음). 놓친 구간은 마지막 위치를 유지하고 알려 줍니다. 경계 부드럽게(Feather)는 얼굴 폭의 25%로 맞추며 아래에서 조절합니다.</div>
-            <div class="autonote" id="faceNote"></div>
-            <div class="fx-head"><input type="checkbox" id="eEnabled"><b>인물 노출 사용</b><select id="eAlgo" class="tools" title="노출 알고리즘"><option value="nrs-masked-exposure-3">v3 (원본 기준 마스크·얼굴 중심)</option><option value="nrs-masked-exposure-2">v2 (예전 프로젝트)</option></select></div>
-            <label class="enable" id="assumeBox" style="margin-top:8px;display:none"><input type="checkbox" id="eAssume"><span><b>BT.709 감마로 간주</b><br><span class="hint">원본에 전송 특성 정보가 없습니다. 직접 선택해야 계산·렌더합니다.</span></span></label>
-            <div class="pdesc" style="margin-top:6px">마스크: 플레이어(원본)에서 "인물"을 고르고 얼굴·상반신을 드래그해 그립니다. 마스크 밖은 바뀌지 않습니다.</div>
-            <div id="eParams"></div>
-            <div class="keybox" id="key_face1"></div>
-            <div class="sect">밝기 분포 (마스크 안, Y')</div>
-            <canvas id="histo" style="width:100%;height:56px;background:var(--plot-bg);border-radius:4px"></canvas>
-            <div class="hint"><span style="color:var(--orig)">■</span> 원본 <span style="color:var(--proc)">■</span> 처리</div>
-          </div>
-        </div>
-        <div class="vt" data-tab="dn">
-          <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
-          <div class="vbody">
-            <button class="autobtn" data-auto="dn"><span class="ico">✦</span>자동 복구 (영상 노이즈)</button>
-            <div class="autonote" id="autoNote_dn"></div>
-            <div class="step2">자동 복구 뒤 필요하면 아래에서 세세하게 조정하세요.</div>
-            <div class="fx-head"><input type="checkbox" id="dEnabled"><b>영상 노이즈 감소 사용</b><select id="dAlgo" class="tools" title="노이즈 알고리즘"><option value="nrs-temporal-spatial-2">v2 (움직임 정렬·디테일 보호)</option><option value="nrs-temporal-spatial-1">v1 (예전 프로젝트 — 같은 자리 이웃)</option></select></div>
-            <div id="dParams"></div>
-            <div class="param"><label for="dRadius"><span>시간축 반경 (앞뒤 프레임 수)</span></label>
-              <div class="pdesc">앞뒤 몇 프레임까지 같은 자리 값을 섞을지. 클수록 잡음이 더 줄지만 처리 시간이 늘어납니다. 0이면 한 프레임 안에서만 처리합니다.</div>
-              <select id="dRadius"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></div>
-            <div class="hint" style="margin-top:8px">실제 값을 섞기만 합니다. 움직이는 곳과 장면 전환은 섞지 않고, 인터레이스는 같은 필드끼리만 섞습니다.</div>
-          </div>
+          <div class="row" style="margin-top:10px"><button class="btn small" id="resetAudio" disabled style="margin-left:auto">음성 값 기본으로</button></div>
+          <div class="hint" style="margin-top:8px">잡음 처리는 감쇠만 합니다(이득 ≤ 1, 학습형 분리 '직접' 방식은 예외 — 연구용). 녹음되지 않은 말이나 소리를 만들지 않으며, 잡음에 완전히 묻힌 말은 되살릴 수 없습니다.</div>
         </div>
         <div class="vt" data-tab="stab">
           <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
@@ -517,184 +476,89 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
             <button class="autobtn" data-auto="stab"><span class="ico">✦</span>자동 복구 (흔들림 분석)</button>
             <div class="autonote" id="autoNote_stab"></div>
             <div class="row" style="margin-top:5px"><button class="btn small" id="stabCancel" style="display:none">분석 취소</button></div>
-            <div class="step2">자이로가 없는 영상의 기존 픽셀만 이동합니다. 분석 뒤 원본/결과와 화면 가장자리를 확인하세요.</div>
-            <div class="fx-head"><input type="checkbox" id="sEnabled"><b>흔들림 보정 사용</b><select id="sAlgo" class="tools" title="경로 계획"><option value="nrs-stabilize-4">v4 (헤드룸 보호 = 머리끝 잘림 방지·의도 동작 보존)</option><option value="nrs-stabilize-3">v3 (헤드룸 = 원본 여백 유지, 예전 프로젝트)</option><option value="nrs-stabilize-2">v2 (예전 프로젝트)</option><option value="nrs-stabilize-1">v1 (예전 프로젝트)</option></select></div>
+            <div class="step2">기존 픽셀만 옮기고 가장자리는 잘라 확대합니다(새 픽셀을 채우지 않음). 분석 뒤 원본/결과와 화면 가장자리를 확인하세요.</div>
+            <div class="fx-head"><input type="checkbox" id="sEnabled"><b>흔들림 보정 사용</b><select id="sAlgo" class="tools" title="경로 계획"><option value="nrs-stabilize-4">v4 (헤드룸 보호 = 머리끝 잘림 방지·의도 동작 보존)</option><option value="nrs-stabilize-3">v3 (예전 프로젝트)</option><option value="nrs-stabilize-2">v2 (예전 프로젝트)</option><option value="nrs-stabilize-1">v1 (예전 프로젝트)</option></select></div>
+            <div class="param"><label for="sMode"><span>모드</span></label><div class="pdesc">부드러운 이동은 패닝을 유지하고, 고정은 삼각대처럼 화면을 고정하려고 합니다.</div><select id="sMode"><option value="smooth">부드러운 이동</option><option value="tripod">고정</option></select></div>
+            <div id="sParams"></div>
+            <div class="row" style="margin:8px 0 4px" title="어깨에 메고 걸으며 찍은 영상처럼 위아래 출렁임이 큰 클립용. 평활 3초 · 세로 보정 강화 100 · 최대 크롭 12%(화면이 약 10% 확대될 수 있음).">
+              <button class="btn small" id="stabPresetSmooth">더 부드럽게 (걷기 촬영)</button>
+            </div>
             <div class="v2only">
-              <label class="enable" style="margin-top:4px"><input type="checkbox" id="sHeadroom"><span><b>헤드룸 보호</b> (기본 끔)<br><span class="hint">보정하면서 머리끝(머리카락·모자 포함)이 화면 위로 잘리지 않게 합니다. 머리 위 여백은 줄어들 수 있습니다. 얼굴 검출이 없는 구간은 위 가장자리를 자르지 않습니다(그 구간은 세로 보정이 줄 수 있음). 플레이어에서 "머리" 마스크로 보호 영역을 직접 그릴 수 있습니다. 예전(v3) 프로젝트는 "여백을 원본보다 줄이지 않음" 규칙 그대로입니다.</span></span></label>
-              <label class="enable"><input type="checkbox" id="sAbsent"><span>이 클립에는 사람이 없음(직접 확인) <span class="hint">— 켜면 머리 위 여백 검사를 하지 않습니다</span></span></label>
-              <label class="enable"><input type="checkbox" id="sAutoIntent"><span>급한 팬·틸트·줌 자동으로 보정 제외 <span class="hint">— 의도한 카메라 동작은 그대로 둡니다</span></span></label>
-              <div class="sect">보정 제외 구간 (의도한 동작)</div>
+              <div class="sect" data-adv>헤드룸 · 보정 제외</div>
+              <label class="enable" style="margin-top:4px"><input type="checkbox" id="sHeadroom"><span><b>헤드룸 보호</b><br><span class="hint">보정하면서 머리끝(머리카락·모자 포함)이 화면 위로 잘리지 않게 합니다. 얼굴 검출이 없는 구간은 위 가장자리를 자르지 않습니다(그 구간은 세로 보정이 줄 수 있음).</span></span></label>
+              <label class="enable" style="margin-top:4px"><input type="checkbox" id="sAbsent"><span>이 클립에는 사람이 없음(직접 확인) <span class="hint">— 켜면 머리 위 여백 검사를 하지 않습니다</span></span></label>
+              <label class="enable" style="margin-top:4px"><input type="checkbox" id="sAutoIntent"><span>급한 팬·틸트·줌 자동으로 보정 제외 <span class="hint">— 의도한 카메라 동작은 그대로 둡니다</span></span></label>
+              <div class="small muted" style="margin-top:6px">보정 제외 구간 (의도한 동작)</div>
               <div class="ranges" id="sExBox"></div>
               <div class="row" style="margin-top:4px"><button class="btn small" id="sExAdd">작업 구간(I~O) → 보정 제외</button></div>
               <div class="small" id="sPlanInfo" style="margin-top:4px"></div>
             </div>
-            <div class="param"><label for="sMode"><span>모드</span></label><div class="pdesc">부드러운 이동은 패닝을 유지하고, 고정은 삼각대처럼 화면을 고정하려고 합니다.</div><select id="sMode"><option value="smooth">부드러운 이동</option><option value="tripod">고정</option></select></div>
-            <div class="row" style="margin:4px 0 6px" title="어깨에 메고 걸으며 찍은 영상처럼 위아래 출렁임이 큰 클립용. 평활 3초 · 세로 보정 강화 100 · 최대 크롭 12%(화면이 약 10% 확대될 수 있음). 실제 0156CB에서 느린 세로 출렁임 16 → 8px(D-070).">
-              <span class="hint" style="margin-right:6px">프리셋</span><button class="btn small" id="stabPresetSmooth">더 부드럽게 (걷기 촬영)</button>
-            </div>
-            <div id="sParams"></div>
-            <div class="sect">카메라 경로 (X 위 · Y 아래)</div>
-            <canvas id="stabGraph" style="width:100%;height:130px;background:var(--plot-bg);border-radius:4px"></canvas>
+            <div class="sect" data-adv>카메라 경로 (X 위 · Y 아래)</div>
+            <canvas id="stabGraph" style="width:100%;height:130px;background:var(--plot-bg);border-radius:6px"></canvas>
             <div class="hint" id="stabSummary">분석 전</div>
             <div class="hint">주황: 원본 · 청록: 평활 경로. 확대·크롭으로 비는 테두리를 제거하며 새 픽셀을 채우지 않습니다.</div>
           </div>
         </div>
-        <div class="vt" data-tab="wb">
-          <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
-          <div class="vbody">
-            <button class="autobtn" data-auto="wb"><span class="ico">✦</span>자동 복구 (화이트밸런스)</button>
-            <div class="autonote" id="autoNote_wb"></div>
-            <div class="step2">자동 복구 뒤 조명이 섞인 곳은 영역(WB1·WB2)으로 따로 맞추세요.</div>
-            <div class="fx-head"><input type="checkbox" id="wEnabled"><b>화이트밸런스 사용</b><select id="wAlgo" class="tools" title="계산 방식: v2는 원본 감마 곡선을 정확히 따라 어두운 곳까지 맞습니다. v1은 예전 프로젝트를 같은 결과로 다시 렌더할 때만."><option value="nrs-white-balance-2">v2 (정확한 감마 곡선)</option><option value="nrs-white-balance-1">v1 (근사, 예전 프로젝트)</option></select></div>
-            <label class="enable" id="wAssumeBox" style="margin-top:8px;display:none"><input type="checkbox" id="wAssume"><span><b>BT.709로 간주</b><br><span class="hint">원본에 색 행렬·감마 정보가 없습니다. 직접 선택해야 계산·렌더합니다.</span></span></label>
-            <div id="wbCard" class="card-panel" style="display:none">
-              <div class="small" id="wbCardInfo"></div>
-              <div class="pdesc">플레이어의 상자를 <b>실제로 흰색·회색인 물체이며, 기준으로 삼을 조명을 받고 있는 영역</b> 위에 놓으세요(끌어 옮기기·모서리로 크기). 상자 아래 원본 픽셀을 잽니다 — 화면의 카드가 빛을 재는 것은 아닙니다. 노란 벽처럼 색이 있는 물체를 고르면 그 색이 지워지고, 얼굴은 기준이 아닙니다.</div>
-              <div class="row"><button class="btn small primary" id="wbMeasure">기준 측정</button><button class="btn small" id="wbCardClose">카드 닫기</button></div>
-            </div>
-            <div id="wbProp" class="card-panel" style="display:none"></div>
-            <div id="wbBlocks"></div>
-            <div class="hint" style="margin-top:8px">선형광 기준 채널 이득(밝기 유지)만 씁니다. 채널이 잘린 곳의 색은 복구할 수 없습니다. 영상만으로 조명색·물체 고유색·카메라 설정 오류를 항상 가를 수는 없어, 촬영 당시 눈으로 본 색을 정확히 되살린다고 보장하지 않습니다.</div>
-          </div>
-        </div>
         <div class="warnlist" id="vWarn"></div>
         <div class="status" id="fxStatus"></div>
+        <button class="bigbtn" id="goRender" title="내보내기 화면에서 이 클립을 렌더하고 편집 타임라인에 다시 넣습니다">렌더하고 타임라인에 넣기 →</button>
+        <div class="sect" data-adv>원본 정보</div>
+        <div id="meta"><div class="faint">클립을 열면 ffprobe로 읽은 실제 값이 표시됩니다.</div></div>
         </div>
       </section>
-        <section class="fc-panel" id="pPalette" data-g="side" data-gv="info">
-        <div class="fc-tabs" id="tabs">
-          <button class="gtab only-restore" data-g="side" data-v="fx" title="효과 컨트롤로">효과 컨트롤</button>
-          <button data-t="info" class="on">속성</button>
-          <button data-t="scope" class="only-restore">스코프</button>
-          <button data-t="loud" class="only-restore">라우드니스</button>
-        </div>
+      <section class="fc-panel only-edit" id="pPalette">
+        <div class="fc-tabs"><span class="tab on">고른 클립</span></div>
         <div class="fc-body">
-          <div class="vt" data-tab="scope">
-            <div class="row" style="margin-bottom:6px;flex-wrap:wrap">
-              <div class="seg" id="scopeKind"><button data-k="waveform" class="on">파형</button><button data-k="parade">퍼레이드</button><button data-k="vectorscope">벡터</button><button data-k="histogram">히스토그램</button></div>
-              <div class="seg" id="scopeSrc" style="margin-left:auto"><button data-v="orig">원본</button><button data-v="processed" class="on">처리</button></div>
-            </div>
-            <div id="scopeView" class="scope wf"><img id="scopeImg" alt=""><svg id="scopeGrat" viewBox="0 0 100 100" preserveAspectRatio="none"></svg></div>
-            <div class="hint" id="scopeInfo" style="margin-top:4px">파형: 화면 가로 위치별 밝기 분포(위 100% = 흰색). 벡터: 색의 방향과 진하기(점선 = 피부색 선). 원본 Y'CbCr에서 계산합니다.</div>
+          <div class="selcard">
+            <div class="kv" id="seqSelInfo"><div>—</div><div class="faint">타임라인에서 클립을 고르세요.</div></div>
           </div>
-          <div class="vt" data-tab="loud">
-            <table class="loud"><thead><tr><th></th><th>원본</th><th>처리</th></tr></thead><tbody id="loudRows"></tbody></table>
-            <canvas id="loudCurve" style="width:100%;height:90px;margin-top:8px;background:var(--meter-readout);border-radius:4px"></canvas>
-            <div class="hint">통합 = 구간 전체의 체감 크기, 트루 피크 = 디지털 변환 뒤 실제 최고점. 점선: −23 LUFS(EBU R128), −24 LKFS(ATSC A/85) 참고선 — 방송사 기준은 확인 필요. 측정만 하며 자동으로 맞추지 않습니다.</div>
-          </div>
-          <div class="vt on" data-tab="info">
-            <div class="sect" style="margin-top:4px">빈에서 고른 클립</div>
-            <div class="kv" id="shotInfo"><div>—</div><div></div></div>
-            <div class="row" style="margin-top:6px"><button class="btn small" id="shotcutBtn" disabled title="원본 샷을 Shotcut에서 엽니다">Shotcut에서 열기</button></div>
-            <div class="sect only-edit">타임라인에서 고른 클립</div>
-            <div class="kv only-edit" id="seqSelInfo"><div>—</div><div></div></div>
-            <div class="sect">복구 중인 클립</div>
-            <div id="meta"><div class="faint">복구 모드에서 클립을 열면 ffprobe로 읽은 실제 값이 표시됩니다.</div></div>
-          </div>
+          <button class="bigbtn" id="selRestore" title="고른 클립을 복구 화면에서 엽니다(음성 복구 · 흔들림 보정)">✦ 이 클립 복구 열기</button>
+          <div class="hint" style="margin-top:8px">복구는 원본을 바꾸지 않습니다. 복구 화면에서 음성 복구·흔들림 보정을 켜고 렌더하면, 결과가 이 타임라인 클립에 들어갑니다('원본으로'로 언제든 되돌림).</div>
+          <div class="sect">파일 서랍에서 고른 클립</div>
+          <div class="kv" id="shotInfo"><div>—</div><div></div></div>
         </div>
       </section>
-      </div>
     </div>
-    <div class="splitter h" data-split="top" tabindex="0" role="separator" aria-orientation="horizontal" aria-label="위 행과 아래 행 경계" title="끌어서 크기 · 두 번 눌러 기본값"></div>
-    <div class="ws-bottom" id="wsBottom">
-      <section class="fc-panel" id="pBin">
-        <div class="fc-tabs" id="binTabs"><button data-b="bin" class="on">프로젝트 빈</button><button data-b="proj">불러온 파일</button>
-          <div class="tools"><div class="seg" id="filter"><button data-f="all" class="on">전체</button><button data-f="sync">싱크</button><button data-f="sketch">스케치</button></div></div>
-        </div>
-        <div class="fc-body" id="binBody" style="display:flex;flex-direction:column">
-          <div id="binTab" style="display:flex;flex-direction:column;min-height:0;flex:1">
-            <div class="row">
-              <div class="seg" id="binView"><button data-v="folder" class="on" title="폴더 트리 + 미리보기">폴더</button><button data-v="list" title="빈에 넣은 클립 목록(자동 분석·자동 정렬)">목록</button></div>
-              <span class="small muted" id="binCount" style="margin-left:auto"></span>
-            </div>
-            <div class="binview" id="binFolder">
-              <div class="row"><input type="text" id="browseDir" style="flex:1;width:0" placeholder="폴더 경로 (Enter로 이동)" title="경로를 입력하고 Enter"><button class="btn small" id="treeRefresh" title="드라이브 다시 읽기(카드를 꽂은 뒤)">↻</button><button class="btn small" id="pickFiles" title="영상 파일을 골라(여러 개 가능) 빈에 넣고 타임라인 끝에 얹습니다">파일…</button></div>
-              <div class="bfsplit">
-                <div><div class="tree" id="tree" tabindex="0"></div></div>
-                <div><div class="clipgrid" id="clipGrid" tabindex="0"><div class="grp faint">왼쪽에서 폴더를 고르면 그 폴더의 영상이 보입니다.</div></div></div>
-              </div>
-              <div class="row" style="gap:6px;margin-top:3px"><div class="clipline mono" id="clipLine" style="flex:1;margin:0"></div><span class="small" id="treeStatus"></span>
-                <span class="small muted" title="클릭: 고르고 모니터에서 보기(Ctrl·Shift로 여러 개, Ctrl+A 전부, 화살표로 이동) · Shift+Enter: 고른 클립을 타임라인 끝에 내리기 · 더블클릭·끌어 놓기도 됨 · 폴더 더블클릭: 펼치기 · 경로 칸에 입력하고 Enter: 그 폴더로">Shift+Enter: 타임라인 ⓘ</span></div>
-            </div>
-            <div class="binview" id="binList" style="display:none">
-            <div class="row">
-              <input type="text" id="cardDir" style="flex:1;width:0" placeholder="P2 카드(E:\CONTENTS) 또는 카메라 폴더 — 하위 폴더까지 한꺼번에">
-              <button class="btn primary" id="loadBtn" title="목록을 새로 만듭니다(하위 폴더 포함)">불러오기</button>
-              <button class="btn" id="addBtn" title="지금 목록에 이 폴더를 더합니다(하위 폴더 포함)">+</button>
-            </div>
-            <div class="small muted" id="cardInfo" style="margin-top:4px">카드나 카메라 폴더를 불러오세요. P2는 영상·음성 4채널·연결 클립을 한 샷으로 묶습니다.</div>
-            <div class="row" style="margin-top:6px">
-              <button class="btn small" id="analyzeBtn" disabled title="싱크/스케치 분류, 흔들림 컷, 보정 후보를 찾습니다">자동 분석</button>
-              <button class="btn small primary" id="arrangeBtn" disabled title="싱크 → 스케치 순서로 타임라인에 배치합니다(체크된 클립)">타임라인에 자동 정렬</button>
-              <label class="row small" style="gap:4px;margin-left:auto"><input type="checkbox" id="allCheck" checked>모두</label>
-            </div>
-            <div class="progress" id="anProgress" style="display:none"><div></div></div>
-            <div class="binwrap">
-              <table class="bintable">
-                <thead><tr><th style="width:20px"></th><th style="width:52px"></th><th>클립</th><th>TC</th><th>길이</th><th>분류</th><th>컷</th><th>보정</th></tr></thead>
-                <tbody id="rows"><tr><td colspan="8" class="faint" style="padding:20px;text-align:center">카드를 불러오면 촬영 순서대로 표시됩니다.</td></tr></tbody>
-              </table>
-            </div>
-            <div class="status" id="anStatus"></div>
-            <details>
-              <summary class="small">자동 정렬 옵션</summary>
-              <div class="toggles" style="margin-top:6px">
-                <label class="toggle"><input type="checkbox" id="optShake" checked><div><b>흔들림 앞뒤 컷</b><span>4초 이상 스케치의 REC 누를 때 흔들림을 앞뒤에서 잘라 냄(최대 1.5초)</span></div></label>
-                <label class="toggle"><input type="checkbox" id="optShotcut"><div><b>Shotcut으로도 열기</b><span>같은 순서로 Shotcut 프로젝트를 만들어 엶</span></div></label>
-              </div>
-              <div style="display:none"><input type="checkbox" id="optWb"><input type="checkbox" id="optExposure"><input type="checkbox" id="optNoise"><input type="range" id="hdrStrength"><output id="hdrOut"></output><input type="range" id="voiceAmount"><output id="voiceOut"></output></div>
-              <div class="status" id="vcStatus"></div>
-            </details>
-            <div class="status" id="arStatus"></div>
-            <div class="hint">클릭: 모니터에서 보기 · 더블클릭/끌어 놓기: 타임라인에 추가 · 분류 클릭: 싱크/스케치 바꾸기</div>
-            </div>
-          </div>
-          <div id="projTab" style="display:none">
-            <div class="row" style="margin-top:4px"><button class="btn primary" id="newBtn" title="작업할 파일을 여러 개 한 번에 고를 수 있습니다(Ctrl/Shift+클릭). 불러올 때마다 목록에 쌓입니다.">파일 불러오기…</button></div>
-            <div class="sect">불러온 파일 <span class="faint small" id="workCount"></span></div>
-            <div id="openedList" class="opened"></div>
-            <div class="status" id="projStatus"></div>
-          </div>
-        </div>
-      </section>
-      <div class="splitter v" data-split="bin" tabindex="0" role="separator" aria-orientation="vertical" aria-label="빈과 타임라인 경계" title="끌어서 크기 · 두 번 눌러 기본값"></div>
-      <!-- 세로 편집 도구: 편집 = 타임라인 명령, 복구 = 작업 구간·프레임 이동 (모두 기존 단축키와 같은 동작) -->
+
+    <!-- 아래: 도구 줄 · 타임라인 · 미터 -->
+    <div class="bot" id="gBot">
       <section class="fc-panel" id="pTools" aria-label="편집 도구">
         <div class="fc-body">
-          <button class="tbtn only-edit" id="seqUndo" title="되돌리기 (Ctrl+Z)">↶<small>되돌리기</small></button>
-          <button class="tbtn only-edit" id="seqRedo" title="다시 실행 (Ctrl+Y)">↷<small>다시</small></button>
+          <button class="tbtn only-edit" id="seqCut" title="재생 헤드에서 자르기 (C)">✂ 자르기 <small>C</small></button>
+          <button class="tbtn only-edit" id="seqDel" title="선택 클립 삭제·뒤를 당김 (Delete)">⌫ 삭제 <small>Del</small></button>
           <span class="tsep only-edit"></span>
-          <button class="tbtn only-edit" id="seqCut" title="재생 헤드에서 자르기 (C)">✂<small>자르기 C</small></button>
-          <button class="tbtn only-edit" id="seqDel" title="선택 클립 삭제·뒤를 당김 (Delete)">⌫<small>삭제</small></button>
+          <button class="tbtn only-edit" id="seqUndo" title="되돌리기 (Ctrl+Z)">↶ 되돌리기</button>
+          <button class="tbtn only-edit" id="seqRedo" title="다시 실행 (Ctrl+Y)">↷ 다시</button>
           <span class="tsep only-edit"></span>
-          <button class="tbtn only-edit primary" id="seqRestore" title="선택 클립을 복구 모드에서 열기">✦<small>복구</small></button>
-          <button class="tbtn only-edit" id="seqOrig" title="선택 클립을 복구 결과 대신 원본으로 되돌리기(복구 결과 파일은 지우지 않음)" disabled>⟲<small>원본으로</small></button>
-          <button class="tbtn only-restore" id="rtIn" title="작업 구간 시작 = 재생 헤드 (I)">{<small>시작 I</small></button>
-          <button class="tbtn only-restore" id="rtOut" title="작업 구간 끝 = 재생 헤드 (O)">}<small>끝 O</small></button>
+          <button class="tbtn only-edit primary" id="seqRestore" title="선택 클립을 복구 화면에서 열기">✦ 복구 열기</button>
+          <button class="tbtn only-edit" id="seqOrig" title="선택 클립을 복구 결과 대신 원본으로 되돌리기(복구 결과 파일은 지우지 않음)" disabled>⟲ 원본으로</button>
+          <button class="tbtn only-restore" id="rtBack" title="편집 타임라인으로 돌아가기 (Alt+1)">← 편집으로</button>
           <span class="tsep only-restore"></span>
-          <button class="tbtn only-restore" id="rtPrev" title="이전 프레임 (←)">◀<small>이전</small></button>
-          <button class="tbtn only-restore" id="rtPlay" title="재생/정지 (Space)">▶<small>재생</small></button>
-          <button class="tbtn only-restore" id="rtNext" title="다음 프레임 (→)">▶<small>다음</small></button>
+          <button class="tbtn only-restore" id="rtIn" title="작업 구간 시작 = 재생 헤드 (I)">{ 시작 <small>I</small></button>
+          <button class="tbtn only-restore" id="rtOut" title="작업 구간 끝 = 재생 헤드 (O)">} 끝 <small>O</small></button>
+          <span class="tsep only-restore"></span>
+          <button class="tbtn only-restore" id="rtPrev" title="이전 프레임 (←)">◀</button>
+          <button class="tbtn only-restore" id="rtPlay" title="재생/정지 (Space)">▶ 재생</button>
+          <button class="tbtn only-restore" id="rtNext" title="다음 프레임 (→)">▶</button>
+          <span class="grow"></span>
+          <span class="bigtc only-edit" id="seqTc" style="font-size:13px">00:00:00:00</span>
+          <span class="small muted only-edit" id="seqInfo">0개 · 00:00:00:00</span>
+          <span class="small muted only-restore" id="tlName">복구 클립</span>
+          <span class="bigtc only-restore" id="tlTc" style="font-size:13px">--:--:--:--</span>
         </div>
       </section>
       <section class="fc-panel only-edit" id="pSeq">
-        <div class="fc-tabs"><span class="tab on">타임라인</span><span class="bigtc" id="seqTc" style="font-size:13px;margin-left:6px">00:00:00:00</span>
-          <div class="tools small muted"><span id="seqInfo">0개 · 00:00:00:00</span></div>
-        </div>
         <div class="timeline-zoom" aria-label="편집 시간 축"><button id="seqZoomOut" class="btn" title="시간 축 축소">−</button><input id="seqZoom" type="range" min="0" max="100" step="1" value="0" aria-label="편집 시간 축 확대율"><button id="seqZoomIn" class="btn" title="시간 축 확대">＋</button><output id="seqZoomLabel">100%</output><button id="seqFit" class="btn">전체 보기</button><input id="seqPan" type="range" min="0" max="1000" value="0" aria-label="편집 시간 축 좌우 이동"><span class="hint">휠: 확대 · Shift+휠: 이동</span></div>
         <div class="fc-body flush">
           <div class="tl"><div class="tl-heads" id="seqHeads"></div><div class="tl-canvas" id="seqBox"><canvas id="seqCanvas"></canvas></div></div>
         </div>
       </section>
-    <section class="fc-panel only-restore" id="pTimeline">
-      <div class="fc-tabs"><span class="tab on" id="tlName">복구 클립</span>
-        <div class="tools small muted"><span class="bigtc" id="tlTc" style="font-size:13px">--:--:--:--</span> I / O 작업 구간 · ← / → 프레임 · Space 재생/정지</div>
-      </div>
-      <div class="timeline-zoom" aria-label="복구 시간 축"><button id="tlZoomOut" class="btn" title="시간 축 축소">−</button><input id="tlZoom" type="range" min="0" max="100" step="1" value="0" aria-label="복구 시간 축 확대율"><button id="tlZoomIn" class="btn" title="시간 축 확대">＋</button><output id="tlZoomLabel">100%</output><button id="tlFit" class="btn">전체 보기</button><input id="tlPan" type="range" min="0" max="1000" value="0" aria-label="복구 시간 축 좌우 이동"><span class="hint">휠: 확대 · Shift+휠: 이동</span></div>
-      <div class="fc-body flush">
-        <div class="tl"><div class="tl-heads" id="tlHeads"></div><div class="tl-canvas" id="tlBox"><canvas id="tlCanvas"></canvas></div></div>
-      </div>
-    </section>
+      <section class="fc-panel only-restore" id="pTimeline">
+        <div class="timeline-zoom" aria-label="복구 시간 축"><button id="tlZoomOut" class="btn" title="시간 축 축소">−</button><input id="tlZoom" type="range" min="0" max="100" step="1" value="0" aria-label="복구 시간 축 확대율"><button id="tlZoomIn" class="btn" title="시간 축 확대">＋</button><output id="tlZoomLabel">100%</output><button id="tlFit" class="btn">전체 보기</button><input id="tlPan" type="range" min="0" max="1000" value="0" aria-label="복구 시간 축 좌우 이동"><span class="hint">I / O 작업 구간 · ← / → 프레임 · Space 재생</span></div>
+        <div class="fc-body flush">
+          <div class="tl"><div class="tl-heads" id="tlHeads"></div><div class="tl-canvas" id="tlBox"><canvas id="tlCanvas"></canvas></div></div>
+        </div>
+      </section>
       <section class="fc-panel" id="pMeter" aria-label="오디오 미터">
         <div class="fc-body"><canvas id="meterCanvas"></canvas><div id="meterNote">재생할 때 측정</div></div>
       </section>
@@ -704,7 +568,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
   <!-- 내보내기: 대상 · 설정 · 미리보기/규격 요약 (실제 출력 API 그대로) -->
   <div class="ws-export" id="wsExport">
     <section class="fc-panel" id="pExTargets">
-      <div class="fc-tabs"><span class="tab on">대상</span></div>
+      <div class="fc-tabs"><span class="tab on">대상</span><div class="tools"><button class="btn small" id="exportBack" title="이전 화면으로 (Esc)">← 돌아가기</button></div></div>
       <div class="fc-body">
         <div class="xtargets" id="xTargets">
           <button data-x="timeline" class="on">편집 타임라인<span class="hint">XDCAM MPEG-2 · MXF</span></button>
@@ -715,58 +579,56 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
         <div class="hint">대기열은 없습니다. 출력은 누르면 바로 하나씩 실행하고, 진행률·중지·실패 이유는 서버 작업 상태를 그대로 보입니다.</div>
       </div>
     </section>
-    <div class="splitter v" data-split="exl" tabindex="0" role="separator" aria-orientation="vertical" aria-label="대상과 설정 경계" title="끌어서 크기 · 두 번 눌러 기본값"></div>
     <section class="fc-panel" id="pExSettings">
       <div class="fc-tabs"><span class="tab on">설정</span></div>
       <div class="fc-body">
         <div class="xsec on" data-x="timeline">
-              <div class="sect" style="margin-top:4px">타임라인 출력 (XDCAM MPEG-2)</div>
-              <div class="row">
-                <label class="row small" style="gap:5px;cursor:pointer"><input type="checkbox" id="dateOn">오늘 날짜</label>
-                <input type="text" id="phrase" style="flex:1" placeholder="문구 (예: [정제본_영상취재])">
-                <button class="btn small" id="savePhrase">저장</button>
-              </div>
-              <div class="chips" id="chips"></div>
-              <input type="text" id="content" style="width:100%;margin-top:6px" placeholder="내용 (예: 방통위 브리핑)">
-              <div class="row" style="margin-top:6px">
-                <span class="small muted">영상취재</span><input type="text" id="camera" style="flex:1;width:0" placeholder="저장됨">
-                <span class="small muted" style="margin-left:4px">취재기자</span><input type="text" id="reporter" style="flex:1;width:0" placeholder="매번 입력">
-              </div>
-              <div class="pdesc" style="margin-top:3px">파일 이름: 날짜 · 문구 · 내용_취재기자 영상취재 (예: 20261018 방통위 브리핑_윤재영 정철원). 문구·이름은 비우면 빠집니다.</div>
-              <div class="row" style="margin-top:6px"><span class="small muted" style="width:52px">저장 위치</span><input type="text" id="outDir" style="flex:1"><button class="btn icon" id="revealBtn" title="폴더 열기">📂</button></div>
-              <div class="fname" id="fname"></div>
-              <div class="row" style="margin-top:6px"><span class="small muted" style="width:52px">프리셋</span><select id="presetSel" style="flex:1;width:0"></select><button class="btn small" id="presetEditBtn" title="프리셋 값 보기·새 프리셋 만들기">편집</button></div>
-              <div class="hint" id="presetDesc" style="margin-top:3px"></div>
-              <div id="presetForm" class="presetForm" style="display:none">
-                <div class="pgrid">
-                  <label for="pfName">이름</label><input type="text" id="pfName" maxlength="60">
-                  <label for="pfRate">영상 비트레이트</label><span class="row"><input type="number" id="pfRate" min="10" max="80" step="1" style="width:70px"><span class="small muted">Mbps (CBR, 10~80)</span></span>
-                  <label for="pfGop">GOP 길이</label><span class="row"><input type="number" id="pfGop" min="1" max="30" step="1" style="width:70px"><span class="small muted">B프레임</span><input type="number" id="pfB" min="0" max="2" step="1" style="width:50px"></span>
-                  <label for="pfScan">주사 방식</label><select id="pfScan"><option value="tff">인터레이스 TFF</option><option value="bff">인터레이스 BFF</option><option value="progressive">프로그레시브</option></select>
-                  <label for="pfPix">크로마</label><select id="pfPix"><option value="yuv422p">4:2:2</option><option value="yuv420p">4:2:0</option></select>
-                  <label for="pfAudio">오디오</label><select id="pfAudio"><option value="pcm_s16le">PCM 16bit</option><option value="pcm_s24le">PCM 24bit</option></select>
-                  <label for="pfLayout">오디오 트랙</label><select id="pfLayout"><option value="mono_tracks">모노 트랙 2개 (CH1 · CH2)</option><option value="stereo">스테레오 트랙 1개</option></select>
-                  <label for="pfTc">타임코드</label><select id="pfTc"><option value="df">드롭프레임 00:00:00;00</option><option value="ndf">논드롭 00:00:00:00</option></select>
-                </div>
-                <div class="pdesc">해상도·프레임레이트는 프로젝트(1920×1080 29.97)를 따르고, 오디오는 2채널(CH1 음성 · CH2 현장음) 48kHz입니다. 원본이 인터레이스인데 프로그레시브를 고르면 melt가 디인터레이스합니다. 오디오 트랙·타임코드는 인코드 뒤 마무리 단계에서 정합니다(영상은 다시 인코드하지 않음, 소리는 샘플 그대로). 설치된 ffmpeg가 지원하지 않는 값은 저장하지 않습니다. XDCAM 식별자는 기본값(4:2:2 50M TFF)과 같을 때만 붙습니다.</div>
-                <div class="row" style="margin-top:6px"><button class="btn small primary" id="pfSave">새 프리셋으로 저장</button><button class="btn small" id="pfUpdate">이 프리셋 고치기</button><button class="btn small" id="pfDelete">삭제</button><span style="flex:1"></span><button class="btn small" id="pfClose">닫기</button></div>
-                <div class="status" id="pfStatus"></div>
-              </div>
-              <div class="hint" style="margin-top:4px">기본 프리셋은 실제 인제스트된 정제본(EDIUS 출력)을 분석한 형식입니다. 송출 규격 문서는 없고, 이 앱 출력의 인제스트 수용은 아직 확인 전입니다. 출력 뒤 ffprobe로 다시 읽어 프리셋과 대조한 보고서(.export_report.json)를 같은 폴더에 씁니다.</div>
+          <div class="sect" style="margin-top:4px">타임라인 출력 (XDCAM MPEG-2)</div>
+          <div class="row">
+            <label class="row small" style="gap:5px;cursor:pointer"><input type="checkbox" id="dateOn">오늘 날짜</label>
+            <input type="text" id="phrase" style="flex:1" placeholder="문구 (예: [정제본_영상취재])">
+            <button class="btn small" id="savePhrase">저장</button>
+          </div>
+          <div class="chips" id="chips"></div>
+          <input type="text" id="content" style="width:100%;margin-top:6px" placeholder="내용 (예: 방통위 브리핑)">
+          <div class="row" style="margin-top:6px">
+            <span class="small muted">영상취재</span><input type="text" id="camera" style="flex:1;width:0" placeholder="저장됨">
+            <span class="small muted" style="margin-left:4px">취재기자</span><input type="text" id="reporter" style="flex:1;width:0" placeholder="매번 입력">
+          </div>
+          <div class="pdesc" style="margin-top:3px">파일 이름: 날짜 · 문구 · 내용_취재기자 영상취재 (예: 20261018 방통위 브리핑_윤재영 정철원). 문구·이름은 비우면 빠집니다.</div>
+          <div class="row" style="margin-top:6px"><span class="small muted" style="width:52px">저장 위치</span><input type="text" id="outDir" style="flex:1"><button class="btn icon" id="revealBtn" title="폴더 열기">📂</button></div>
+          <div class="fname" id="fname"></div>
+          <div class="row" style="margin-top:6px"><span class="small muted" style="width:52px">프리셋</span><select id="presetSel" style="flex:1;width:0"></select><button class="btn small" id="presetEditBtn" title="프리셋 값 보기·새 프리셋 만들기">편집</button></div>
+          <div class="hint" id="presetDesc" style="margin-top:3px"></div>
+          <div id="presetForm" class="presetForm" style="display:none">
+            <div class="pgrid">
+              <label for="pfName">이름</label><input type="text" id="pfName" maxlength="60">
+              <label for="pfRate">영상 비트레이트</label><span class="row"><input type="number" id="pfRate" min="10" max="80" step="1" style="width:70px"><span class="small muted">Mbps (CBR, 10~80)</span></span>
+              <label for="pfGop">GOP 길이</label><span class="row"><input type="number" id="pfGop" min="1" max="30" step="1" style="width:70px"><span class="small muted">B프레임</span><input type="number" id="pfB" min="0" max="2" step="1" style="width:50px"></span>
+              <label for="pfScan">주사 방식</label><select id="pfScan"><option value="tff">인터레이스 TFF</option><option value="bff">인터레이스 BFF</option><option value="progressive">프로그레시브</option></select>
+              <label for="pfPix">크로마</label><select id="pfPix"><option value="yuv422p">4:2:2</option><option value="yuv420p">4:2:0</option></select>
+              <label for="pfAudio">오디오</label><select id="pfAudio"><option value="pcm_s16le">PCM 16bit</option><option value="pcm_s24le">PCM 24bit</option></select>
+              <label for="pfLayout">오디오 트랙</label><select id="pfLayout"><option value="mono_tracks">모노 트랙 2개 (CH1 · CH2)</option><option value="stereo">스테레오 트랙 1개</option></select>
+              <label for="pfTc">타임코드</label><select id="pfTc"><option value="df">드롭프레임 00:00:00;00</option><option value="ndf">논드롭 00:00:00:00</option></select>
+            </div>
+            <div class="pdesc">해상도·프레임레이트는 프로젝트(1920×1080 29.97)를 따르고, 오디오는 2채널(CH1 음성 · CH2 현장음) 48kHz입니다. 원본이 인터레이스인데 프로그레시브를 고르면 melt가 디인터레이스합니다. 설치된 ffmpeg가 지원하지 않는 값은 저장하지 않습니다.</div>
+            <div class="row" style="margin-top:6px"><button class="btn small primary" id="pfSave">새 프리셋으로 저장</button><button class="btn small" id="pfUpdate">이 프리셋 고치기</button><button class="btn small" id="pfDelete">삭제</button><span style="flex:1"></span><button class="btn small" id="pfClose">닫기</button></div>
+            <div class="status" id="pfStatus"></div>
+          </div>
+          <div class="hint" style="margin-top:4px">기본 프리셋은 실제 인제스트된 정제본(EDIUS 출력)을 분석한 형식입니다. 이 앱 출력의 인제스트 수용은 아직 확인 전입니다. 출력 뒤 ffprobe로 다시 읽어 프리셋과 대조한 보고서(.export_report.json)를 같은 폴더에 씁니다.</div>
         </div>
         <div class="xsec" data-x="restore">
-              <div class="sect" style="margin-top:4px">복구 렌더 (지금 클립)</div>
-              <input type="text" id="outPath" style="width:100%" placeholder="출력 경로 (.wav / .mov / .mkv / .mxf)">
-              <div class="row small" style="margin-top:6px">
-                <label class="row" style="gap:5px;cursor:pointer"><input type="checkbox" id="outRemoved">제거된 성분 WAV도</label>
-                <label class="row" style="gap:5px;cursor:pointer"><input type="checkbox" id="outOverwrite">덮어쓰기</label>
-                <label class="row" style="gap:5px;cursor:pointer" title="타임라인 위 작업 구간(I·O)의 프레임만 처리합니다. 결과는 구간 첫 프레임이 0초입니다(영상 효과가 있을 때 .mkv, 음성만이면 .wav)."><input type="checkbox" id="outRange">작업 구간만</label>
-              </div>
-          <div class="hint" style="margin-top:6px">영상 효과를 쓰면 무손실 .mkv(FFV1), 음성만이면 영상은 그대로 복사합니다. 보고서(.restoration_report.json)를 함께 씁니다. '작업 구간만'은 그 구간 프레임만 처리해 빨리 확인할 때 씁니다(같은 프레임은 전체 렌더와 같은 결과 — 편집 타임라인에는 그 구간 안 클립에만 넣을 수 있음).</div>
+          <div class="sect" style="margin-top:4px">복구 렌더 (지금 클립)</div>
+          <input type="text" id="outPath" style="width:100%" placeholder="출력 경로 (.wav / .mov / .mkv / .mxf)">
+          <div class="row small" style="margin-top:6px">
+            <label class="row" style="gap:5px;cursor:pointer"><input type="checkbox" id="outRemoved">제거된 성분 WAV도</label>
+            <label class="row" style="gap:5px;cursor:pointer"><input type="checkbox" id="outOverwrite">덮어쓰기</label>
+            <label class="row" style="gap:5px;cursor:pointer" title="타임라인 위 작업 구간(I·O)의 프레임만 처리합니다. 결과는 구간 첫 프레임이 0초입니다."><input type="checkbox" id="outRange">작업 구간만</label>
+          </div>
+          <div class="hint" style="margin-top:6px">흔들림 보정을 쓰면 무손실 .mkv(FFV1), 음성만이면 영상은 그대로 복사합니다. 보고서(.restoration_report.json)를 함께 씁니다.</div>
         </div>
       </div>
     </section>
-    <div class="splitter v" data-split="exc" tabindex="0" role="separator" aria-orientation="vertical" aria-label="설정과 미리보기 경계" title="끌어서 크기 · 두 번 눌러 기본값"></div>
     <section class="fc-panel" id="pExPreview">
       <div class="fc-tabs"><span class="tab on">미리보기 · 규격 요약</span></div>
       <div class="fc-body">
@@ -774,20 +636,20 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
         <div class="xsec on" data-x="timeline">
           <div class="sect">요약</div>
           <div class="kv" id="xSumTimeline"></div>
-              <div class="row" style="margin-top:8px"><button class="autobtn" id="exportBtn" style="margin:0" disabled>타임라인 MPEG-2 출력</button><button class="btn" id="xCancelBtn" style="display:none">중지</button></div>
-              <div class="progress" id="exProgress" style="display:none"><div></div></div>
-              <div class="status" id="exStatus">빈에서 클립을 타임라인에 넣고(또는 자동 정렬) 컷편집한 뒤 출력하세요.</div>
-              <div id="exVerify"></div>
+          <div class="row" style="margin-top:8px"><button class="autobtn" id="exportBtn" style="margin:0" disabled>타임라인 MPEG-2 출력</button><button class="btn" id="xCancelBtn" style="display:none">중지</button></div>
+          <div class="progress" id="exProgress" style="display:none"><div></div></div>
+          <div class="status" id="exStatus">파일 서랍에서 클립을 타임라인에 넣고 컷편집한 뒤 출력하세요.</div>
+          <div id="exVerify"></div>
         </div>
         <div class="xsec" data-x="restore">
           <div class="sect">요약</div>
           <div class="kv" id="xSumRestore"></div>
-              <div class="row" style="margin-top:6px"><button class="btn primary" id="renderBtn" disabled style="flex:1">렌더</button><button class="btn" id="cancelBtn" style="display:none">취소</button></div>
-              <div class="progress" id="rProgress" style="display:none"><div></div></div>
-              <div class="status" id="rStatus"></div>
-              <div id="report"></div>
-              <div class="row" id="toSeqRow" style="margin-top:6px;display:none"><button class="btn primary" id="toSeqBtn" style="flex:1">편집 타임라인 클립에 넣기</button></div>
-              <div class="status" id="toSeqStatus"></div>
+          <div class="row" style="margin-top:6px"><button class="btn primary" id="renderBtn" disabled style="flex:1">렌더</button><button class="btn" id="cancelBtn" style="display:none">취소</button></div>
+          <div class="progress" id="rProgress" style="display:none"><div></div></div>
+          <div class="status" id="rStatus"></div>
+          <div id="report"></div>
+          <div class="row" id="toSeqRow" style="margin-top:6px;display:none"><button class="btn primary" id="toSeqBtn" style="flex:1">편집 타임라인 클립에 넣기</button></div>
+          <div class="status" id="toSeqStatus"></div>
         </div>
       </div>
     </section>
@@ -796,8 +658,6 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
 </div>
 <script src="/static/layout_store.js"></script>
 <script src="/static/meter.js"></script>
-<script src="/static/mask_geom.js"></script>
-<script src="/static/card_geom.js"></script>
 <script src="/static/timeline_view.js"></script>
 <script src="/static/seg_player.js"></script>
 <script src="/static/restore.js"></script>

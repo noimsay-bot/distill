@@ -35,5 +35,5 @@ test('NTSC CFR MXF·MKV: 임의 프레임·한 장·지속 디코더가 처음�
       }
       assert.equal(await sha256File(file), hash);
     }
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } // 부하가 크면 끝난 디코더가 파일을 잠깐 더 잡고 있어 EPERM(전체 실행 2번 재현)
 });

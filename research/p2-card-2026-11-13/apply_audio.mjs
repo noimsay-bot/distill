@@ -13,6 +13,6 @@ const { match, algorithm, ...cp } = r.variants[VAR].params;
 let s = await post('/api/restore/select', { index: 0 });
 if (s.project.sources[0].path.toUpperCase().indexOf('0001P4') < 0) throw new Error('0001P4가 아닙니다');
 const ref = s.project.sources[0].audio.path; // 작업용 4채널 음성 — CH1 = 슈어
-s = await post('/api/restore/filter', { id: 'audio_restore', enabled: true, params: { algorithm, channels: [1], channel_params: [{}, { ...cp, match: { ref_path: ref, ref_channel: 0, amount: 100, level: true } }, {}, {}] } });
+s = await post('/api/restore/filter', { id: 'audio_restore', enabled: true, params: { algorithm, channels: [1], channel_params: [{}, { ...cp, match: { ref_path: ref, ref_channel: 0, amount: 100, level: match?.level ?? true } }, {}, {}] } });
 const f = s.project.clips[0].filters.find((x) => x.id === 'audio_restore');
 console.log(f.enabled, JSON.stringify(f.params).slice(0, 500));

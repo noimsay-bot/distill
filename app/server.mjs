@@ -12,7 +12,8 @@ import { analyzeShot, RULES } from './lib/analyzer.mjs';
 import { writeZoneCube, zoneParams } from './lib/hdr.mjs';
 import { attachCachedFileAudio, findP2Contents, Library, prefetchFiles, prefetchProbes, prepareFileAudio } from './lib/library.mjs';
 import { defaultContentsDir } from './lib/p2.mjs';
-import { serveProxy } from './lib/browser_proxy.mjs';
+import { serveProxy, warmProxy } from './lib/browser_proxy.mjs';
+import { setSegFill } from './lib/proxy_segments.mjs';
 import { pickLocalFile, pickLocalFiles } from './lib/file_dialog.mjs';
 import { listDir, listRoots } from './lib/folder_tree.mjs';
 import { DATA_DIR, FFMPEG, FFPROBE, MELT, SETTINGS_FILE, SHOTCUT, SHOTCUT_DIR } from './lib/paths.mjs';
@@ -131,7 +132,7 @@ function pumpVoice() {
 //  일반 카메라: 내장 마이크(채널 0)
 function voiceChannelsFor(shot, analysis) {
   if (!shot.channels.length) return [];
-  if (shot.source === 'file') return shot.channels[0].inputs.length ? [0] : [];
+  if (shot.source === 'file') { const v = shot.channels.findIndex((c) => c.role === 'voice' || c.role === 'mixed'); return v >= 0 && shot.channels[v].inputs.length ? [v] : []; }
   if (analysis?.voiceChannels?.length) return analysis.voiceChannels;
   const cands = shot.channels.map((c, i) => (c.role === 'voice' ? i : -1)).filter((i) => i >= 0);
   const lvl = (ch) => analysis?.perChannel?.[ch]?.ch1RmsDb ?? -100;
@@ -156,10 +157,19 @@ function voiceStatus() {
 }
 
 // ------------------------------------------------------------------ 소스 불러오기
+// 표시 프록시 미리 만들기(D-129): 불러온 클립의 첫 구간을 낮은 우선순위로 — 처음 누를 때 첫 화면이 바로 나오게.
+// 한 번에 너무 많이 잡지 않게 앞 WARM_MAX개만(카드에 클립이 수십 개여도). 보는 클립의 나머지는 proxy_segments의 이어 채우기가 한다
+setSegFill(true);
+const WARM_MAX = 6;
+function warmShots(shots) {
+  const tools = { ffmpeg: FFMPEG, ffprobe: FFPROBE };
+  (async () => { for (const s of shots.slice(0, WARM_MAX)) await warmProxy(s, path.join(DATA_DIR, 'preview'), tools); })();
+}
 // only: 소스 브라우저에서 고른 클립(샷 key)만 넣는다 — 그 폴더 바로 안(P2는 카드)에서 찾는다
 async function loadSources(dirs, append, only = null) {
   await prefetchProbes(dirs, { shallow: !!only }); // 카메라 파일 검사를 병렬·비동기로 먼저(서버가 멈추지 않게)
   const lib = append && state.lib ? state.lib : new Library();
+  const had = new Set(append ? lib.shots.map((s) => s.id) : []); // 더하기면 새로 들어온 클립만 미리 만든다
   if (!append) {
     voiceQueue.length = 0;
     state.analysis = {};
@@ -177,6 +187,7 @@ async function loadSources(dirs, append, only = null) {
   settings.contentsDir = dirs[dirs.length - 1];
   saveSettings(settings);
   queueSyncVoices(); // 이전 분석이 있으면 바로 복구 시작(캐시된 것은 즉시 끝남)
+  warmShots(lib.shots.filter((s) => !had.has(s.id)));
   return summary();
 }
 const summary = () => (state.lib ? state.lib.summary(state.analysis) : null);
@@ -198,6 +209,7 @@ async function loadFiles(paths) {
   if (!shots.length) throw new Error(lib.unsupported.length ? `영상으로 읽을 수 없습니다: ${lib.unsupported.slice(-3).map((u) => `${path.basename(u.file)} — ${u.reason}`).join(' · ')}` : '고른 파일에서 영상을 찾지 못했습니다.');
   settings.sources = lib.sources.map((s) => s.dir);
   saveSettings(settings);
+  warmShots(shots);
   return { ...summary(), picked: shots.map((s) => s.id) };
 }
 
@@ -260,7 +272,8 @@ async function shotForTimeline(shot, kind, opts, front = true) {
   if (shot.source !== 'p2' && shot.hasAudio !== false && !shot.restored) await prepareFileAudio(shot, shotDir(shot), FFMPEG);
   const analysis = state.analysis[shot.id];
   const plan = basePlan(shot, analysis);
-  if (kind !== 'sync') plan.voiceChannels = []; // 스케치: 양쪽 모두 현장음
+  // 채널 배치는 클립 종류(싱크/스케치)와 상관없이 편집 타임라인의 채널 상태(음소거·끄기)로 정한다(D-127 — 자동 분석을 지워 종류가 늘 스케치였고,
+  // 그러면 음성 채널이 출력에서 빠졌다). 음성을 빼려면 그 채널을 끈다
   if (kind === 'sync') {
     if (opts.noise === true) { // 사용자가 켰을 때만 (기본 OFF)
       const file = await voiceBus(shot, analysis, opts.voiceAmount ?? settings.voiceAmount, front);
@@ -269,7 +282,7 @@ async function shotForTimeline(shot, kind, opts, front = true) {
         plan.voiceChannels = [];
       }
     }
-    if (!plan.voiceFile && shot.source === 'p2' && !plan.voiceChannels.length) plan.voiceChannels = voiceChannelsFor(shot, analysis);
+    if (!plan.voiceFile && shot.source === 'p2' && !plan.voiceChannels.length && analysis) plan.voiceChannels = voiceChannelsFor(shot, analysis);
   }
   applyChannelState(shot, plan, opts.channels);
   return { plan, mltPath: writeShotMlt(shot, plan, shot.mltDir || shotDir(shot)) };

@@ -1,11 +1,11 @@
 {
   "open": {
-    "ms": 21080,
+    "ms": 15026,
     "frames": 6849,
     "video": "h264 1440x1080 yuv420p10le tt 30000/1001"
   },
   "face": {
-    "ms": 63332,
+    "ms": 53862,
     "keyframes": 430,
     "confidence": 99,
     "feather": 100,
@@ -21,7 +21,7 @@
     ]
   },
   "auto": {
-    "ms": 959,
+    "ms": 829,
     "params": {
       "algorithm": "nrs-masked-exposure-3",
       "ev": 0.5,
@@ -63,7 +63,7 @@
   "frames": [
     {
       "frame": 822,
-      "ms": 49931,
+      "ms": 45054,
       "stats": {
         "denoise": null,
         "wb": null,
@@ -110,7 +110,7 @@
     },
     {
       "frame": 3425,
-      "ms": 3462,
+      "ms": 3057,
       "stats": {
         "denoise": null,
         "wb": null,
@@ -158,7 +158,7 @@
     },
     {
       "frame": 5822,
-      "ms": 4277,
+      "ms": 4179,
       "stats": {
         "denoise": null,
         "wb": null,
@@ -205,28 +205,28 @@
     }
   ],
   "render": {
-    "ms": 64741,
+    "ms": 60148,
     "output": "006422_expo_3275_3575.mkv",
     "range": [
       3275,
       3575
     ],
     "stage_ms": {
-      "validate_quick": 213,
+      "validate_quick": 206,
       "inspect": 1,
-      "setup": 5932,
-      "audio_decode": 586,
+      "setup": 5327,
+      "audio_decode": 557,
       "audio_removed": 0,
-      "source_hash_before": 18864,
-      "encode": 43167,
-      "verify_output": 5219,
+      "source_hash_before": 19176,
+      "encode": 39863,
+      "verify_output": 5333,
       "wait_source_hash": 0,
-      "hash_after": 9002,
+      "hash_after": 8520,
       "video_detail": {
-        "decode_wait_ms": 7553,
-        "worker_wait_ms": 6839,
-        "encoder_wait_ms": 2176,
-        "assemble_ms": 7,
+        "decode_wait_ms": 7407,
+        "worker_wait_ms": 6197,
+        "encoder_wait_ms": 1420,
+        "assemble_ms": 5,
         "assembled_mb": 1334.8,
         "frame_mb": 4.4
       }

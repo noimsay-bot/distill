@@ -82,6 +82,23 @@ const VARIANTS = {
   // 사용자 청취(11-13): 6번(분리)처럼 음성만 강조하되 주변 소리는 옵션으로 조금 — 분리 뒤 겹친 억제(잡음 감쇠·게이트)는 끄고,
   // 주변 소리 남김 = 원음 혼합(wet): 빼낸 성분(원본 − 처리)을 (1 − wet) 만큼 다시 섞는다 → 20·log10(1 − wet) dB
   ...(hasDfn && Object.fromEntries([['e1_voice', 100], ['e2_voice_amb24', 94], ['e3_voice_amb18', 87], ['e4_voice_amb12', 75]].map(([k, wet]) => [k, { ...base, strength: 0, gate: 0, wet, separation: { engine: 'dfn3', strength: 80, mode: 'mask' }, match }]))),
+  // 사용자 청취(11-14): 음성이 더 컸으면 — 톤 맞추기의 음량 맞춤(CH1이 −43 LUFS로 아주 작게 녹음됨)을 끄고 음색만 맞춘 뒤,
+  // 말소리 레벨링(목표 dBFS, 넓은 대역 이득만)·봉우리 제한으로 키운다. 레벨링은 원음 혼합 앞이라 다시 섞는 주변 소리는 커지지 않는다.
+  // e5: 레벨링만 — 이득 한계 ±12dB에 걸려 원본 수준(−37.7 LUFS)까지만, 그리고 원음 혼합 앞이라 주변 소리가 상대적으로 더 작아진다.
+  // e6: 레벨링 없이 맨 끝 출력 이득(D-121) +22dB(+14dB면 −34.1 LUFS·봉우리 −10.6dBTP) + 봉우리 제한 −2dBTP — 음성·주변 소리 비율(−18dB)은 그대로 두고 전체를 키운다.
+  ...(hasDfn && { e5_voice_amb18_level26: { ...base, strength: 0, gate: 0, wet: 87, separation: { engine: "dfn3", strength: 80, mode: "mask" }, level: 100, level_target_db: -26, limit_db: -2, match: { ...match, level: false } },
+    e6_voice_amb18_gain22: { ...base, strength: 0, gate: 0, wet: 87, separation: { engine: "dfn3", strength: 80, mode: "mask" }, out_gain_db: 22, limit_db: -2, match: { ...match, level: false } } }),
+  // D-122(11-17): e6 + 말하는 동안 감쇠 한계(쉼 40dB 그대로) — 18·15·12dB
+  // 사용자 청취(11-17): 12번은 음성이 작아 잡소리가 커 들림. 재 보니 음성−주변 소리 CH1 16.9dB · 12번 14.0dB · 주변 소리 끔도 14.5dB —
+  // CH1 쉼에 남은 에너지의 79%가 분리 결과의 짧은 목소리 조각(먼 카메라 마이크의 방 울림 꼬리). 그래서 울림 줄이기 + 주변 소리 + 레벨링(원음 혼합 앞 → 음성만 키움)
+  ...(hasDfn && (() => { const sp = { ...base, strength: 0, gate: 0, separation: { engine: 'dfn3', strength: 80, mode: 'mask', speech_db: 15 }, limit_db: -2, match: { ...match, level: false } };
+    return { g1_drv60_amb18: { ...sp, dereverb: 60, wet: 87, out_gain_db: 22 }, g2_drv60_amb24: { ...sp, dereverb: 60, wet: 94, out_gain_db: 22 },
+      g3_drv60_amb24_level: { ...sp, dereverb: 60, wet: 94, level: 100, level_target_db: -26, out_gain_db: 12 }, g4_drv60_amb24_level_comp: { ...sp, dereverb: 60, wet: 94, level: 100, level_target_db: -26, compress: 50, out_gain_db: 12 } }; })()),
+  // 사용자(11-17): 13번(g3) 크기는 됐고 음질 — 울림 80·100, 음색(또렷함 3.5kHz +3dB·웅웅거림 300Hz −2dB). 톤 맞추기 곡선은 원본 CH2에서 한 번 정해져 EQ가 상쇄되지 않고 더해진다
+  ...(hasDfn && (() => { const g3 = { ...base, strength: 0, gate: 0, separation: { engine: 'dfn3', strength: 80, mode: 'mask', speech_db: 15 }, limit_db: -2, match: { ...match, level: false }, wet: 94, level: 100, level_target_db: -26, out_gain_db: 12 };
+    const eq = [{ freq_hz: 300, gain_db: -2, q: 1 }, { freq_hz: 3500, gain_db: 3, q: 0.8 }];
+    return { h1_drv80: { ...g3, dereverb: 80 }, h2_drv100: { ...g3, dereverb: 100 }, h3_drv60_eq: { ...g3, dereverb: 60, eq }, h4_drv80_eq: { ...g3, dereverb: 80, eq } }; })()),
+  ...(hasDfn && Object.fromEntries([18, 15, 12].map((s) => [`e7_sp${s}_amb18_gain22`, { ...base, strength: 0, gate: 0, wet: 87, separation: { engine: 'dfn3', strength: 80, mode: 'mask', speech_db: s }, out_gain_db: 22, limit_db: -2, match: { ...match, level: false } }]))),
 };
 results.variants ??= {};
 for (const [k, params] of Object.entries(VARIANTS)) {

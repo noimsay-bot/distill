@@ -446,7 +446,15 @@ test('M1-gui 설정 → 미리듣기(A/B 3종) → 렌더 → 원본 불변', as
   assert.equal((await call('/api/restore/filter', { id: 'audio_restore', params: { strength: 150 } })).body.code, 'BAD_PARAM');
   assert.equal((await call('/api/restore/state')).body.project.clips[0].filters[0].params.strength, 0);
 
-  const set = await call('/api/restore/filter', { id: 'audio_restore', enabled: true, params: { strength: 50, highpass_hz: 80, noise_profile: { start_sec: 0.2, end_sec: 1.3 } } });
+  // D-128: 새로 연 파일은 '처리할 채널'이 비어 있다 → 음성 복구를 켜고 값을 넣어도 채널을 고르기 전에는 원본 그대로(미리듣기 비활성)
+  assert.deepEqual((await call('/api/restore/state')).body.project.clips[0].filters[0].params.channels, []);
+  const idle = await call('/api/restore/filter', { id: 'audio_restore', enabled: true, params: { strength: 50, noise_profile: { start_sec: 0.2, end_sec: 1.3 } } });
+  assert.equal(idle.status, 200);
+  const pv0 = await call('/api/restore/preview', { start: 0, duration: 2 });
+  assert.equal(pv0.status, 200, JSON.stringify(pv0.body));
+  assert.equal(pv0.body.preview.active, false, '채널을 고르지 않았는데 음성 복구가 적용됨');
+
+  const set = await call('/api/restore/filter', { id: 'audio_restore', enabled: true, params: { strength: 50, highpass_hz: 80, noise_profile: { start_sec: 0.2, end_sec: 1.3 }, channels: [0] } });
   assert.equal(set.status, 200);
   assert.equal(set.body.project.clips[0].filters[0].enabled, true);
 
@@ -533,7 +541,7 @@ test('SKF-gui 강도 키프레임 저장 → 미리듣기 → 렌더 보고서, 
   await call('/api/restore/new', { path: src });
   assert.equal((await call('/api/restore/filter', { id: 'audio_restore', params: { strength_keyframes: [{ time_sec: 1, strength: 120 }] } })).body.code, 'BAD_PARAM');
   const kf = [{ time_sec: 2, strength: 0 }, { time_sec: 4, strength: 70 }];
-  const set = await call('/api/restore/filter', { id: 'audio_restore', enabled: true, params: { strength: 0, strength_keyframes: kf, noise_profile: { start_sec: 0.2, end_sec: 1.3 } } });
+  const set = await call('/api/restore/filter', { id: 'audio_restore', enabled: true, params: { strength: 0, strength_keyframes: kf, noise_profile: { start_sec: 0.2, end_sec: 1.3 }, channels: [0] } });
   assert.equal(set.status, 200, JSON.stringify(set.body));
   assert.deepEqual(set.body.project.clips[0].filters[0].params.strength_keyframes, kf);
   // 강도 슬라이더가 0이어도 키프레임이 있으면 켜진 효과

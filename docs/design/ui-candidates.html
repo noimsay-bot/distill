@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>화면 단순화 — 디자인 후보 3안</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; background: #e9e7e2; color: #1d1d1f; }
+  .page { max-width: 1320px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .lead { color: #555; font-size: 14px; line-height: 1.6; margin: 0 0 8px; }
+  .keep { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 28px; font-size: 13px; }
+  .keep span { padding: 3px 10px; border-radius: 99px; background: #fff; border: 1px solid #cfcac0; }
+  .keep span.k { background: #1d1d1f; color: #fff; border-color: #1d1d1f; }
+  .keep span.x { text-decoration: line-through; color: #999; }
+  .opt { margin: 0 0 56px; }
+  .opt h2 { font-size: 18px; margin: 0 0 4px; }
+  .opt .sum { font-size: 13.5px; color: #444; line-height: 1.6; margin: 0 0 12px; max-width: 900px; }
+  .opt .pros { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; font-size: 13px; color: #333; margin-top: 12px; max-width: 900px; }
+  .opt .pros b { display: block; font-size: 12px; color: #777; margin-bottom: 2px; }
+  .frame { width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,.18), 0 0 0 1px rgba(0,0,0,.12); position: relative; font-size: 12px; }
+
+  /* 공용 가짜 영상·파형 */
+  .vid { position: relative; background: linear-gradient(160deg, #3b4a5a 0%, #6f7f86 38%, #b9a98d 62%, #4a3f36 100%); overflow: hidden; }
+  .vid::before { content: ""; position: absolute; left: 41%; top: 22%; width: 18%; height: 62%; border-radius: 45% 45% 10% 10%; background: radial-gradient(ellipse at 50% 22%, #d6b49a 0 17%, transparent 18%), linear-gradient(#22262c, #22262c) 50% 100% / 100% 58% no-repeat; }
+  .vid::after { content: ""; position: absolute; left: 56%; top: 52%; width: 5%; height: 14%; border-radius: 40% 40% 20% 20%; background: #111; transform: rotate(-18deg); }
+  .wave { display: flex; align-items: center; gap: 1px; height: 100%; overflow: hidden; }
+  .wave i { flex: 1; min-width: 1px; border-radius: 1px; }
+  .thumb { background: linear-gradient(160deg, #3b4a5a, #8a8f88 60%, #4a3f36); }
+  .thumb.b { background: linear-gradient(160deg, #6a5a44, #a59b80 55%, #2b3540); }
+  .thumb.c { background: linear-gradient(160deg, #24303d, #4f6a7a 50%, #c3b49a); }
+
+  /* ===== A안: 단일 화면 · 오른쪽 검사기 (어두운 그래파이트 + 호박색) ===== */
+  .A { background: #141518; color: #e6e6e6; display: grid; grid-template-rows: 44px 1fr 34% ; }
+  .A .top { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid #26282d; background: #1a1b1f; }
+  .A .logo { font-weight: 700; letter-spacing: -.2px; }
+  .A .logo em { font-style: normal; color: #f2a93b; }
+  .A .file { color: #8b8f98; margin-left: 10px; }
+  .A .sp { flex: 1; }
+  .A .b { padding: 6px 12px; border-radius: 6px; border: 1px solid #33363d; background: #202227; color: #ddd; }
+  .A .b.pri { background: #f2a93b; border-color: #f2a93b; color: #1a1306; font-weight: 700; }
+  .A .mid { display: grid; grid-template-columns: 1fr 300px; min-height: 0; }
+  .A .mon { display: flex; flex-direction: column; padding: 14px 14px 8px; gap: 8px; min-height: 0; }
+  .A .mon .vid { flex: 1; border-radius: 6px; }
+  .A .ab { position: absolute; left: 10px; top: 10px; display: flex; background: rgba(0,0,0,.55); border-radius: 6px; padding: 2px; }
+  .A .ab span { padding: 3px 10px; border-radius: 4px; color: #bbb; }
+  .A .ab span.on { background: #f2a93b; color: #1a1306; font-weight: 700; }
+  .A .ctl { display: flex; align-items: center; gap: 14px; justify-content: center; color: #bbb; }
+  .A .ctl .tc { font-family: Consolas, monospace; color: #f2a93b; font-size: 14px; }
+  .A .ctl .play { width: 34px; height: 34px; border-radius: 50%; background: #f2f2f2; color: #111; display: grid; place-items: center; font-size: 13px; }
+  .A .side { border-left: 1px solid #26282d; background: #18191d; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  .A .side h3 { margin: 0; font-size: 11px; color: #8b8f98; font-weight: 600; letter-spacing: .4px; }
+  .A .card { border: 1px solid #2c2f35; border-radius: 8px; padding: 12px; background: #1d1f23; }
+  .A .card.on { border-color: #f2a93b55; box-shadow: 0 0 0 1px #f2a93b33 inset; }
+  .A .ch { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; }
+  .A .sw { margin-left: auto; width: 34px; height: 18px; border-radius: 99px; background: #3a3d44; position: relative; }
+  .A .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #aaa; }
+  .A .sw.on { background: #f2a93b; } .A .sw.on::after { left: 18px; background: #1a1306; }
+  .A .row { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: #aaa; }
+  .A .row .lab { width: 76px; white-space: nowrap; }
+  .A .sl { flex: 1; height: 4px; border-radius: 2px; background: #33363d; position: relative; }
+  .A .sl i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: #f2a93b; }
+  .A .sl i::after { content: ""; position: absolute; right: -6px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+  .A .num { width: 34px; text-align: right; font-family: Consolas, monospace; color: #ddd; }
+  .A .off .row { opacity: .45; }
+  .A .note { margin-top: auto; font-size: 11px; color: #777; line-height: 1.5; }
+  .A .bot { border-top: 1px solid #26282d; background: #17181b; display: grid; grid-template-rows: 36px 1fr; }
+  .A .tools { display: flex; align-items: center; gap: 6px; padding: 0 12px; border-bottom: 1px solid #222428; }
+  .A .tools .t { padding: 4px 10px; border-radius: 5px; color: #ccc; background: #202227; border: 1px solid #2d3035; }
+  .A .tools .t.sel { border-color: #f2a93b; color: #f2a93b; }
+  .A .tracks { position: relative; padding: 8px 12px 8px 52px; display: grid; grid-template-rows: 1fr 46px; gap: 6px; }
+  .A .tracks .lbl { position: absolute; left: 12px; color: #777; font-weight: 700; }
+  .A .lane { display: flex; gap: 3px; }
+  .A .clip { border-radius: 4px; position: relative; overflow: hidden; border: 1px solid #00000066; }
+  .A .clip .nm { position: absolute; left: 6px; bottom: 4px; color: #fff; text-shadow: 0 0 3px #000; font-size: 11px; }
+  .A .clip .fx { position: absolute; right: 4px; top: 4px; display: flex; gap: 3px; }
+  .A .clip .fx b { background: #f2a93b; color: #1a1306; border-radius: 3px; padding: 0 4px; font-size: 10px; }
+  .A .clip.sel { outline: 2px solid #f2a93b; outline-offset: -1px; }
+  .A .alane { display: flex; gap: 3px; }
+  .A .alane > div { background: #1f2a24; border-radius: 4px; padding: 3px; }
+  .A .alane i { background: #5fbf8a; }
+  .A .ph { position: absolute; top: 2px; bottom: 4px; left: 47%; width: 2px; background: #f2a93b; }
+  .A .ph::before { content: ""; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top-color: #f2a93b; }
+
+  /* ===== B안: 단계형 흐름 (밝은 종이색 + 파랑) ===== */
+  .B { background: #f7f6f2; color: #1f2328; display: grid; grid-template-rows: 64px 1fr 70px; }
+  .B .top { display: flex; align-items: center; padding: 0 26px; gap: 18px; border-bottom: 1px solid #e2dfd6; background: #fff; }
+  .B .logo { font-weight: 800; font-size: 15px; }
+  .B .steps { display: flex; gap: 6px; margin: 0 auto; }
+  .B .st { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 99px; color: #8a8f98; font-weight: 600; font-size: 13px; }
+  .B .st .n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: #ebe8e0; font-size: 12px; }
+  .B .st.done .n { background: #2563eb22; color: #2563eb; }
+  .B .st.done { color: #555; }
+  .B .st.on { background: #2563eb; color: #fff; }
+  .B .st.on .n { background: #fff; color: #2563eb; }
+  .B .ghost { color: #666; font-size: 13px; }
+  .B .body { display: grid; grid-template-columns: 1fr 340px; gap: 22px; padding: 22px 26px; min-height: 0; }
+  .B .stage { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+  .B .pair { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; min-height: 0; }
+  .B .pv { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+  .B .pv .vid { flex: 1; border-radius: 10px; }
+  .B .pv .cap { font-size: 12px; font-weight: 700; color: #555; display: flex; justify-content: space-between; }
+  .B .pv .cap span { color: #2563eb; }
+  .B .scrub { background: #fff; border: 1px solid #e2dfd6; border-radius: 10px; padding: 10px 14px; display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; }
+  .B .scrub .play { width: 36px; height: 36px; border-radius: 50%; background: #1f2328; color: #fff; display: grid; place-items: center; }
+  .B .scrub .wave { height: 34px; }
+  .B .scrub .wave i { background: #c9c4b8; }
+  .B .scrub .wave i.p { background: #2563eb; }
+  .B .scrub .tc { font-family: Consolas, monospace; color: #555; }
+  .B .panel { background: #fff; border: 1px solid #e2dfd6; border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+  .B .panel h3 { margin: 0; font-size: 17px; }
+  .B .panel .sub { color: #777; font-size: 12.5px; margin-top: -8px; line-height: 1.5; }
+  .B .big { border: 2px solid #e2dfd6; border-radius: 12px; padding: 14px; display: grid; grid-template-columns: 28px 1fr auto; gap: 4px 10px; align-items: center; }
+  .B .big.on { border-color: #2563eb; background: #2563eb0a; }
+  .B .big .ic { font-size: 20px; grid-row: span 2; }
+  .B .big b { font-size: 14px; }
+  .B .big small { color: #777; grid-column: 2; }
+  .B .chk { width: 22px; height: 22px; border-radius: 6px; border: 2px solid #c9c4b8; grid-row: span 2; }
+  .B .big.on .chk { background: #2563eb; border-color: #2563eb; position: relative; }
+  .B .big.on .chk::after { content: "✓"; color: #fff; position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+  .B .lvl { display: flex; gap: 6px; grid-column: 2 / -1; margin-top: 8px; }
+  .B .lvl span { flex: 1; text-align: center; padding: 6px 0; border-radius: 8px; border: 1px solid #d9d5cb; font-size: 12px; color: #555; background: #fff; }
+  .B .lvl span.on { background: #1f2328; color: #fff; border-color: #1f2328; }
+  .B .adv { font-size: 12px; color: #2563eb; }
+  .B .bot { display: flex; align-items: center; padding: 0 26px; gap: 12px; border-top: 1px solid #e2dfd6; background: #fff; }
+  .B .bot .info { color: #666; font-size: 12.5px; }
+  .B .btn { padding: 10px 20px; border-radius: 10px; font-weight: 700; font-size: 13px; border: 1px solid #d9d5cb; background: #fff; }
+  .B .btn.pri { background: #2563eb; color: #fff; border-color: #2563eb; }
+
+  /* ===== C안: 타임라인 중심 · 방송 스튜디오풍 (짙은 남색 + 청록, REC 빨강) ===== */
+  .C { background: #0d1420; color: #dfe7f1; display: grid; grid-template-columns: 56px 1fr; }
+  .C .rail { background: #0a101a; border-right: 1px solid #1b2636; display: flex; flex-direction: column; align-items: center; padding: 12px 0; gap: 8px; }
+  .C .rail .lg { width: 32px; height: 32px; border-radius: 8px; background: #e5484d; color: #fff; font-weight: 800; display: grid; place-items: center; margin-bottom: 10px; }
+  .C .rail .ri { width: 40px; padding: 7px 0 5px; border-radius: 8px; color: #7d8ba0; text-align: center; font-size: 16px; line-height: 1.1; }
+  .C .rail .ri small { display: block; font-size: 9.5px; margin-top: 3px; }
+  .C .rail .ri.on { background: #17263a; color: #4fd1c5; }
+  .C .rail .sp { flex: 1; }
+  .C .main { display: grid; grid-template-rows: 1fr 40% ; min-width: 0; min-height: 0; }
+  .C .upper { display: grid; grid-template-columns: 1fr; padding: 14px 18px 8px; min-height: 0; position: relative; }
+  .C .upper .vid { border-radius: 8px; height: 100%; }
+  .C .split { position: absolute; top: 14px; bottom: 8px; left: 50%; width: 2px; background: #4fd1c5; }
+  .C .split::after { content: "⇆"; position: absolute; top: 46%; left: -11px; width: 24px; height: 24px; border-radius: 50%; background: #4fd1c5; color: #0d1420; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  .C .ltag, .C .rtag { position: absolute; top: 24px; padding: 2px 8px; border-radius: 4px; background: rgba(10,16,26,.7); font-size: 11px; }
+  .C .ltag { left: 28px; } .C .rtag { right: 28px; color: #4fd1c5; }
+  .C .hud { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; background: rgba(10,16,26,.78); border: 1px solid #22324a; padding: 6px 14px; border-radius: 99px; }
+  .C .hud .tc { font-family: Consolas, monospace; color: #4fd1c5; font-size: 13px; }
+  .C .hud .pl { width: 26px; height: 26px; border-radius: 50%; background: #dfe7f1; color: #0d1420; display: grid; place-items: center; font-size: 11px; }
+  .C .lower { border-top: 1px solid #1b2636; background: #0b111b; display: grid; grid-template-rows: 38px 1fr; position: relative; min-height: 0; }
+  .C .tb { display: flex; align-items: center; gap: 8px; padding: 0 18px; }
+  .C .tb .k { padding: 4px 9px; border-radius: 6px; background: #142033; color: #9fb0c6; border: 1px solid #1f2e44; }
+  .C .tb .sp { flex: 1; }
+  .C .tb .out { padding: 6px 14px; border-radius: 6px; background: #4fd1c5; color: #062320; font-weight: 800; }
+  .C .tr { padding: 6px 18px 12px; display: grid; grid-template-rows: 1fr 40px; gap: 6px; position: relative; }
+  .C .lane { display: flex; gap: 4px; }
+  .C .clip { border-radius: 6px; position: relative; overflow: hidden; }
+  .C .clip .nm { position: absolute; left: 6px; top: 4px; font-size: 11px; text-shadow: 0 0 3px #000; }
+  .C .clip .chips { position: absolute; left: 6px; bottom: 5px; display: flex; gap: 4px; }
+  .C .clip .chips b { font-size: 10px; padding: 1px 6px; border-radius: 99px; background: rgba(10,16,26,.82); color: #4fd1c5; border: 1px solid #4fd1c566; font-weight: 600; }
+  .C .clip.sel { outline: 2px solid #4fd1c5; outline-offset: -2px; }
+  .C .alane { display: flex; gap: 4px; }
+  .C .alane > div { border-radius: 6px; background: #10202a; padding: 3px 4px; }
+  .C .alane i { background: #3aa99f; }
+  .C .ph { position: absolute; top: 0; bottom: 8px; left: 44%; width: 2px; background: #e5484d; }
+  .C .pop { position: absolute; left: 31%; bottom: calc(100% - 30px); width: 270px; background: #142033; border: 1px solid #2a3d59; border-radius: 10px; padding: 12px; box-shadow: 0 12px 30px rgba(0,0,0,.5); }
+  .C .pop::after { content: ""; position: absolute; left: 40px; bottom: -7px; width: 12px; height: 12px; background: #142033; border-right: 1px solid #2a3d59; border-bottom: 1px solid #2a3d59; transform: rotate(45deg); }
+  .C .pop .ttl { font-weight: 700; margin-bottom: 8px; display: flex; justify-content: space-between; }
+  .C .pop .ttl span { color: #7d8ba0; font-weight: 400; }
+  .C .pr { display: grid; grid-template-columns: 1fr auto; gap: 4px; padding: 8px 0; border-top: 1px solid #1f2e44; }
+  .C .pr b { font-size: 12.5px; }
+  .C .seg { display: flex; border: 1px solid #2a3d59; border-radius: 6px; overflow: hidden; }
+  .C .seg span { padding: 2px 8px; color: #7d8ba0; font-size: 11px; }
+  .C .seg span.on { background: #4fd1c5; color: #062320; font-weight: 700; }
+  .C .pr small { color: #7d8ba0; grid-column: 1 / -1; }
+  .legend { font-size: 12px; color: #666; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>화면 단순화 — 디자인 후보 3안</h1>
+  <p class="lead">남길 기능은 <b>컷편집 · 음성 복구 · 흔들림 보정</b> 세 가지입니다. 세 안 모두 같은 흐름(파일 불러오기 → 자르기 → 클립별 복구 켜기 → 원본/복구 비교 → 내보내기)을 다르게 배치한 것입니다. 모든 복구는 기본 꺼짐, 원본 파일은 건드리지 않습니다. 화면의 영상·파형은 배치를 보여 주기 위한 그림일 뿐 실제 처리 결과가 아닙니다.</p>
+  <div class="keep">
+    <span class="k">남김: 컷편집</span><span class="k">남김: 음성 복구</span><span class="k">남김: 흔들림 보정</span>
+    <span>필수로 유지: 파일 불러오기 · 내보내기</span>
+    <span class="x">인물 노출</span><span class="x">영상 노이즈</span><span class="x">화이트밸런스</span><span class="x">마스크·마법봉·얼굴 추적</span><span class="x">스코프·라우드니스 패널</span><span class="x">싱크/스케치 자동 분석·정렬</span><span class="x">작업공간 배치 메뉴</span><span class="x">Shotcut 연동</span>
+  </div>
+
+  <!-- A안 -->
+  <section class="opt">
+    <h2>A안 — 한 화면 편집기 + 오른쪽 복구 카드</h2>
+    <p class="sum">가져오기/편집/복구/내보내기 모드를 없애고 <b>한 화면</b>에서 다 합니다. 가운데 큰 모니터, 아래 타임라인, 오른쪽에는 선택한 클립의 복구 카드 두 장(음성·흔들림)만 있습니다. 지금 프로그램과 가장 가까운 구조라 손에 익은 사람이 바로 씁니다. 색은 어두운 그래파이트에 호박색 강조.</p>
+    <div class="frame A">
+      <div class="top">
+        <span class="logo">뉴스 <em>편집기</em></span><span class="file">0001P4 · 인터뷰_시청앞.mxf</span>
+        <span class="sp"></span><span class="b">파일 열기</span><span class="b">되돌리기</span><span class="b pri">내보내기</span>
+      </div>
+      <div class="mid">
+        <div class="mon">
+          <div class="vid"><div class="ab"><span>A 원본</span><span class="on">B 복구</span></div></div>
+          <div class="ctl"><span>◀◀</span><span>◀</span><span class="play">▶</span><span>▶</span><span>▶▶</span><span class="tc">00:00:12:08</span></div>
+        </div>
+        <div class="side">
+          <h3>선택한 클립 · 인터뷰_시청앞</h3>
+          <div class="card on">
+            <div class="ch">🎙 음성 복구 <span class="sw on"></span></div>
+            <div class="row"><span class="lab">잡음 줄이기</span><span class="sl"><i style="width:60%"></i></span><span class="num">60</span></div>
+            <div class="row"><span class="lab">울림 줄이기</span><span class="sl"><i style="width:35%"></i></span><span class="num">35</span></div>
+            <div class="row"><span class="lab">말소리 크기</span><span class="sl"><i style="width:50%"></i></span><span class="num">−26</span></div>
+          </div>
+          <div class="card off">
+            <div class="ch">〰 흔들림 보정 <span class="sw"></span></div>
+            <div class="row"><span class="lab">부드러움</span><span class="sl"><i style="width:40%"></i></span><span class="num">40</span></div>
+            <div class="row"><span class="lab">가장자리 확대</span><span class="sl"><i style="width:20%"></i></span><span class="num">4%</span></div>
+          </div>
+          <div class="note">자세한 값은 카드 아래 '고급'에서. 원본 파일은 그대로 두고 결과만 새로 만듭니다.</div>
+        </div>
+      </div>
+      <div class="bot">
+        <div class="tools"><span class="t sel">✂ 자르기 C</span><span class="t">⌫ 삭제</span><span class="t">{ 시작 I</span><span class="t">} 끝 O</span></div>
+        <div class="tracks">
+          <span class="lbl" style="top:30%">V</span><span class="lbl" style="bottom:22px">A</span>
+          <div class="lane">
+            <div class="clip thumb" style="flex:2.2"><span class="nm">스케치_01</span></div>
+            <div class="clip thumb b sel" style="flex:3.4"><span class="fx"><b>음성</b></span><span class="nm">인터뷰_시청앞</span></div>
+            <div class="clip thumb c" style="flex:1.6"><span class="fx"><b>흔들림</b></span><span class="nm">스케치_02</span></div>
+            <div class="clip thumb" style="flex:2.4"><span class="nm">스탠드업</span></div>
+          </div>
+          <div class="alane">
+            <div style="flex:2.2"><div class="wave" data-n="60"></div></div>
+            <div style="flex:3.4"><div class="wave" data-n="90"></div></div>
+            <div style="flex:1.6"><div class="wave" data-n="44"></div></div>
+            <div style="flex:2.4"><div class="wave" data-n="64"></div></div>
+          </div>
+          <div class="ph"></div>
+        </div>
+      </div>
+    </div>
+    <div class="pros"><div><b>좋은 점</b>지금 사용자에게 익숙함 · 편집과 복구를 오가지 않음 · 구현 변경 폭이 가장 작음</div><div><b>아쉬운 점</b>처음 쓰는 사람에겐 여전히 '편집 프로그램'처럼 보임 · 비교가 A/B 전환 한 가지</div></div>
+  </section>
+
+  <!-- B안 -->
+  <section class="opt">
+    <h2>B안 — 4단계 안내형 (밝은 화면)</h2>
+    <p class="sum">위쪽에 <b>① 불러오기 ② 자르기 ③ 복구 ④ 내보내기</b> 단계만 보이고, 한 번에 한 단계의 화면만 띄웁니다. 그림은 ③ 복구 단계: 원본과 복구 결과를 나란히 보고, 오른쪽에서 큰 체크 카드로 켜고 '약하게/보통/강하게'를 고릅니다(숫자 값은 '고급'에 숨김). 밝은 종이색 바탕에 파랑.</p>
+    <div class="frame B">
+      <div class="top">
+        <span class="logo">뉴스 편집기</span>
+        <div class="steps">
+          <span class="st done"><span class="n">1</span>불러오기</span>
+          <span class="st done"><span class="n">2</span>자르기</span>
+          <span class="st on"><span class="n">3</span>복구</span>
+          <span class="st"><span class="n">4</span>내보내기</span>
+        </div>
+        <span class="ghost">저장됨 · 원본 보존</span>
+      </div>
+      <div class="body">
+        <div class="stage">
+          <div class="pair">
+            <div class="pv"><div class="cap">원본</div><div class="vid"></div></div>
+            <div class="pv"><div class="cap">복구 결과 <span>음성 켬 · 흔들림 켬</span></div><div class="vid" style="transform:scale(1.04);transform-origin:center"></div></div>
+          </div>
+          <div class="scrub"><span class="play">▶</span><div class="wave" data-n="160" data-p="0.42"></div><span class="tc">00:12 / 00:31</span></div>
+        </div>
+        <div class="panel">
+          <div><h3>클립 3 / 4 · 인터뷰_시청앞</h3></div>
+          <div class="sub">켜고 싶은 복구만 고르세요. 기본은 모두 꺼져 있습니다.</div>
+          <div class="big on"><span class="ic">🎙</span><b>음성 복구</b><span class="chk"></span><small>바람·차 소리를 줄이고 말소리를 또렷하게</small>
+            <div class="lvl"><span>약하게</span><span class="on">보통</span><span>강하게</span></div></div>
+          <div class="big on"><span class="ic">〰</span><b>흔들림 보정</b><span class="chk"></span><small>손떨림을 줄임 · 가장자리를 조금 확대</small>
+            <div class="lvl"><span class="on">약하게</span><span>보통</span><span>강하게</span></div></div>
+          <span class="adv">고급 설정 열기 ›</span>
+        </div>
+      </div>
+      <div class="bot">
+        <span class="btn">‹ 이전 클립</span><span class="info">음성 미리듣기를 만들면 원본·복구를 같은 위치·같은 크기로 번갈아 들을 수 있습니다.</span>
+        <span style="flex:1"></span><span class="btn">다음 클립 ›</span><span class="btn pri">내보내기로 →</span>
+      </div>
+    </div>
+    <div class="pros"><div><b>좋은 점</b>처음 쓰는 사람도 순서대로 따라가면 끝남 · 나란히 비교로 차이가 잘 보임 · 버튼이 가장 적음</div><div><b>아쉬운 점</b>자르다가 복구하고 다시 자르는 왕복이 번거로움 · 숙련자에겐 느릴 수 있음</div></div>
+  </section>
+
+  <!-- C안 -->
+  <section class="opt">
+    <h2>C안 — 타임라인 중심 + 클립 위 복구 칩 (방송 조정실풍)</h2>
+    <p class="sum">화면 대부분이 모니터와 타임라인뿐입니다. 클립을 고르면 그 위에 <b>작은 팝업</b>이 떠서 음성·흔들림을 끔/약/중/강으로 바로 고르고, 켠 복구는 클립에 칩으로 붙어 한눈에 보입니다. 모니터는 가운데 선을 끌어 원본/복구를 나눠 봅니다. 왼쪽 세로 막대는 파일·편집·내보내기 세 개만. 짙은 남색에 청록, 재생 헤드는 방송 빨강.</p>
+    <div class="frame C">
+      <div class="rail">
+        <div class="lg">N</div>
+        <div class="ri">📂<small>파일</small></div>
+        <div class="ri on">✂<small>편집</small></div>
+        <div class="ri">⤓<small>내보내기</small></div>
+        <div class="sp"></div>
+        <div class="ri">?<small>도움말</small></div>
+      </div>
+      <div class="main">
+        <div class="upper">
+          <div class="vid"></div><div class="split"></div>
+          <span class="ltag">원본</span><span class="rtag">복구</span>
+          <div class="hud"><span>◀</span><span class="pl">▶</span><span>▶</span><span class="tc">00:00:12:08</span></div>
+        </div>
+        <div class="lower">
+          <div class="tb"><span class="k">✂ 자르기 C</span><span class="k">⌫ 삭제</span><span class="k">{ I</span><span class="k">} O</span><span class="k">↶</span><span class="sp"></span><span style="color:#7d8ba0">4 클립 · 01:42</span><span class="out">내보내기</span></div>
+          <div class="tr">
+            <div class="lane">
+              <div class="clip thumb" style="flex:2.2"><span class="nm">스케치_01</span></div>
+              <div class="clip thumb b sel" style="flex:3.4"><span class="nm">인터뷰_시청앞</span><span class="chips"><b>🎙 음성 중</b></span></div>
+              <div class="clip thumb c" style="flex:1.6"><span class="nm">스케치_02</span><span class="chips"><b>〰 흔들림 약</b></span></div>
+              <div class="clip thumb" style="flex:2.4"><span class="nm">스탠드업</span></div>
+            </div>
+            <div class="alane">
+              <div style="flex:2.2"><div class="wave" data-n="60"></div></div>
+              <div style="flex:3.4"><div class="wave" data-n="90"></div></div>
+              <div style="flex:1.6"><div class="wave" data-n="44"></div></div>
+              <div style="flex:2.4"><div class="wave" data-n="64"></div></div>
+            </div>
+            <div class="ph"></div>
+          </div>
+          <div class="pop">
+            <div class="ttl">인터뷰_시청앞 <span>고급 ›</span></div>
+            <div class="pr"><b>🎙 음성 복구</b><div class="seg"><span>끔</span><span>약</span><span class="on">중</span><span>강</span></div><small>잡음·울림 줄이기, 말소리 크기 맞춤</small></div>
+            <div class="pr"><b>〰 흔들림 보정</b><div class="seg"><span class="on">끔</span><span>약</span><span>중</span><span>강</span></div><small>가장자리를 잘라 확대해 떨림을 숨김</small></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="pros"><div><b>좋은 점</b>패널이 거의 없어 가장 넓고 깔끔함 · 어떤 클립에 뭘 켰는지 타임라인에서 바로 보임 · 편집 흐름이 끊기지 않음</div><div><b>아쉬운 점</b>세밀한 값 조정은 '고급'을 한 번 더 열어야 함 · 팝업 구현이 A안보다 조금 더 듦</div></div>
+  </section>
+  <p class="legend">세 안 모두 고를 수 있는 부분: 밝은/어두운 테마는 바꿀 수 있고, 다른 안의 비교 방식(A/B 전환 · 나란히 · 가운데 선 나눠 보기)을 섞을 수 있습니다.</p>
+</div>
+<script>
+  // 배치용 파형 그림(실제 오디오 아님)
+  document.querySelectorAll('.wave').forEach((w, k) => {
+    const n = +w.dataset.n || 60, p = w.dataset.p ? +w.dataset.p : -1;
+    let s = 7 + k * 13;
+    const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+    for (let i = 0; i < n; i++) {
+      const b = document.createElement('i');
+      const env = 0.35 + 0.65 * Math.abs(Math.sin(i / 7 + k));
+      b.style.height = Math.max(8, Math.round(100 * env * (0.4 + 0.6 * rnd()))) + '%';
+      if (p >= 0 && i / n < p) b.className = 'p';
+      w.appendChild(b);
+    }
+  });
+</script>
+</body>
+</html>

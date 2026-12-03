@@ -151,11 +151,15 @@
     if (Q.mon !== m) stopPlay();
     Q.mon = m;
     document.querySelectorAll('#pSource, #pMonitor').forEach((p) => p.classList.toggle('focus', p.id === (m === 'src' ? 'pSource' : 'pMonitor')));
+    document.body.dataset.mon = m;
+    document.querySelectorAll('.montabs button').forEach((b) => b.classList.toggle('on', b.dataset.mon === m));
     if (!show) return;
     if (m === 'tl') showTimelineFrame(); else showSource();
   }
   $('pSource').addEventListener('pointerdown', () => { if (Q.mon !== 'src') setMon('src', { show: false }); });
   $('pMonitor').addEventListener('pointerdown', () => { if (Q.mon !== 'tl') setMon('tl', { show: false }); });
+  document.querySelectorAll('.montabs button').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); setMon(b.dataset.mon); }));
+  window.seqSetMon = setMon;
   // at = 처음 보일 프레임: 구간 재생(seg_player.js, D-106)이면 그 구간부터 받는다
   function loadName(m, v = video, at = 0) {
     return new Promise((resolve) => {
@@ -367,7 +371,9 @@
 
   // ---------------------------------------------------------------- 타임라인 그리기
   const RULER = 22, VH = 56;
-  const nAudio = () => 4; // P2: CH1~CH4 (무선/외부 마이크 · ENG 프런트 마이크)
+  // 음성 줄: 최소 4개(P2 CH1~CH4), 타임라인 클립 중 채널이 더 많은 파일이 있으면 그만큼(D-127 — 파일의 모든 음성 채널)
+  const nAudio = () => Math.max(4, ...Q.clips.map((c) => shotOf(c.name)?.channels?.length || 0));
+  const chOf = (cl) => shotOf(cl.name)?.channels?.length ?? 4; // 이 클립이 가진 채널 수
   function layout(H) {
     const rows = [{ k: 'ruler', y: 0, h: RULER }, { k: 'V1', y: RULER, h: VH }];
     const ah = Math.max(18, Math.floor((H - RULER - VH) / nAudio()));
@@ -411,14 +417,15 @@
       if (r.k === 'V1') return `<div style="height:${r.h}px" class="on" title="영상">V1</div>`;
       const c = r.ch, off = T.off[c], mu = T.mute[c];
       return `<div style="height:${r.h}px;gap:3px" class="${off ? '' : 'on'}" title="오디오 CH${c + 1}">${r.k}
-        <button class="trk ${mu ? 'm-on' : ''}" data-mute="${c}" title="음소거: 재생에서 끄고, 출력에는 무음으로 넣습니다">M</button>
-        <button class="trk ${off ? 'o-on' : ''}" data-off="${c}" title="비활성화: 이 채널을 쓰지 않습니다. 출력 배치에서 빼고 같은 역할의 다른 채널로 대신합니다(예: CH1을 끄면 CH3을 음성으로)">⏻</button></div>`;
+        <button class="trk ${mu ? 'm-on' : ''}" data-mute="${c}" title="음소거: 재생에서 끄고, 출력에는 무음으로 넣습니다(자리는 그대로)">M</button>
+        <button class="trk ${off ? 'o-on' : ''}" data-off="${c}" title="삭제: 이 채널을 재생·출력에서 뺍니다(원본 파일은 그대로, 다시 누르면 되살림). 그 자리는 같은 역할의 다른 채널이 대신합니다(예: CH1을 빼면 CH3이 음성)">✕</button></div>`;
     }).join('');
     if (heads !== headsHtml) $('seqHeads').innerHTML = headsHtml = heads;
     $('seqOrig').disabled = !Q.clips.find((x) => x.id === Q.sel)?.restored;
+    $('selRestore').disabled = !Q.sel && !Q.clips.length;
     showProgramPos();
     // 눈금자
-    g.fillStyle = '#1d1d1d'; g.fillRect(0, 0, W, RULER);
+    g.fillStyle = '#0a101a'; g.fillRect(0, 0, W, RULER);
     const spanSec = W / ppf(W) / FPS;
     const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find((s) => (s / spanSec) * W >= 80) || 1200;
     g.font = '12px Consolas, monospace'; g.fillStyle = '#bdc5d0'; g.strokeStyle = '#9aa5b3';
@@ -428,7 +435,7 @@
       g.beginPath(); g.moveTo(x, RULER - 7); g.lineTo(x, RULER); g.stroke();
       g.fillText(tc(s * FPS), x + 3, 11);
     }
-    for (const r of rows.slice(1)) { g.fillStyle = '#161616'; g.fillRect(0, r.y, W, r.h); g.fillStyle = '#000'; g.fillRect(0, r.y + r.h - 1, W, 1); }
+    for (const r of rows.slice(1)) { g.fillStyle = '#0b111b'; g.fillRect(0, r.y, W, r.h); g.fillStyle = '#05080d'; g.fillRect(0, r.y + r.h - 1, W, 1); }
     // 클립
     let s = 0;
     Q.clips.forEach((cl, i) => {
@@ -439,8 +446,8 @@
       const sel = cl.id === Q.sel;
       for (const r of rows.slice(1)) {
         const top = r.y + 2, hh = r.h - 5;
-        if (r.k === 'V1') g.fillStyle = missing ? '#5a2020' : cl.restored ? '#1f6f62' : cl.kind === 'sync' ? '#2a5d8f' : '#4a2fb0';
-        else g.fillStyle = missing ? '#4a2020' : T.off[r.ch] ? '#262626' : T.mute[r.ch] ? '#3a3a24' : cl.kind === 'sync' ? '#2f5a1c' : '#28441c';
+        if (r.k === 'V1') g.fillStyle = missing ? '#5a2020' : cl.restored ? '#1f6f62' : cl.kind === 'sync' ? '#1d4f73' : '#17405a';
+        else g.fillStyle = missing ? '#4a2020' : r.ch >= chOf(cl) ? '#0b111b' : T.off[r.ch] ? '#1a2230' : T.mute[r.ch] ? '#3a3424' : cl.kind === 'sync' ? '#13403c' : '#10302f';
         g.fillRect(x0 + 0.5, top, Math.max(1, x1 - x0 - 1), hh);
         if (sel) { g.strokeStyle = '#ebebeb'; g.lineWidth = 1.5; g.strokeRect(x0 + 1, top + 0.5, Math.max(1, x1 - x0 - 2), hh - 1); }
         g.save(); g.beginPath(); g.rect(x0, top, Math.max(0, x1 - x0 - 2), hh); g.clip();
@@ -449,7 +456,8 @@
           const im = icon(cl.name);
           if (im.complete && im.naturalWidth) g.drawImage(im, x0 + 2, top + 14, (im.naturalWidth / im.naturalHeight) * (hh - 16), hh - 16);
           g.fillText(`${i + 1}. ${cl.label}${cl.kind === 'sync' ? ' (싱크)' : ''}${cl.restored ? ' · 복구 결과' : ''}`, x0 + 4, top + 10);
-        } else g.fillText(`CH${r.ch + 1}${T.off[r.ch] ? ' · 비활성' : T.mute[r.ch] ? ' · 음소거' : ''}`, x0 + 4, top + Math.min(12, hh - 3));
+        } else if (r.ch >= chOf(cl)) { g.fillStyle = '#5d6b7e'; g.fillText(`CH${r.ch + 1} 없음`, x0 + 4, top + Math.min(12, hh - 3)); }
+        else g.fillText(`CH${r.ch + 1}${T.off[r.ch] ? ' · 삭제됨' : T.mute[r.ch] ? ' · 음소거' : ''}`, x0 + 4, top + Math.min(12, hh - 3));
         g.restore();
       }
     });
@@ -460,9 +468,9 @@
     }
     // 재생 헤드
     const px = Math.round(xOf(Q.t, W)) + 0.5;
-    g.strokeStyle = '#5895ec'; g.lineWidth = 1;
+    g.strokeStyle = '#e5484d'; g.lineWidth = 1;
     g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H); g.stroke();
-    g.fillStyle = '#5895ec';
+    g.fillStyle = '#e5484d';
     g.beginPath(); g.moveTo(px - 6, 0); g.lineTo(px + 6, 0); g.lineTo(px + 6, 7); g.lineTo(px, 13); g.lineTo(px - 6, 7); g.closePath(); g.fill();
   }
 

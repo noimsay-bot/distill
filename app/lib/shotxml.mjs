@@ -135,16 +135,23 @@ export function applyChannelState(shot, plan, state) {
       if (alt >= 0) list.push(alt);
     }
   }
-  // 일반 카메라 파일(채널 1개 묶음)은 채널 0이 꺼지면 소리 없음
+  // 채널이 하나뿐인 일반 파일은 채널 0이 꺼지면 소리 없음
   plan.mutedChannels = shot.channels.map((_, c) => c).filter((c) => state.mute?.[c]);
 }
 
-// 분석 결과로 기본 배치 계획을 만든다(복구 음성 없이).
+// 기본 배치 계획(복구 음성 없이).
+// 채널이 하나뿐인 일반 파일('mixed'): 양쪽 현장음. 채널이 여럿이면(P2·여러 채널 파일, D-127) 음성 = 첫 voice 채널(CH1),
+// 현장음 = 첫 ambient 채널(CH2) — 끈 채널은 applyChannelState가 같은 역할의 다음 채널(CH3·CH4)로 대신한다.
+// 분석 결과(analysis.voiceChannels)가 있으면 그 음성 채널을 쓴다(예전 자동 분석 — 지금 화면에는 없음).
 export function basePlan(shot, analysis) {
   const roles = shot.channels.map((c) => c.role);
-  if (shot.source === 'file') {
-    // 일반 카메라: 내장 마이크 = 현장음. 음성(싱크)이면 같은 소리를 복구해 CH1에 쓴다(복구 음성이 없으면 양쪽 현장음).
-    return { voiceFile: null, voiceChannels: [], ambientChannels: roles.length ? [0] : [] };
+  if (roles.length === 1 && roles[0] === 'mixed') return { voiceFile: null, voiceChannels: [], ambientChannels: [0] };
+  if (!roles.length) return { voiceFile: null, voiceChannels: [], ambientChannels: [] };
+  if (!analysis?.voiceChannels) {
+    // 입력이 있는 채널을 먼저(P2 카드에 CH3·CH4 파일이 없을 수 있음)
+    const first = (role) => { const has = roles.findIndex((r, i) => r === role && shot.channels[i].inputs?.length); return has >= 0 ? has : roles.indexOf(role); };
+    const v = first('voice'), a = first('ambient');
+    return { voiceFile: null, voiceChannels: v >= 0 ? [v] : [], ambientChannels: a >= 0 ? [a] : [] };
   }
   const voiceCh = (analysis?.voiceChannels || []).filter((c) => roles[c] === 'voice');
   let ambient = roles.map((r, i) => (r === 'ambient' ? i : -1)).filter((i) => i >= 0);

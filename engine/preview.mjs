@@ -12,6 +12,7 @@ import { prepareMatch } from './audio_match.mjs';
 import { AUDIO_ISSUE_LABEL, audioTimeline, sourceAudioPath } from './media_io.mjs';
 import { clipRange } from './render.mjs';
 import { prepareSeparation } from './separation.mjs';
+import { substituteChannels } from './substitute.mjs';
 import { EngineError } from './tools.mjs';
 
 export const PREVIEW_MAX_SEC = 60;
@@ -112,11 +113,16 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
   if (far.length) ({ all, procParams } = await spliceNoise(all, far, params, { decode, total, aStart, warnings }));
   const clipStartSec = all.startSec ?? aStart; // 버퍼 첫 표본의 미디어 시각(키프레임·잡음 샘플 위치도 이 기준)
   // 효과가 꺼져 있으면 처리하지 않는다(결과 = 원음, 샘플 동일)
-  const compute = async () => processAudio(all.channels, all.sampleRate, procParams, {
-    clipStartSec,
-    matchRefs: await prepareMatch(params, audioFile, { channels: all.channels.length, signal, decode: io?.decode }),
-    separations: await prepareSeparation(params, all.channels, all.sampleRate, { signal }),
-  });
+  // 결함 구간 대체(D-123)를 먼저 — 분리 엔진도 대체한 채널을 받는다(렌더와 같은 입력)
+  const compute = async () => {
+    const substituted = substituteChannels(all.channels, all.sampleRate, procParams, clipStartSec);
+    return processAudio(all.channels, all.sampleRate, procParams, {
+      clipStartSec,
+      substituted,
+      matchRefs: await prepareMatch(params, audioFile, { channels: all.channels.length, signal, decode: io?.decode }),
+      separations: await prepareSeparation(params, substituted.channels, all.sampleRate, { signal }),
+    });
+  };
   // 처리 결과 재사용 키: 같은 원본 PCM(io.decode가 정한 키)·같은 설정·같은 시작 시각. 톤 맞추기 기준 파일은 크기·수정 시각까지
   const done = !isAudioActive(filter)
     ? { channels: all.channels, pipeline: ['bypass'], warnings: [], stats: null }

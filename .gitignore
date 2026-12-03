@@ -17,3 +17,4 @@ app/bin/*.exe
 
 # 배포본(tools/package.mjs — runtime/에 node.exe·Shotcut 폴더가 들어 있어 수백 MB)
 dist/
+app/bin/sherpa/

@@ -10,19 +10,21 @@ window.AudioMeter = (() => {
   // outputs: 채널마다 AudioNode 하나. isPlaying: 지금 재생 중인지(멈춘 동안은 측정하지 않음). 같은 owner를 다시 붙이면 바꾼다
   function attach(owner, ctx, outputs, labels, isPlaying = () => true) {
     detach(owner);
+    // node가 null인 칸은 이름만 보이고 측정하지 않는다(복구 미리듣기: 듣는 채널 하나만 값)
     const analysers = outputs.map((node) => {
+      if (!node) return null;
       const a = ctx.createAnalyser();
       a.fftSize = 2048;
       node.connect(a);
       return a;
     });
-    owners.set(owner, { ctx, isPlaying, analysers, nodes: outputs, labels, bufs: analysers.map((a) => new Float32Array(a.fftSize)), peaks: analysers.map(() => -Infinity), holds: analysers.map(() => ({ v: -Infinity, at: 0 })) });
+    owners.set(owner, { ctx, isPlaying, analysers, nodes: outputs, labels, bufs: analysers.map((a) => (a ? new Float32Array(a.fftSize) : null)), peaks: analysers.map(() => -Infinity), holds: analysers.map(() => ({ v: -Infinity, at: 0 })) });
     start();
   }
   function detach(owner) {
     const o = owners.get(owner);
     if (!o) return;
-    o.nodes.forEach((n, i) => { try { n.disconnect(o.analysers[i]); } catch {} });
+    o.nodes.forEach((n, i) => { try { n?.disconnect(o.analysers[i]); } catch {} });
     owners.delete(owner);
   }
   const active = () => owners.get(window.getMode?.() === 'restore' ? 'restore' : 'edit');
@@ -36,6 +38,7 @@ window.AudioMeter = (() => {
     const running = !!o && o.ctx.state === 'running' && o.isPlaying();
     if (running) {
       o.analysers.forEach((a, i) => {
+        if (!a) return;
         a.getFloatTimeDomainData(o.bufs[i]);
         let m = 0;
         for (const v of o.bufs[i]) { const x = Math.abs(v); if (x > m) m = x; }
@@ -62,13 +65,13 @@ window.AudioMeter = (() => {
     g.fillStyle = '#8d8d8d';
     g.textAlign = 'right';
     for (let v = 0; v >= FLOOR; v -= 6) { const y = yOf(v); g.fillText(String(v), W - 2, y + 3); g.fillStyle = '#2c2c2c'; g.fillRect(0, Math.round(y), W - scaleW - 2, 1); g.fillStyle = '#8d8d8d'; }
-    const labels = o?.labels || ['L', 'R'];
+    const labels = o?.labels || ['1', '2', '3', '4']; // 음성 채널은 항상 4칸(D-126)
     const n = labels.length, gap = 3, bw = Math.max(4, (W - scaleW - 4 - gap * (n - 1)) / n);
     labels.forEach((lb, i) => {
       const x = 2 + i * (bw + gap);
       g.fillStyle = '#0c0c0c';
       g.fillRect(x, top, bw, bottom - top);
-      if (o) {
+      if (o && o.analysers[i]) {
         const p = o.peaks[i], y = yOf(p);
         if (p > FLOOR) {
           const grd = g.createLinearGradient(0, bottom, 0, top);
@@ -82,8 +85,9 @@ window.AudioMeter = (() => {
       g.fillStyle = '#b0b0b0';
       g.textAlign = 'center';
       g.fillText(lb, x + bw / 2, bottom + 11);
-      g.fillStyle = o && o.holds[i].v >= 0 ? '#e34850' : '#d1d1d1';
-      g.fillText(o && o.holds[i].v > -Infinity ? o.holds[i].v.toFixed(1) : '—', x + bw / 2, bottom + 23);
+      const live = o && o.analysers[i];
+      g.fillStyle = live && o.holds[i].v >= 0 ? '#e34850' : '#d1d1d1';
+      g.fillText(live && o.holds[i].v > -Infinity ? o.holds[i].v.toFixed(1) : '—', x + bw / 2, bottom + 23);
       g.textAlign = 'right';
     });
     const note = document.getElementById('meterNote');

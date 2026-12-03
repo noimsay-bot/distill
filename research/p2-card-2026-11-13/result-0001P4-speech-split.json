@@ -1,0 +1,108 @@
+{
+  "lag_samples": 122,
+  "frames": {
+    "voiced": 9145,
+    "fricative": 641,
+    "pause": 2376
+  },
+  "variants": {
+    "e1_voice": {
+      "voiced_db": -11.5,
+      "fric_hf_db": -15.4,
+      "pause_db": -17.4,
+      "consonant_minus_vowel_db": -3.9,
+      "pause_minus_speech_db": -5.9
+    },
+    "e2_voice_amb24": {
+      "voiced_db": -11.2,
+      "fric_hf_db": -15.2,
+      "pause_db": -16.8,
+      "consonant_minus_vowel_db": -4,
+      "pause_minus_speech_db": -5.6
+    },
+    "e3_voice_amb18": {
+      "voiced_db": -10.9,
+      "fric_hf_db": -14.9,
+      "pause_db": -16,
+      "consonant_minus_vowel_db": -4.1,
+      "pause_minus_speech_db": -5.1
+    },
+    "e4_voice_amb12": {
+      "voiced_db": -10.3,
+      "fric_hf_db": -14.4,
+      "pause_db": -14.5,
+      "consonant_minus_vowel_db": -4.1,
+      "pause_minus_speech_db": -4.2
+    },
+    "e5_voice_amb18_level26": {
+      "voiced_db": -0.3,
+      "fric_hf_db": -4,
+      "pause_db": -5.7,
+      "consonant_minus_vowel_db": -3.7,
+      "pause_minus_speech_db": -5.4
+    },
+    "e6_voice_amb18_gain22": {
+      "voiced_db": 11.3,
+      "fric_hf_db": 7.3,
+      "pause_db": 6.2,
+      "consonant_minus_vowel_db": -4.1,
+      "pause_minus_speech_db": -5.1
+    },
+    "e7_sp12_amb18_gain22": {
+      "voiced_db": 11.7,
+      "fric_hf_db": 7.6,
+      "pause_db": 6.3,
+      "consonant_minus_vowel_db": -4.1,
+      "pause_minus_speech_db": -5.4
+    },
+    "e7_sp15_amb18_gain22": {
+      "voiced_db": 11.6,
+      "fric_hf_db": 7.5,
+      "pause_db": 6.3,
+      "consonant_minus_vowel_db": -4.1,
+      "pause_minus_speech_db": -5.3
+    },
+    "e7_sp18_amb18_gain22": {
+      "voiced_db": 11.5,
+      "fric_hf_db": 7.4,
+      "pause_db": 6.3,
+      "consonant_minus_vowel_db": -4.1,
+      "pause_minus_speech_db": -5.2
+    },
+    "v1_auto": {
+      "voiced_db": -2.5,
+      "fric_hf_db": -1,
+      "pause_db": -7.1,
+      "consonant_minus_vowel_db": 1.5,
+      "pause_minus_speech_db": -4.6
+    },
+    "v2_auto_match": {
+      "voiced_db": -9.3,
+      "fric_hf_db": -11.6,
+      "pause_db": -14.9,
+      "consonant_minus_vowel_db": -2.3,
+      "pause_minus_speech_db": -5.6
+    },
+    "v3_auto_dereverb_match": {
+      "voiced_db": -10.2,
+      "fric_hf_db": -12.2,
+      "pause_db": -15.7,
+      "consonant_minus_vowel_db": -2,
+      "pause_minus_speech_db": -5.4
+    },
+    "v4_dfn_match": {
+      "voiced_db": -11.6,
+      "fric_hf_db": -15.8,
+      "pause_db": -17.5,
+      "consonant_minus_vowel_db": -4.2,
+      "pause_minus_speech_db": -6
+    },
+    "v5_dfn_dereverb_match": {
+      "voiced_db": -12,
+      "fric_hf_db": -15.8,
+      "pause_db": -17.8,
+      "consonant_minus_vowel_db": -3.9,
+      "pause_minus_speech_db": -5.9
+    }
+  }
+}

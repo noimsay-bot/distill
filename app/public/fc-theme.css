@@ -1,4 +1,4 @@
-/* 공용 테마 — FilmCraft(ui-egui/theme.rs, MIT OR Apache-2.0) 기본 "darkest" 테마 값을 옮겼다.
+/* 공용 테마 — 2026-12-01 단순화: 색은 짙은 남색 + 청록, 재생 헤드 빨강(docs/design/ui-candidates.html C안). 구조 값은 FilmCraft(ui-egui/theme.rs, MIT OR Apache-2.0) 기본 "darkest" 테마 값을 옮겼다.
    FilmCraft 값은 Premiere Pro 다크 UI를 측정한 것이다. 글꼴: Inter, JetBrains Mono (OFL-1.1, fonts/OFL-*.txt),
    한글은 시스템 글꼴(맑은 고딕)로 대체된다. ArtCraft 로고·이름(상표)은 쓰지 않는다. */
 @font-face { font-family: "Inter"; src: url("/static/fonts/Inter-Regular.ttf") format("truetype"); font-weight: 400; }
@@ -7,47 +7,47 @@
 @font-face { font-family: "JetBrains Mono"; src: url("/static/fonts/JetBrainsMono-Regular.ttf") format("truetype"); }
 
 :root {
-  --app-bg: #000000;
-  --header-bg: #1d1d1d;
-  --panel-bg: #1d1d1d;
-  --tab-text: #b0b0b0;
-  --tab-text-active: #d1d1d1;
-  --focus: #5794ec;
-  --accent: #2f6bdf;
-  --accent-hover: #3f7ce8;
-  --text: #e4e8ee;
-  --text-dim: #bdc5d0;
-  --text-faint: #9aa5b3;
-  --hover: #2c2c2c;
-  --field-bg: #0e0e0e;
-  --field-border: #303030;
-  --separator: #303030;
-  --row-selected: #333333;
-  --hot-text: #4096f3;
-  --pill-active: #3a3a3a;
-  --clip-bar: #3a3a46;
-  --control-surface: #242424;
-  --control-well: #101010;
-  --control-border: #505050;
-  --plot-bg: #181818;
-  --plot-grid: #2c2c2c;
-  --plot-axis: #444444;
+  --app-bg: #070b12;
+  --header-bg: #0a101a;
+  --panel-bg: #0d1420;
+  --tab-text: #7d8ba0;
+  --tab-text-active: #dfe7f1;
+  --focus: #4fd1c5;
+  --accent: #2bb3a8;
+  --accent-hover: #4fd1c5;
+  --text: #dfe7f1;
+  --text-dim: #aebbd0;
+  --text-faint: #7d8ba0;
+  --hover: #17263a;
+  --field-bg: #081019;
+  --field-border: #1f2e44;
+  --separator: #1b2636;
+  --row-selected: #17263a;
+  --hot-text: #4fd1c5;
+  --pill-active: #1f3550;
+  --clip-bar: #142033;
+  --control-surface: #142033;
+  --control-well: #0a111c;
+  --control-border: #2a3d59;
+  --plot-bg: #0a111c;
+  --plot-grid: #1b2636;
+  --plot-axis: #2a3d59;
   --meter-bg: #000000;
-  --meter-readout: #141414;
-  --button-hover: #2a2a2a;
-  --button-border: #4b4b4b;
-  --scroll-thumb: #4b4b4b;
-  --scroll-thumb-hover: #6a6a6a;
+  --meter-readout: #0a111c;
+  --button-hover: #1b2b42;
+  --button-border: #2a3d59;
+  --scroll-thumb: #2a3d59;
+  --scroll-thumb-hover: #3b5375;
   --tl-ruler-tick: #8d8d8d;
-  --playhead: #5895ec;
-  --track-target: #265bc1;
+  --playhead: #e5484d;
+  --track-target: #1f6f6a;
   --in-out-shade: #3f3f3f;
   --clip-selected: #ebebeb;
   --render-red: #e34850;
   --render-yellow: #f0f04f;
   --render-green: #2d9d78;
-  --monitor-bg: #1d1d1d;
-  --timecode: #4096f3;
+  --monitor-bg: #070b12;
+  --timecode: #4fd1c5;
   --danger: #dc513d;
   --ok: #2d9d78;
   --warn: #e3a948;
@@ -59,7 +59,7 @@
   --label-rose: #801836;
   /* 화면 고유 */
   --orig: #b0b0b0;
-  --proc: #5895ec;
+  --proc: #4fd1c5;
   --rem: #e3a948;
   --radius-sm: 4px;
   --font: "Malgun Gothic", "맑은 고딕", "Segoe UI", system-ui, sans-serif;
@@ -104,7 +104,7 @@ button, input, select { font: inherit; color: inherit; }
 .btn { background: var(--control-surface); border: 1px solid var(--button-border); border-radius: var(--radius-sm); padding: 4px 10px; cursor: pointer; white-space: nowrap; color: var(--text); }
 .btn:hover { background: var(--button-hover); }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #04201d; font-weight: 700; }
 .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
 .btn.icon { padding: 3px 7px; }
 .btn.small { padding: 3px 8px; font-size: 12px; }
@@ -129,7 +129,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .badge { display: inline-block; padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 600; }
 .badge.ok { color: #7fd8b5; background: rgba(45,157,120,.18); }
 .badge.bad { color: #f1867b; background: rgba(220,81,61,.18); }
-.badge.off { color: var(--text-faint); background: #262626; }
+.badge.off { color: var(--text-faint); background: #142033; }
 .status { min-height: 16px; margin-top: 6px; color: var(--text-dim); font-size: 11px; white-space: pre-wrap; }
 .status.err { color: #f1867b; }
 .status.ok { color: #7fd8b5; }

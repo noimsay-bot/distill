@@ -91,7 +91,7 @@ export async function linkRestored(shot, file, { ffprobe, restoreSrcDir }) {
   if (want) {
     const a = info.audio[0];
     if (!a) fail('RESTORED_NO_AUDIO', '복구 결과에 음성이 없습니다.');
-    if (shot.source !== 'file' && a.channels !== want) fail('RESTORED_CHANNELS', `복구 결과 음성 채널 수(${a.channels})가 샷(${want})과 다릅니다.`);
+    if ((shot.source !== 'file' || shot.channels.length > 1) && a.channels !== want) fail('RESTORED_CHANNELS', `복구 결과 음성 채널 수(${a.channels})가 샷(${want})과 다릅니다.`);
     // 원본 음성이 영상보다 짧을 수 있다(타임라인에서는 모자란 부분을 무음으로 채움)
     const full = (await audioSeconds(ffprobe, srcPath)) ?? shot.frames / FPS;
     // 구간이면 구간 길이(원본 음성이 구간 끝 전에 끝나면 거기까지)
@@ -121,7 +121,7 @@ export function restoredPreview(shot, file, hasVideo, key, delay = 0) {
   if (hasVideo) return { id: `restored_${key}`, proxy: file };
   if (!shot.proxy) return null;
   let audioFilter;
-  if (shot.source !== 'file') {
+  if (shot.source !== 'file' || shot.channels.length > 1) {
     const used = usedChannels(shot);
     audioFilter = 'pan=stereo|' + [0, 1].map((c) => (used.includes(c) ? `c${c}=c${used.indexOf(c)}` : `c${c}=0*c0`)).join('|');
   }
@@ -146,8 +146,8 @@ export async function restoredShot(shot, link, dir, { ffmpeg }) {
     const wav = path.join(out, `ch${ch + 1}.wav`);
     if (!fs.existsSync(wav)) {
       const tmp = `${wav}.part.wav`;
-      // P2: 복구 파일 채널 k만(샘플 그대로). 일반 카메라: 원본 경로(prepareFileAudio)와 같이 모노로 합침
-      const af = shot.source === 'file' ? ['-af', `${delay}apad`, '-ac', '1'] : ['-af', `pan=mono|c0=c${k},${delay}apad`];
+      // P2·채널이 여럿인 일반 파일(D-127): 복구 파일 채널 k만(샘플 그대로). 채널이 하나뿐인 일반 파일: 모노로 합침
+      const af = shot.source === 'file' && shot.channels.length === 1 ? ['-af', `${delay}apad`, '-ac', '1'] : ['-af', `pan=mono|c0=c${k},${delay}apad`];
       const r = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-i', link.file, '-map', '0:a:0', ...af, '-t', sec, '-ar', '48000', '-c:a', 'pcm_f32le', tmp]);
       if (r.code !== 0) { fs.rmSync(tmp, { force: true }); throw new EngineError('RESTORED_AUDIO_FAILED', `복구 결과 음성을 채널로 나누지 못했습니다: ${r.stderr.slice(-300)}`, 5); }
       fs.renameSync(tmp, wav);

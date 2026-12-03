@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { AUDIO_ALGORITHM, audioProcessor, isAudioActive, needsFullContext, separationChannels } from './audio.mjs';
+import { AUDIO_ALGORITHM, audioProcessor, channelParams, isAudioActive, needsFullContext, separationChannels } from './audio.mjs';
+import { substituteChannel, substituteDonors } from './substitute.mjs';
 import { DFN_ENGINE, DFN_SHA256, DFN_VERSION, dfnSeparate } from './separation.mjs';
 import { loudnessMeter } from './loudness.mjs';
 import { decodePcmToChannelFiles, interleaveF32Files, readMonoF32, writeMonoF32 } from './pcm.mjs';
@@ -240,23 +241,35 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
     const lin = loudnessMeter(pcm.channels, pcm.sampleRate), lout = loudnessMeter(pcm.channels, pcm.sampleRate);
     const chFiles = [], remFiles = [];
     const sepChannels = new Set(separationChannels(audioFilter.params, pcm.channels));
+    // 결함 구간 대체(D-123): 받는 채널 → 주는 채널. 주는 채널 파일은 끝까지 남겨 둔다(채널을 하나씩 읽고 바로 지우므로)
+    const donors = substituteDonors(audioFilter.params, pcm.channels);
+    for (const [c, d] of donors) if (!(d >= 0 && d < pcm.channels) || d === c) { cleanup(); throw new EngineError('BAD_PARAM', `CH${c + 1} 대체에 쓸 채널 CH${d + 1}이 없습니다.`, 2); }
+    const keepFiles = new Set(donors.values());
     try {
       for (let c = 0; c < pcm.channels; c++) {
         if (signal?.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다. 부분 파일은 삭제했습니다.', 130);
         const x = readMonoF32(pcm.files[c], pcm.frames);
-        fs.rmSync(pcm.files[c], { force: true });
+        if (!keepFiles.has(c)) fs.rmSync(pcm.files[c], { force: true });
         // 부분 구간 문맥(D-115): 처리 입력 = 원본 음성 전체, 결과는 구간 표본만
         let xin = x;
         if (ctx) {
           xin = readMonoF32(ctx.files[c], ctx.frames);
-          fs.rmSync(ctx.files[c], { force: true });
+          if (!keepFiles.has(c)) fs.rmSync(ctx.files[c], { force: true });
           const part = xin.subarray(ctx.off, ctx.off + pcm.frames);
           if (!Buffer.from(part.buffer, part.byteOffset, part.byteLength).equals(Buffer.from(x.buffer, x.byteOffset, x.byteLength))) throw new EngineError('AUDIO_SYNC_MISMATCH', `구간 음성 표본이 원본 음성 전체의 같은 자리와 다릅니다(CH${c + 1}).`, 5);
+        }
+        // 결함 구간 대체: 미리듣기(substituteChannels)와 같은 입력·같은 함수
+        let subStats = null;
+        if (donors.has(c)) {
+          const d = donors.get(c);
+          const dx = ctx ? readMonoF32(ctx.files[d], ctx.frames) : readMonoF32(pcm.files[d], pcm.frames);
+          const s = substituteChannel(xin, dx, pcm.sampleRate, channelParams(audioFilter.params, c).substitute, ctx ? ctx.startSec : audioStartSec);
+          xin = s.y; subStats = s.stats;
         }
         // 학습형 분리(D-073): 이 채널의 클립 전체를 엔진에 — 미리듣기와 같은 입력(캐시)
         const sep = sepChannels.has(c) ? await dfnSeparate(xin, pcm.sampleRate, { signal }) : undefined;
         if (signal?.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다. 부분 파일은 삭제했습니다.', 130);
-        const oin = proc.channel(c, xin, sep);
+        const oin = proc.channel(c, xin, sep, subStats);
         const o = ctx ? oin.subarray(ctx.off, ctx.off + pcm.frames) : oin;
         if (sep) sepRuns.push({ channel: c + 1, ...sep.info });
         lin.add(c, x);
@@ -273,6 +286,7 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
         onProgress?.(0.2 + (0.5 * (c + 1)) / pcm.channels);
       }
       fs.rmSync(dec, { force: true });
+      for (const d of keepFiles) { fs.rmSync(pcm.files[d], { force: true }); if (ctx) fs.rmSync(ctx.files[d], { force: true }); } // 남겨 둔 주는 채널
       interleaveF32Files(chFiles, raw, pcm.frames);
       chFiles.forEach((cf) => fs.rmSync(cf, { force: true })); // 디스크도 바로 비운다
     } catch (e) { cleanup(); throw e; }

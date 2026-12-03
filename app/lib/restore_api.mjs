@@ -47,6 +47,8 @@ import { DFN_VERSION, verifyDeepFilter } from '../../engine/separation.mjs';
 import { EngineError, requireTool } from '../../engine/tools.mjs';
 import { originSha, shotWorkingSource } from './restore_source.mjs';
 import { autoAudio, autoDenoise, autoExposure, autoWb } from '../../engine/auto.mjs';
+import { autoDefects } from '../../engine/substitute.mjs';
+import { autoSpeakers } from '../../engine/speakers.mjs';
 import { buildOverview } from '../../engine/overview.mjs';
 import { measureWbReference, suggestColorKey, suggestNeutral } from '../../engine/video_render.mjs';
 import { createFramePreviewClient } from '../../engine/frame_client.mjs';
@@ -61,9 +63,16 @@ import { browserPlayable, serveProxy } from './browser_proxy.mjs';
 import { capCacheSoon } from './cache_cap.mjs';
 import { CHAIN_PREVIEW_VERSION, chainPreviewDisplayFilter, renderChainPreviewIsolated } from '../../engine/chain_preview.mjs';
 
+// 새로 여는 복구 프로젝트의 원본 추가: 음성 복구 '처리할 채널'을 비워 둔다(D-128 — 사용자가 채널을 고르기 전에는
+// 어느 채널에도 적용하지 않음 = 원본 그대로). 엔진 규칙은 channels 없음 = 모든 채널이므로, 예전에 저장한 프로젝트는 그대로 둔다
+async function addFreshSource(proj, file, known) {
+  const added = await addSource(proj, file, known);
+  proj.clips.at(-1).filters.find((f) => f.id === 'audio_restore').params.channels = [];
+  return added;
+}
 const IMPLEMENTED = new Set(['audio_restore', 'masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
 const VIDEO_FILTERS = new Set(['masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
-const AUDIO_KEYS = ['algorithm', 'strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'eq', 'noise_profile', 'bypass_ranges', 'channels', 'channel_params', 'separation', 'level', 'level_target_db', 'compress', 'limit_db'];
+const AUDIO_KEYS = ['algorithm', 'strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'eq', 'noise_profile', 'bypass_ranges', 'channels', 'channel_params', 'separation', 'level', 'level_target_db', 'compress', 'limit_db', 'out_gain_db'];
 const EXPOSURE_KEYS = ['algorithm', 'ev', 'shadows', 'midtones', 'contrast', 'saturation', 'feather', 'expand', 'mix', 'relight', 'skin_mask', 'shading', 'highlight', 'target_pct', 'max_ev', 'assume_transfer', 'region_mode', 'region_frame', 'reference_frame', 'adaptation_sec'];
 const MASK_IDS = new Set(['face1', 'wb1', 'wb2', 'head1']); // head1: 흔들림 헤드룸 보호 영역(D-077)
 // 효과별로 화면에서 바꿀 수 있는 값과 검사
@@ -459,7 +468,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
       case '/api/restore/new': {
         stash();
         const proj = createProject(String(body.name || '').trim() || path.basename(absPath(body.path, '미디어 파일')).replace(/\.[^.]+$/, ''));
-        const src = await addSource(proj, absPath(body.path, '미디어 파일'));
+        const src = await addFreshSource(proj, absPath(body.path, '미디어 파일'));
         resetStabJob();
         Object.assign(st, { info: await inspect(src.path), project: proj, file: null, dirty: true, validation: { ok: true, issues: [], checked_at: new Date().toISOString() } });
         resetPreview();
@@ -476,7 +485,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
           if (ws.items.some((it) => sameSource(it.project.sources[0].path, file))) continue;
           try {
             const proj = createProject(path.basename(file).replace(/\.[^.]+$/, ''));
-            const src = await addSource(proj, file, { hashPending: true });
+            const src = await addFreshSource(proj, file, { hashPending: true });
             src.key = statKeyOf(file);
             ws.items.push({ project: proj, info: await inspect(file), file: null, dirty: true, validation: { ok: false, pending: true, issues: [], checked_at: new Date().toISOString() } });
             deferSourceHash(proj, src, (onF) => originSha(file, onF).then((sha256) => ({ sha256 }))); // 목록에 넣은 뒤에 — 끝난 결과가 그 항목에 적히게
@@ -548,7 +557,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
           info = await inspectSource({ path: wc.file, audio: wc.audio }); // P2: 영상 = 카드 원본 MXF, 음성 = 채널 합친 작업용 WAV
         } finally { if (st.opening === opening) st.opening = null; }
         const proj = createProject(shot.label || shot.id);
-        const src = await addSource(proj, wc.file, { info, sha256: wc.sha256, audio: wc.audio, hashPending: !wc.sha256 });
+        const src = await addFreshSource(proj, wc.file, { info, sha256: wc.sha256, audio: wc.audio, hashPending: !wc.sha256 });
         src.origin = wc.origin;
         src.key = statKeyOf(wc.file);
         src.working_copy = wc.wrapped || wc.audio ? { note: wc.note, shot: shot.id } : null;
@@ -710,6 +719,9 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         const fx = (id) => proj.clips[0].filters.find((x) => x.id === id);
         let r;
         if (body.tool === 'audio') r = await autoAudio(proj.sources[0], { channels: Array.isArray(body.channels) ? body.channels : null, current: fx('audio_restore').params });
+        // 결함 구간 대체(D-123)·낮출 목소리(D-124) 제안: 구간만 돌려주고 적용은 화면에서(편집자가 고친 뒤)
+        else if (body.tool === 'defects') r = await autoDefects(proj.sources[0], { channel: Number(body.channel), from: Number(body.from_channel) });
+        else if (body.tool === 'speakers') r = await autoSpeakers(proj.sources[0], { channel: Number(body.channel) });
         else if (body.tool === 'expo') r = await autoExposure(proj, st.info, n, { mask: proj.masks.find((m) => m.id === 'face1') || null, transferParams: fx('masked_exposure').params });
         else if (body.tool === 'dn') r = await autoDenoise(proj, st.info, n, { exposure: fx('masked_exposure'), mask: proj.masks.find((m) => m.id === fx('masked_exposure').mask_id) || null });
         else if (body.tool === 'wb') r = await autoWb(proj, st.info, n, fx('white_balance').params);

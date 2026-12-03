@@ -106,7 +106,12 @@ test('LAYOUT-7 화면 스크립트가 찾는 고정 ID가 index.html에 모두 �
     for (const m of src.matchAll(/\$\('([A-Za-z0-9_]+)'\)/g)) if (!set.has(m[1]) && !made.has(m[1]) && !dynamic.test(m[1])) missing.push(`${f}: ${m[1]}`);
   }
   assert.deepEqual([...new Set(missing)], []);
-  // 작업 흐름 4개, 위·아래 행이 따로(열 경계가 다름), 출력은 별도 화면
-  for (const id of ['modeSeg', 'wsTop', 'wsBottom', 'wsExport', 'gSource', 'pTools', 'pMeter', 'pFx', 'pPalette', 'pBin']) assert.ok(set.has(id), id);
-  assert.match(html, /data-m="import"[\s\S]*data-m="edit"[\s\S]*data-m="restore"[\s\S]*data-m="export"/);
+  // 한 화면(D-126): 파일 서랍 · 가운데 모니터 · 오른쪽 카드 · 아래 타임라인, 내보내기는 덮개 화면.
+  // 작업 흐름은 편집 · 복구 둘(가져오기 모드 없음), 복구 카드는 음성 복구 · 흔들림 보정 둘뿐
+  for (const id of ['modeSeg', 'drawerBtn', 'gMon', 'gSide', 'wsExport', 'exportOpen', 'exportBack', 'pSource', 'pMonitor', 'pTools', 'pMeter', 'pFx', 'pPalette', 'pBin', 'legacyFx', 'goRender', 'selRestore']) assert.ok(set.has(id), id);
+  assert.match(html, /data-m="edit"[\s\S]*data-m="restore"/);
+  assert.doesNotMatch(html, /data-m="import"/);
+  const fxTabs = [...html.matchAll(/<button[^>]*data-t="([a-z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(fxTabs, ['audio', 'stab']);
+  for (const gone of ['maskSvg', 'eEnabled', 'dEnabled', 'wEnabled', 'histo', 'shotcutBtn', 'analyzeBtn', 'arrangeBtn']) assert.ok(!set.has(gone), `지운 요소가 남음: ${gone}`);
 });
