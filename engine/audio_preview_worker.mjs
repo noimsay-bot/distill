@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
+import { abortHook } from './audio.mjs';
 import { decodePcm } from './pcm.mjs';
 import { previewAudio } from './preview.mjs';
 import { ByteLru } from './preview_cache.mjs';
@@ -18,11 +19,11 @@ const counters = { requests: 0, decodes: 0, processed: 0 };
 const bytesOf = (chs) => chs.reduce((s, c) => s + c.byteLength, 0);
 const ident = (file) => { const s = fs.statSync(file); return `${path.resolve(file)}|${s.size}|${Math.round(s.mtimeMs)}`; };
 const io = {
-  async decode(file, { start = null, end = null, signal } = {}) {
-    const key = `pcm|${ident(file)}|${start}|${end}|1`;
+  async decode(file, { start = null, end = null, signal, timeline = null } = {}) {
+    const key = `pcm|${ident(file)}|${start}|${end}|1`; // 빠른 시간축(timeline)으로 잘라도 표본은 같다
     const hit = cache.get(key, 'pcm');
     if (hit) return hit;
-    const r = await decodePcm(file, { start, end, signal });
+    const r = await decodePcm(file, { start, end, signal, timeline });
     counters.decodes++;
     r.key = key;
     cache.set(key, r, bytesOf(r.channels), 'pcm');
@@ -39,12 +40,17 @@ const io = {
   },
 };
 const aborts = new Map();
+// 처리는 동기 계산이라 메시지로는 중간에 멈출 수 없다 → 공유 메모리에 취소한 요청 번호를 적으면 처리 중에 보고 그만둔다(작업자·캐시는 그대로)
+const cancelled = workerData?.cancelled ? new Int32Array(workerData.cancelled) : null;
+let current = 0;
+if (cancelled) abortHook.check = () => { if (Atomics.load(cancelled, 0) >= current) throw Object.assign(new Error('미리듣기를 취소했습니다.'), { name: 'AbortError' }); };
 let chain = Promise.resolve();
 parentPort.on('message', (m) => {
   if (m.type === 'cancel') { aborts.get(m.id)?.abort(); return; }
   const ac = new AbortController();
   aborts.set(m.id, ac);
   chain = chain.then(async () => {
+    current = m.id;
     try {
       if (m.type === 'preview') {
         counters.requests++;

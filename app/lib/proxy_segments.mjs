@@ -18,9 +18,16 @@ import { recallProbe } from './probe_memo.mjs';
 
 export const SEG_SEC = 5;
 export const PART_STEP = 15; // 부분 구간(D-130)은 이 프레임 수의 배수에서 시작(키프레임 간격과 같은 약 0.5초)
+// 부분 구간은 구간 끝을 이만큼 넘어 다음 구간 앞부분까지 만든다(D-131): 구간의 마지막 프레임을 볼 때 브라우저는 뒤 프레임이 더 와야 화면을 낸다.
+// 다음 구간을 동시에 만들지 않아도 되고, 이어 재생할 여유도 생긴다. 키프레임 간격과 같아 다음 구간과 겹쳐 붙여도 빠지는 프레임이 없다
+export const PART_OVER = PART_STEP;
 export const AUDIO_MARGIN_SEC = 0.2;
 export const AAC_DELAY_SAMPLES = 1024; // ffmpeg 내장 AAC 인코더의 앞 지연(initial_padding)
 const SEEK_LEAD_SEC = 1; // 입력 찾기는 구간보다 1초 앞에서(그 뒤 PTS로 정확히 자른다)
+// 모든 프레임이 키프레임인 원본(P2 AVC-Intra·ProRes·DNxHD 등)은 찾기가 그 프레임에 바로 선다 — 1초 앞에서 풀면 30장을 버린다(D-131).
+// 음성 여유(AUDIO_MARGIN_SEC)보다는 앞이어야 음성 앞부분이 빠지지 않는다
+const SEEK_LEAD_INTRA_SEC = AUDIO_MARGIN_SEC + 0.1;
+const intraOnly = (v) => /intra/i.test(v.profile || '') || ['prores', 'dnxhd', 'mjpeg', 'dvvideo'].includes(v.codec_name);
 const SEG_VERSION = 'seg-v1';
 const MAX_RUNNING = 2;
 const PREFETCH = 3; // 요청한 구간 뒤로 미리 바꿀 구간 수
@@ -48,7 +55,7 @@ export async function probeSegSource(ffprobe, shot) {
   const k = `${stampOf(shot.proxy)}|${shot.audio ? stampOf(shot.audio) : ''}`;
   if (probeCache.has(k)) return probeCache.get(k);
   // 파일마다 ffprobe 한 번(D-129 — 예전에는 영상·음성을 따로 두 번, 시작만 각 약 1초). 불러올 때 돌린 결과가 있으면 그것을 쓴다
-  const q = async (f) => recallProbe(f) || run(ffprobe, ['-v', 'error', '-show_entries', 'stream=index,codec_type,r_frame_rate,avg_frame_rate,time_base,start_time,start_pts,duration,nb_frames,sample_rate:stream_disposition=attached_pic:format=duration,start_time', '-of', 'json', f]).then((r) => (r.code === 0 ? JSON.parse(r.out || '{}') : null));
+  const q = async (f) => recallProbe(f) || run(ffprobe, ['-v', 'error', '-show_entries', 'stream=index,codec_type,codec_name,profile,r_frame_rate,avg_frame_rate,time_base,start_time,start_pts,duration,nb_frames,sample_rate:stream_disposition=attached_pic:format=duration,start_time', '-of', 'json', f]).then((r) => (r.code === 0 ? JSON.parse(r.out || '{}') : null));
   const first = (j, type) => j?.streams?.find((x) => x.codec_type === type && !x.disposition?.attached_pic);
   const vj = await q(shot.proxy);
   const v = first(vj, 'video');
@@ -72,7 +79,7 @@ export async function probeSegSource(ffprobe, shot) {
     }
     if (frames > 0) {
       const segFrames = Math.max(1, Math.round(SEG_SEC * fps[0] / fps[1]));
-      info = { fps, tb, s0pts, s0, frames, segFrames, segs: Math.ceil(frames / segFrames), audio };
+      info = { fps, tb, s0pts, s0, frames, segFrames, segs: Math.ceil(frames / segFrames), audio, lead: intraOnly(v) ? SEEK_LEAD_INTRA_SEC : SEEK_LEAD_SEC };
     }
   }
   probeCache.set(k, info);
@@ -84,7 +91,7 @@ export function segManifest(info) {
   const sec = (f) => (f * info.fps[1]) / info.fps[0];
   return {
     mode: 'seg', version: SEG_VERSION, fps_num: info.fps[0], fps_den: info.fps[1], frames: info.frames, seg_frames: info.segFrames, segs: info.segs,
-    duration: sec(info.frames),
+    part_over: PART_OVER, duration: sec(info.frames),
     audio: info.audio && { margin: AUDIO_MARGIN_SEC, first: info.audio.first, delay: AAC_DELAY_SAMPLES / 48000 },
   };
 }
@@ -101,13 +108,15 @@ function ptsBound(info, k) {
 // from > 0: 구간 i의 from번째 프레임부터 끝까지만(부분 구간, D-130). 나머지 규칙은 같다
 export function segArgs(shot, info, i, vOut, aOut, from = 0) {
   const sec = (f) => (f * info.fps[1]) / info.fps[0];
-  const k0 = i * info.segFrames + from, k1 = Math.min(info.frames, (i + 1) * info.segFrames);
+  const k0 = i * info.segFrames + from, k1 = Math.min(info.frames, (i + 1) * info.segFrames + (from ? PART_OVER : 0));
   const t0 = sec(k0), t1 = sec(k1);
-  const ss = Math.max(0, t0 - SEEK_LEAD_SEC);
+  const ss = Math.max(0, t0 - info.lead);
   const vf = shot.displayFilter || 'scale=-2:540:flags=fast_bilinear,format=yuv420p';
   const fc = [`[0:v:0]trim=start_pts=${ptsBound(info, k0)}:end_pts=${ptsBound(info, k1)},setpts=PTS-STARTPTS,${vf}[v]`];
   const a = info.audio;
-  const args = ['-v', 'error', '-nostdin', '-y', '-copyts', '-ss', ss.toFixed(6), '-i', shot.proxy];
+  // MXF는 스트림 정보가 머리글에 있다 — 앞 5MB를 다 풀어 보는 기본 탐색 대신 0.5MB만(D-131, 시작 약 0.15초 빠름)
+  const probe = /\.mxf$/i.test(shot.proxy) ? ['-probesize', '500000'] : [];
+  const args = ['-v', 'error', '-nostdin', '-y', '-copyts', ...probe, '-ss', ss.toFixed(6), '-i', shot.proxy];
   if (a) {
     if (a.input === 1) args.push('-ss', ss.toFixed(6), '-i', shot.audio);
     const as = Math.max(t0 - AUDIO_MARGIN_SEC, a.first), ae = t1 + AUDIO_MARGIN_SEC;
@@ -116,10 +125,13 @@ export function segArgs(shot, info, i, vOut, aOut, from = 0) {
     const src = n ? `${Array.from({ length: n }, (_, k) => `[0:a:${k}]`).join('')}${n > 1 ? `amerge=inputs=${n},` : ''}pan=stereo|c0=c0|c1=c1,` : `[${a.input}:a:0]`;
     fc.push(`${src}atrim=start=${(a.base + as).toFixed(6)}:end=${(a.base + ae).toFixed(6)},asetpts=PTS-STARTPTS,aresample=48000${shot.audioFilter ? `,${shot.audioFilter}` : ''}[a]`);
   }
-  // -flush_packets 1: 조각(0.5초)마다 바로 파일에 — 만드는 중 흘려보내기(D-108)가 쓴 만큼 읽는다(내용은 같음)
+  // 영상 조각은 0.1초(D-131 — 0.5초 키프레임 묶음이 다 차기를 기다리지 않고 첫 화면, 프레임은 같음).
+  // -flush_packets 1: 조각마다 바로 파일에 — 만드는 중 흘려보내기(D-108)가 쓴 만큼 읽는다(내용은 같음)
   const frag = ['-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-flush_packets', '1', '-f', 'mp4'];
   args.push('-filter_complex', fc.join(';'), '-map', '[v]', '-c:v', 'libx264', '-preset', shot.displayFilter ? 'veryfast' : 'ultrafast', '-profile:v', 'high', '-bf', '0',
-    '-threads', String(THREADS), '-crf', shot.displayFilter ? '15' : '24', ...(shot.displayFilter ? ['-color_range', 'tv'] : []), '-g', String(PART_STEP), '-fps_mode', 'passthrough', '-an', '-write_tmcd', '0', ...frag, vOut);
+    '-threads', String(THREADS),
+    // 부분 구간은 곧 구간 전체로 바뀌는 임시 파일: 인코더가 뒤 프레임을 모으며 기다리지 않게(크기만 커지고 화질은 낮아지지 않음)
+    ...(from ? ['-rc-lookahead', '0'] : []), '-crf', shot.displayFilter ? '15' : '24', ...(shot.displayFilter ? ['-color_range', 'tv'] : []), '-g', String(PART_STEP), '-fps_mode', 'passthrough', '-an', '-write_tmcd', '0', '-frag_duration', '100000', ...frag, vOut);
   // 음성만 있는 파일은 영상 키프레임이 없어 frag_keyframe로는 끝에 한 조각 — 0.25초마다 조각으로(만드는 중 흘려보내기, D-108. 표본·시각은 같음)
   if (a) args.push('-map', '[a]', '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-vn', '-frag_duration', '250000', ...frag, aOut);
   return args;

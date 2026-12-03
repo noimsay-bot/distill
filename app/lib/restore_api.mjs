@@ -37,7 +37,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { validateAudioParams } from '../../engine/audio.mjs';
+import { isAudioActive, needsFullContext, validateAudioParams } from '../../engine/audio.mjs';
 import { validateExposureParams, validateMask } from '../../engine/exposure.mjs';
 import { inspect, inspectSource, videoTimestamps } from '../../engine/media_io.mjs';
 import { createAudioPreviewClient } from '../../engine/preview.mjs';
@@ -45,12 +45,12 @@ import { addSource, createProject, loadProject, saveProject, validateProject } f
 import { renderProjectIsolated, reusableRender } from '../../engine/render.mjs';
 import { DFN_VERSION, verifyDeepFilter } from '../../engine/separation.mjs';
 import { EngineError, requireTool } from '../../engine/tools.mjs';
-import { originSha, shotWorkingSource } from './restore_source.mjs';
+import { hashGate, originSha, sha256WithProgress, shotWorkingSource } from './restore_source.mjs';
 import { autoAudio, autoDenoise, autoExposure, autoWb } from '../../engine/auto.mjs';
 import { autoDefects } from '../../engine/substitute.mjs';
 import { autoSpeakers } from '../../engine/speakers.mjs';
 import { buildOverview } from '../../engine/overview.mjs';
-import { measureWbReference, suggestColorKey, suggestNeutral } from '../../engine/video_render.mjs';
+import { stabPlan, measureWbReference, suggestColorKey, suggestNeutral } from '../../engine/video_render.mjs';
 import { createFramePreviewClient } from '../../engine/frame_client.mjs';
 import { validateDenoiseParams } from '../../engine/denoise.mjs';
 import { validateWbParams } from '../../engine/whitebalance.mjs';
@@ -130,6 +130,8 @@ const absPath = (p, what) => {
 // 미리듣기 파형(약 140KB)·타임라인 개요(약 100KB)는 바꾸는 경로에서만 보낸다. 다른 응답(스크럽 중 프레임마다 등)에서는 빼서
 // 매번 수백 KB를 만들고 해석하지 않게 한다 — 화면은 빠진 값을 이전 값 그대로 둔다.
 // 진행률 확인 같은 반복 조회는 /api/restore/state?light=1
+// 흔들림 분석 기록(프레임마다 값 — 35분이면 8MB)은 프레임을 옮길 때마다 보내지 않는다(D-131). 화면은 분석이 있는지만 쓴다
+const slimProject = (proj) => proj && { ...proj, clips: proj.clips.map((c) => ({ ...c, filters: c.filters.map((x) => (x.params?.analysis?.motion ? { ...x, params: { ...x.params, analysis: { ...x.params.analysis, motion: undefined, heads: undefined, cut_kind: undefined } } } : x)) })) };
 const FULL_VIEW = new Set(['/api/restore/state', '/api/restore/preview', '/api/restore/overview', '/api/restore/new', '/api/restore/new-shot', '/api/restore/open', '/api/restore/add', '/api/restore/select', '/api/restore/remove', '/api/restore/exit']);
 
 // 샷의 카메라 프록시(한 파일, 브라우저가 바로 재생, 원본과 길이 같음)
@@ -158,6 +160,9 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
   const framePv = createFramePreviewClient();
   // 미리듣기: 지속 작업자 하나(음성 시간축·원본 PCM·처리 결과 재사용, D-087)
   const audioPv = createAudioPreviewClient();
+  // 이어 듣기의 다음 창은 둘째 작업자에서 — 지금 들을 창과 동시에 만들고, 옮겼을 때 다음 창 처리가 새 자리를 막지 않는다(D-131)
+  const audioNext = createAudioPreviewClient({ budgetBytes: 128 * 1048576 });
+  let audioMain = Promise.resolve();
   let frameImages = null, frameScopes = {}, frameKey = null, lastFrameTimings = null; // frameKey: 마지막 프레임의 작업자 결과 키(스코프 대상 확인)
   let frameTiming = null;
   const requireProject = () => {
@@ -170,6 +175,13 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
   verifyDeepFilter().then((v) => Object.assign(sepCap, { available: true, checking: false, message: `${DFN_VERSION} · SHA-256 ${v.sha256.slice(0, 12)}… 확인` }), (e) => Object.assign(sepCap, { available: false, checking: false, code: e.code, message: e.message }));
   const view = () => ({ capabilities: { separation: sepCap }, opening: st.opening || null, workspace: workspaceView(), hashing: hashView(st.project), info: st.info, project: st.project, file: st.file, dirty: st.dirty, validation: st.validation, job: st.job, pv: st.pv && { ...st.pv, file: undefined }, stabJob: st.stabJob, faceJob: st.faceJob, preview: st.preview && { ...st.preview, files: undefined }, frame: st.frame && { ...st.frame, files: undefined }, overview: st.overview && { ...st.overview, thumbs: st.overview.thumbs.map((t) => ({ index: t.index, time: t.time })) } });
   const overviewDir = path.join(workDir, 'restore-overview');
+  // 같은 원본의 개요는 한 번만 만들고 나눠 쓴다(D-131): 화면을 다시 열거나 파일을 오가면 요청이 겹쳐, 14GB 파일 전체를 읽는 일이 2~3벌 동시에 돌았다
+  const overviews = new Map(); // srcKey → Promise(개요)
+  function overviewOf(proj, info) {
+    const k = srcKey(proj.sources[0]);
+    if (!overviews.has(k)) overviews.set(k, buildOverview(proj.sources[0], info, srcDir(overviewDir, proj), { turn: () => hashGate.turn() }).catch((e) => { overviews.delete(k); throw e; }));
+    return overviews.get(k).then((o) => { if (o.thumbs.every((t) => fs.existsSync(t.file))) return o; overviews.delete(k); return overviewOf(proj, info); });
+  }
   // 파일을 빠르게 바꾸면 이전 파일의 미리보기가 아직 쓰는 중일 수 있다(Windows EPERM) — 지우기는 최선만, 결과는 다음 생성이 덮어쓴다
   const rmQuiet = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 2 }); } catch {} };
   const srcDir = (dir, proj) => path.join(dir, srcKey(proj.sources[0])); // 파일마다 따로 써서 빠른 전환 때 섞이지 않게
@@ -198,10 +210,10 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
   async function ensureHashed(proj) {
     const job = hashJobs.get(proj);
     if (!job) return;
-    await job.promise;
+    await hashGate.urgent(job.promise);
     if (job.error) throw new EngineError(job.error.code, `원본 확인(SHA-256)이 통과하지 않아 진행할 수 없습니다: ${job.error.message}`, 4);
   }
-  const ensureAllHashed = () => Promise.all(ws.items.map((it) => hashJobs.get(it.project)?.promise));
+  const ensureAllHashed = () => hashGate.urgent(Promise.all(ws.items.map((it) => hashJobs.get(it.project)?.promise)));
   // 새로 연 원본의 해시가 끝났을 때: 그사이 원본 크기·수정 시각이 바뀌지 않았는지 보고 값을 채운다
   const stillSame = (s) => { try { const x = fs.statSync(s.path); return x.size === s.size && Math.round(x.mtimeMs) === Math.round(s.mtime_ms); } catch { return false; } };
   function deferSourceHash(proj, src, work) {
@@ -223,6 +235,8 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     st.frame = null;
     frameImages = null; frameScopes = {}; frameKey = null;
     audioPv.cancel();
+    audioNext.cancel();
+    st.previewNext = null;
     resetPv();
     framePv.reset().catch(() => {}); // 이전 파일의 진행 중 미리보기·디코더(ffmpeg)를 끊는다(캐시는 상한 안에서 그대로 — 원본 식별 키가 달라 섞이지 않음)
     rmQuiet(previewDir);
@@ -353,7 +367,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
       it.info = await inspectSource(it.project.sources[0]).catch(() => null);
       const quick = await validateProject(it.project, { deep: false });
       it.validation = { ...quick, ok: false, pending: quick.ok, checked_at: new Date().toISOString() };
-      if (quick.ok) startHashJob(it.project, () => validateProject(it.project, { deep: true }));
+      if (quick.ok) startHashJob(it.project, (onF) => validateProject(it.project, { deep: true, hash: (f) => sha256WithProgress(f, onF) }));
     }
     ws.active = i;
     Object.assign(st, { project: it.project, info: it.info, file: it.file ?? null, dirty: !!it.dirty, validation: it.validation });
@@ -532,7 +546,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         if (st.job && !st.job.finished) throw new EngineError('BUSY', '렌더가 끝난 뒤 종료하세요.', 2);
         if (body.save) { await ensureAllHashed(); saveSession(); } else discardSession();
         await framePv.close(); // 미리보기 작업자와 그 디코더(ffmpeg)를 닫는다
-        await audioPv.close();
+        await Promise.all([audioPv.close(), audioNext.close()]);
         res.on('finish', () => onExit());
         return { ok: true, saved: !!body.save };
       }
@@ -759,7 +773,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         const f = requireProject().clips[0].filters.find((x) => x.id === 'stabilize');
         const a = f.params.analysis;
         if (a?.version !== STAB_ANALYSIS_VERSION) throw new EngineError('STAB_ANALYSIS_REQUIRED', '흔들림 분석을 다시 실행하세요.', 2);
-        const plan = isStabV2(f.params) ? planStabilizationV2(a, f.params, { manualTop: maskTopFn(requireProject().masks.find((m) => m.id === 'head1'), a.width, a.height) }) : planStabilization(a, f.params);
+        const plan = stabPlan(a, f.params, requireProject().masks.find((m) => m.id === 'head1'), a.width, a.height);
         let x = 0, y = 0;
         const stride = Math.max(1, Math.ceil(a.motion.length / 300));
         const points = [];
@@ -783,13 +797,28 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
       case '/api/restore/overview': {
         const proj = requireProject();
         if (!st.info) throw new EngineError('SOURCE_MISSING', '원본 미디어를 읽을 수 없습니다.', 4);
-        if (!st.overview) { const o = await buildOverview(proj.sources[0], st.info, srcDir(overviewDir, proj)); stillActive(proj); st.overview = o; }
+        if (!st.overview) { const o = await overviewOf(proj, st.info); stillActive(proj); st.overview = o; }
         return view();
       }
       case '/api/restore/preview': {
         const proj = requireProject();
+        const af = proj.clips[0].filters.find((f) => f.id === 'audio_restore');
+        const whole = isAudioActive(af) && needsFullContext(af.params || {}); // 클립 전체를 처리해 잘라 쓰는 설정: 한 번 한 처리를 다시 쓰므로 끊지 않고 같은 작업자를 쓴다
+        const opts = { start: Number(body.start) || 0, duration: Number(body.duration) || 10, ...(body.quick && { spanMax: 30 }) };
+        if (body.next) {
+          // 다음 창: 지금 듣는 미리듣기(st.preview)는 그대로 두고 따로 둔다
+          if (whole) await audioMain;
+          else audioNext.cancel();
+          const r = await (whole ? audioPv : audioNext).preview(proj, { ...opts, outDir: path.join(srcDir(previewDir, proj), 'next') });
+          stillActive(proj);
+          st.previewNext = { ...r, made_at: Date.now() };
+          return { preview: { ...st.previewNext, files: undefined } };
+        }
         st.preview = null; // 미리듣기만 새로 — 타임라인 개요·프레임은 그대로 둔다
-        const r = await audioPv.preview(proj, { start: Number(body.start) || 0, duration: Number(body.duration) || 10, outDir: srcDir(previewDir, proj) });
+        if (body.now && !whole) audioPv.cancel(); // 화면이 다른 곳으로 옮김: 예전 자리의 미리듣기를 기다리지 않는다(D-131)
+        const job = audioPv.preview(proj, { ...opts, outDir: srcDir(previewDir, proj) });
+        audioMain = job.catch(() => {});
+        const r = await job;
         stillActive(proj);
         st.preview = { ...r, made_at: Date.now() };
         return view();
@@ -849,6 +878,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
   const handle = async function handle(req, res, url) {
     const p = url.pathname;
     if (!p.startsWith('/api/restore/')) return false;
+    if (/^\/api\/restore\/(preview|frame|video|pv)/.test(p)) res.once('close', hashGate.hold()); // 사용자가 보고 듣는 것을 만드는 동안 원본 확인 읽기는 쉰다(D-131)
     const thumb = p.match(/^\/api\/restore\/thumb\/(\d+)$/);
     if (thumb) {
       const t = st.overview?.thumbs.find((x) => x.index === Number(thumb[1]));
@@ -873,6 +903,18 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
       sendJson(res, 200, { frame: lastFrameTimings, preview: await framePv.stats().catch((e) => ({ error: e.message })), audio: await audioPv.stats() });
       return true;
     }
+    if (p === '/api/restore/stab-live') {
+      // 재생하면서 화면이 바로 그리는 흔들림 보정 값(D-131): 프레임마다 Float32 네 개. 영상 조각을 만들지 않으므로 어디로 옮겨도 기다리지 않는다
+      try {
+        const proj = requireProject();
+        if (!st.info) throw new EngineError('SOURCE_MISSING', '원본 미디어를 읽을 수 없습니다.', 4);
+        const r = await framePv.stab(proj, st.info);
+        stillActive(proj);
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': r.corr.byteLength, 'Cache-Control': 'no-store', 'X-Stab': JSON.stringify({ frames: r.frames, zoom: r.zoom, width: r.width, height: r.height }) });
+        res.end(Buffer.from(r.corr.buffer));
+      } catch (err) { sendJson(res, 409, { error: err.message, code: err.code || 'INTERNAL' }); }
+      return true;
+    }
     if (p === '/api/restore/pv-video') {
       // 조각 재생(D-112): seg=info → 조각 안내, seg=v&i=번호 → 그 조각(아직 없으면 만들 때까지 기다림). 한 파일 재생은 없다
       const run = pvRun, pv = run?.pv;
@@ -891,8 +933,9 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     }
     const audio = p.match(/^\/api\/restore\/audio\/(orig|processed|removed)$/);
     if (audio) {
-      if (!st.preview) sendJson(res, 404, { error: '미리듣기를 먼저 만드세요.', code: 'NO_PREVIEW' });
-      else sendWav(req, res, st.preview.files[audio[1]]);
+      const pv = url.searchParams.has('next') ? st.previewNext : st.preview;
+      if (!pv) sendJson(res, 404, { error: '미리듣기를 먼저 만드세요.', code: 'NO_PREVIEW' });
+      else sendWav(req, res, pv.files[audio[1]]);
       return true;
     }
     if (p === '/api/restore/video') {
@@ -921,12 +964,12 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
       const out = await route(p, req, res);
       if (st.dirty) ws.dirty = true; // 열린 파일의 설정이 바뀌면 작업 목록도 저장 안 됨
       if (out === undefined) sendJson(res, 404, { error: 'not found' });
-      else sendJson(res, 200, out?.workspace && (!FULL_VIEW.has(p) || url.searchParams.has('light')) ? { ...out, preview: undefined, overview: undefined } : out);
+      else sendJson(res, 200, out?.workspace && (!FULL_VIEW.has(p) || url.searchParams.has('light')) ? { ...out, project: slimProject(out.project), preview: undefined, overview: undefined } : out);
     } catch (e) {
       sendJson(res, 400, { error: e.message, code: e.code || 'INTERNAL', detail: e.detail });
     }
     return true;
   };
-  handle.close = () => Promise.all([framePv.close(), audioPv.close()]);
+  handle.close = () => Promise.all([framePv.close(), audioPv.close(), audioNext.close()]);
   return handle;
 }

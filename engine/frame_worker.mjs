@@ -2,6 +2,7 @@
 // 메시지는 하나씩 차례로 처리한다(디코더 세션·캐시를 함께 쓰므로). 취소 메시지는 그 요청의 ffmpeg를 끊는다.
 import { parentPort, workerData } from 'node:worker_threads';
 import { createFramePreview } from './frame_preview.mjs';
+import { stabLivePlan } from './video_render.mjs';
 
 const svc = createFramePreview({ budgetBytes: workerData?.budgetBytes, reuse: workerData?.reuse !== false });
 const aborts = new Map(); // id → AbortController
@@ -23,6 +24,9 @@ parentPort.on('message', (m) => {
       } else if (m.type === 'scope') {
         const sc = await svc.scopes(m.which, { signal: ac.signal, resultKey: m.key ?? null });
         reply(m.id, true, { summary: sc.summary, png: sc[m.kind] || null });
+      } else if (m.type === 'stab') {
+        const r = await stabLivePlan(m.project, m.info);
+        parentPort.postMessage({ id: m.id, ok: true, result: r }, [r.corr.buffer]);
       } else if (m.type === 'reset') {
         svc.reset({ clearCache: !!m.clearCache });
         reply(m.id, true, true);

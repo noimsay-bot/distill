@@ -396,13 +396,14 @@ export const CHECKS = [
       assert.ok(rms(q2.channels[0], seg(0.2), seg(1.3)) < rms(o2.channels[0], seg(0.2), seg(1.3)), '잡음 구간이 줄지 않음');
       assert.equal(on.peaks.orig.length, on.peaks.processed.length);
       // 잡음 샘플이 미리듣기 구간 밖이면 둘을 포함해 처리한 뒤 잘라 낸다 → 같은 잡음 프로파일로 처리한 결과와 같아야 한다
-      // far의 디코드 구간 = 잡음 샘플 시작 − 여유 0.1초(preview.mjs NP_PAD_SEC) ~ 7초. wide도 같은 구간(0.1~7초)이어야 STFT 프레임 위치가 같다
+      // far의 처리 구간 = 잡음 샘플 시작 − 여유 0.1초(preview.mjs NP_PAD_SEC) ~ 7초 + 뒤 문맥 2초(SPLICE_CTX_SEC, D-131). 같은 구간을 직접 처리한 것과 비교한다
       const far = await previewAudio(p, { start: 3, duration: 4, outDir: path.join(ctx.dir, 'pv_far') });
-      const wide = await previewAudio(p, { start: 0.1, duration: 6.9, outDir: path.join(ctx.dir, 'pv_wide') });
-      const fq = await decodePcm(far.files.processed), wq = await decodePcm(wide.files.processed);
+      const ds = ctx.noiseOnly[0] - 0.1, i0 = Math.round(ds * SR), i1 = Math.min(full.channels[0].length, 9 * SR);
+      const wide = processAudio(full.channels.map((x) => x.slice(i0, i1)), SR, p.clips[0].filters.find((x) => x.id === 'audio_restore').params, { clipStartSec: i0 / SR });
+      const fq = await decodePcm(far.files.processed);
       assert.equal(fq.channels[0].length, 4 * SR);
       let farErr = 0;
-      for (let i = 0; i < fq.channels[0].length; i++) farErr = Math.max(farErr, Math.abs(fq.channels[0][i] - wq.channels[0][Math.round(2.9 * SR) + i]));
+      for (let i = 0; i < fq.channels[0].length; i++) farErr = Math.max(farErr, Math.abs(fq.channels[0][i] - wide.channels[0][3 * SR - i0 + i]));
       assert.ok(farErr < 1e-6, `구간 밖 잡음 샘플 미리듣기 결과가 다름(${farErr})`);
       return { off_identical: true, sum_error: maxErr, noise_gap_db: [db(rms(o2.channels[0], seg(0.2), seg(1.3))).toFixed(1), db(rms(q2.channels[0], seg(0.2), seg(1.3))).toFixed(1)] };
     },

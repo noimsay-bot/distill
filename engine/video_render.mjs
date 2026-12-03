@@ -1,5 +1,6 @@
 // 영상 프레임 처리 렌더 (M2 인물 노출, M3 노이즈·화이트밸런스) — 원본 픽셀 형식 그대로 디코드 → 프레임별 처리 → FFV1 무손실 인코드
 // 프레임은 디코더가 낸 순서·개수 그대로 내보낸다(fps_mode passthrough: 복제·삭제 없음, T-07).
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -129,6 +130,32 @@ export function isVideoChainActive(clip) {
   return isDenoiseActive(fx('video_denoise')) || isWbActive(fx('white_balance')) || isExposureActive(fx('masked_exposure')) || isStabActive(fx('stabilize'));
 }
 
+// 흔들림 경로 계획 재사용(D-131): 계획은 분석·설정·머리 보호 마스크로만 정해진다. 예전에는 정지 프레임 하나를 볼 때마다 클립 전체 계획을 다시 계산했다
+// (3분 2.4초, 35분 77초). 같은 입력이면 같은 계획을 돌려준다 — 받은 쪽은 읽기만 한다
+const planCache = new Map();
+export function stabPlan(a, params, headMask, W, H) {
+  const { analysis, ...p } = params, { motion, ...rest } = a;
+  const flat = new Float64Array(motion.length * 5);
+  for (let i = 0; i < motion.length; i++) { const m = motion[i]; for (let d = 0; d < 5; d++) flat[i * 5 + d] = m[d]; }
+  const key = crypto.createHash('sha1').update(JSON.stringify([rest, p, headMask || null, W, H, motion.length])).update(new Uint8Array(flat.buffer)).digest('hex');
+  let plan = planCache.get(key);
+  if (!plan) plan = isStabV2(params) ? planStabilizationV2(a, params, { manualTop: maskTopFn(headMask, W, H) }) : planStabilization(a, params);
+  planCache.delete(key); planCache.set(key, plan);
+  if (planCache.size > 4) planCache.delete(planCache.keys().next().value);
+  return plan;
+}
+// 재생하면서 화면이 바로 그릴 흔들림 보정 값(D-131): 프레임마다 [이동 x, 이동 y, 회전, 로그 크기](원본 px·라디안) — 렌더·정지 프레임과 같은 계획.
+// 인터레이스는 화면에 보이는 필드(첫 번째로 기록된 필드)의 값만. 다른 영상 효과는 넣지 않는다
+export async function stabLivePlan(project, info) {
+  const clip = { ...project.clips[0], filters: project.clips[0].filters.filter((x) => x.id === 'stabilize') };
+  const { steps, v } = await videoChainSetup(project, clip, info, { strict: true, anchors: false });
+  if (!steps.stabilize) throw new EngineError('NO_STAB', '흔들림 보정이 꺼져 있습니다.', 2);
+  const { plan } = steps.stabilize, step = plan.units === 'field' ? 2 : 1, n = Math.ceil(plan.corr.length / step);
+  const corr = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) corr.set(plan.corr[i * step], i * 4);
+  return { corr, frames: n, zoom: plan.zoom, width: v.width, height: v.height };
+}
+
 // strict: 렌더(문제가 있으면 실패) / 미리보기(문제가 있는 단계는 건너뛰고 경고)
 // anchors=false: 확인만 할 때(렌더 앞 미리 검사) 인물 마스크 기준 프레임 디코드를 건너뛴다
 export async function videoChainSetup(project, clip, info, { strict, anchors: wantAnchors = true, signal }) {
@@ -217,7 +244,7 @@ export async function videoChainSetup(project, clip, info, { strict, anchors: wa
       // 인터레이스 4:2:0(D-059): 크로마 줄도 필드별로 번갈아 있으므로 필드마다 같은 필드 줄만 쓴다(warpFrame). 두 필드의 크로마 줄 수가 같아야 한다(높이 4의 배수)
       if (il.interlaced && f.sy !== 1 && f.ch % 2 !== 0) throw new EngineError('STAB_PIXEL_FORMAT', '인터레이스 4:2:0 영상은 높이가 4의 배수일 때만 흔들림 보정을 지원합니다.', 3);
       // v2(D-077): 보정 제외·헤드룸 보호(head1 = 사용자가 그린 머리 보호 영역)
-      const plan = isStabV2(stab.params) ? planStabilizationV2(a, stab.params, { manualTop: maskTopFn(project.masks.find((x) => x.id === 'head1'), v.width, v.height) }) : planStabilization(a, stab.params);
+      const plan = stabPlan(a, stab.params, project.masks.find((x) => x.id === 'head1'), v.width, v.height);
       if (plan.headroom?.violations) fail(new EngineError('STAB_HEADROOM', `헤드룸 조건을 지킬 수 없는 단위 ${plan.headroom.violations}개가 있습니다(최대 크롭을 낮추세요).`, 2));
       // v2 계획(예전 프로젝트 재현)은 높이 0.2%까지 헤드룸 손실을 허용했다(D-081) — 실제로 줄어든 단위가 있으면 알리고 v3 전환을 권한다
       if (plan.algorithm === 'nrs-stabilize-2' && plan.headroom?.lost_units) warnings.push({ code: 'STAB_HEADROOM_V2_LOSS', message: `예전 흔들림 보정 v2 계획이라 ${plan.headroom.lost_units}개 단위에서 머리 위 여유가 원본보다 최대 ${(-plan.headroom.worst_margin_px).toFixed(2)}px 줄었습니다(v2는 높이 0.2%까지 허용). 흔들림 탭의 경로 계획을 v3로 바꾸면 머리 위를 더 자르지 않습니다(원본 화면 밖이 보이거나 금지한 축을 되살리지는 않고 보정·크롭을 줄임).` });

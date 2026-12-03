@@ -202,7 +202,10 @@ export function preFilters(p, sr) {
 }
 
 // ---------------------------------------------------------------- FFT (반복형 radix-2)
-function makeFft(n) {
+// 미리듣기 작업자가 처리 중에도 바로 그만둘 수 있게 하는 자리(D-131): 긴 처리는 거의 FFT 반복이라 64번에 한 번 묻는다. 그만둘 때는 check가 던진다(평소에는 null)
+export const abortHook = { check: null };
+let abortTick = 0;
+export function makeFft(n) {
   const levels = Math.log2(n);
   const rev = new Uint32Array(n);
   for (let i = 0; i < n; i++) {
@@ -210,25 +213,45 @@ function makeFft(n) {
     for (let b = 0; b < levels; b++) r |= ((i >> b) & 1) << (levels - 1 - b);
     rev[i] = r;
   }
-  const cos = new Float64Array(n / 2), sin = new Float64Array(n / 2);
-  for (let i = 0; i < n / 2; i++) { cos[i] = Math.cos((2 * Math.PI * i) / n); sin[i] = Math.sin((2 * Math.PI * i) / n); }
+  const cos = new Float64Array(n / 2), sin = new Float64Array(n / 2), nsin = new Float64Array(n / 2);
+  for (let i = 0; i < n / 2; i++) { cos[i] = Math.cos((2 * Math.PI * i) / n); sin[i] = Math.sin((2 * Math.PI * i) / n); nsin[i] = -sin[i]; }
+  // 두 단계를 한 번에 지나간다(D-131): 나비 연산과 그 순서·반올림은 한 단계씩 할 때와 같고(값이 비트까지 같다) 메모리를 오가는 횟수만 준다
+  const pair = (re, im, half, S) => {
+    const size = half << 1, full = size << 1, s1 = n / size, s2 = n / full;
+    for (let j = 0, k1 = 0, k2 = 0, k3 = half * s2; j < half; j++, k1 += s1, k2 += s2, k3 += s2) {
+      const w1r = cos[k1], w1i = S[k1], w2r = cos[k2], w2i = S[k2], w3r = cos[k3], w3i = S[k3];
+      for (let a = j; a < n; a += full) {
+        const b = a + half, c = b + half, d = c + half;
+        let xr = re[b], xi = im[b], yr = re[d], yi = im[d];
+        let tr = xr * w1r - xi * w1i, ti = xr * w1i + xi * w1r;
+        const ar = re[a], ai = im[a], br = ar - tr, bi = ai - ti, a2r = ar + tr, a2i = ai + ti;
+        tr = yr * w1r - yi * w1i; ti = yr * w1i + yi * w1r;
+        const cr = re[c], ci = im[c], dr = cr - tr, di = ci - ti, c2r = cr + tr, c2i = ci + ti;
+        tr = c2r * w2r - c2i * w2i; ti = c2r * w2i + c2i * w2r;
+        re[c] = a2r - tr; im[c] = a2i - ti; re[a] = a2r + tr; im[a] = a2i + ti;
+        tr = dr * w3r - di * w3i; ti = dr * w3i + di * w3r;
+        re[d] = br - tr; im[d] = bi - ti; re[b] = br + tr; im[b] = bi + ti;
+      }
+    }
+  };
   return (re, im, inverse) => {
+    if (abortHook.check !== null && (++abortTick & 63) === 0) abortHook.check();
     for (let i = 0; i < n; i++) {
       const j = rev[i];
       if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
     }
-    for (let size = 2; size <= n; size <<= 1) {
-      const half = size >> 1, step = n / size;
-      for (let i = 0; i < n; i += size) {
-        for (let j = 0, k = 0; j < half; j++, k += step) {
-          const wr = cos[k], wi = inverse ? sin[k] : -sin[k];
-          const ar = re[i + j + half], ai = im[i + j + half];
-          const tr = ar * wr - ai * wi, ti = ar * wi + ai * wr;
-          re[i + j + half] = re[i + j] - tr; im[i + j + half] = im[i + j] - ti;
-          re[i + j] += tr; im[i + j] += ti;
-        }
+    const S = inverse ? sin : nsin;
+    let half = 1;
+    if (levels & 1) {
+      const wi = S[0];
+      for (let i = 0; i < n; i += 2) {
+        const ar = re[i + 1], ai = im[i + 1], tr = ar - ai * wi, ti = ar * wi + ai;
+        re[i + 1] = re[i] - tr; im[i + 1] = im[i] - ti;
+        re[i] += tr; im[i] += ti;
       }
+      half = 2;
     }
+    for (; half < n; half <<= 2) pair(re, im, half, S);
     if (inverse) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
   };
 }
@@ -478,7 +501,7 @@ export function tonalDepthDb(profile, sr, N) {
   const dbs = Float64Array.from(profile, (v) => 10 * Math.log10(v + 1e-30));
   const depth = new Float32Array(bins), lo = Math.ceil((100 * N) / sr);
   for (let b = lo; b < bins - 1; b++) {
-    const w = Array.from(dbs.subarray(Math.max(0, b - half), Math.min(bins, b + half + 1))).sort((p, q) => p - q);
+    const w = dbs.slice(Math.max(0, b - half), Math.min(bins, b + half + 1)).sort();
     const ex = dbs[b] - w[w.length >> 1];
     if (ex > TONAL_MIN_DB && dbs[b] >= dbs[b - 1] && dbs[b] >= dbs[b + 1]) {
       // 봉우리 모양 전체(±2 bin — 창 누설)를 bin마다 자기 높이만큼 주변 중앙값 + 1dB까지 내린다
@@ -543,12 +566,27 @@ export function voicingTrack(x, sr) {
   // 에너지는 전대역(원래 신호)으로 10ms마다
   const hopS = Math.round(0.01 * sr), winS = Math.round(0.03 * sr);
   for (let f = 0; f < frames; f++) {
+    if (abortHook.check !== null && (f & 63) === 0) abortHook.check();
     const o = f * hop;
     let e0 = 0;
     for (let i = 0; i < win; i++) e0 += d[o + i] * d[o + i];
     let best = 0, bestL = 0;
     if (e0 > 1e-12) {
-      for (let L = lagMin; L <= lagMax; L++) {
+      // 지연 네 개씩 함께 더한다(D-131): 지연마다 더하는 순서는 한 개씩 할 때와 같아 값이 같고, 앞 덧셈을 기다리지 않아 빠르다
+      let L = lagMin;
+      for (; L + 3 <= lagMax; L += 4) {
+        let c0 = 0, c1 = 0, c2 = 0, c3 = 0, q0 = 0, q1 = 0, q2 = 0, q3 = 0;
+        for (let i = o, e = o + win, p = o + L; i < e; i++, p++) {
+          const v = d[i], a = d[p], b = d[p + 1], g = d[p + 2], h = d[p + 3];
+          c0 += v * a; q0 += a * a; c1 += v * b; q1 += b * b; c2 += v * g; q2 += g * g; c3 += v * h; q3 += h * h;
+        }
+        const r0 = c0 / Math.sqrt(e0 * q0 + 1e-20), r1 = c1 / Math.sqrt(e0 * q1 + 1e-20), r2 = c2 / Math.sqrt(e0 * q2 + 1e-20), r3 = c3 / Math.sqrt(e0 * q3 + 1e-20);
+        if (r0 > best) { best = r0; bestL = L; }
+        if (r1 > best) { best = r1; bestL = L + 1; }
+        if (r2 > best) { best = r2; bestL = L + 2; }
+        if (r3 > best) { best = r3; bestL = L + 3; }
+      }
+      for (; L <= lagMax; L++) {
         let c = 0, e1 = 0;
         for (let i = 0; i < win; i++) { c += d[o + i] * d[o + i + L]; e1 += d[o + i + L] * d[o + i + L]; }
         const r = c / Math.sqrt(e0 * e1 + 1e-20);

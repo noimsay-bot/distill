@@ -101,7 +101,8 @@ export class DecoderSession {
   constructor(file, v, f, start, { onSpawn } = {}) {
     this.file = file; this.v = v; this.f = f; this.next = start; this.dead = false; this.err = '';
     const seek = cfrSeekArgs(v, start);
-    this.p = spawn(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', ...seek, '-i', file, '-map', `0:${v.index}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', v.pix_fmt, 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    // MXF는 스트림 정보가 머리글에 있어 앞부분을 조금만 읽어도 된다(D-131, 시작 약 0.15초 빠름 — 프레임은 같음)
+    this.p = spawn(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', ...(/\.mxf$/i.test(file) ? ['-probesize', '500000'] : []), ...seek, '-i', file, '-map', `0:${v.index}`, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', v.pix_fmt, 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     this.p.stderr.on('data', (d) => (this.err = (this.err + d).slice(-2000)));
     this.p.on('error', (e) => { this.dead = true; this.err ||= e.message; });
     this.p.on('close', () => (this.dead = true));

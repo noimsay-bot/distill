@@ -21,15 +21,15 @@ const bitDepthOf = (st) => {
 //   gap(공백) / overlap(겹침), 시각이 앞 프레임보다 이르면 backward(역행), 시각이 없거나 숫자가 아니면 invalid, 샘플레이트가 바뀌면 rate_change.
 // 디코더가 압축 음성의 priming·skip_samples를 처리한 뒤의 프레임을 보므로 그것을 공백으로 세지 않는다(실측: 휴대폰 AAC 510프레임 연속).
 const audioTimelineCache = new Map();
-export async function audioTimeline(file, { streamIndex = 0, signal } = {}) {
-  const fst = fs.statSync(file);
-  const key = `${path.resolve(file)}|${fst.size}|${fst.mtimeMs}|${streamIndex}`;
+const audioTimelineKey = (file, streamIndex) => { const x = fs.statSync(file); return `${path.resolve(file)}|${x.size}|${x.mtimeMs}|${streamIndex}`; };
+export async function audioTimeline(file, { streamIndex = 0, signal, background = false } = {}) {
+  const key = audioTimelineKey(file, streamIndex);
   if (audioTimelineCache.has(key)) return structuredClone(audioTimelineCache.get(key));
   const probe = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', `a:${streamIndex}`, '-show_entries', 'stream=time_base,sample_rate:format=start_time', '-of', 'json', file], { signal });
   const pj = JSON.parse(probe.stdout || '{}'), s = pj.streams?.[0];
   if (!s) throw new EngineError('NO_AUDIO', '음성 스트림을 찾을 수 없습니다.', 3);
   const sr = Number(s.sample_rate), tb = ratio(s.time_base).value;
-  const r = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', `a:${streamIndex}`, '-show_entries', 'frame=best_effort_timestamp_time,nb_samples,sample_rate', '-of', 'compact=p=0', file], { signal });
+  const r = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', `a:${streamIndex}`, '-show_entries', 'frame=best_effort_timestamp_time,nb_samples,sample_rate', '-of', 'compact=p=0', file], { signal, background });
   if (r.code !== 0) throw new EngineError('DECODE_FAILED', `음성 시각을 읽지 못했습니다: ${r.stderr.slice(-200)}`, 5);
   const tol = Math.max(2 / sr, (tb || 0) * 1.01, 2e-6);
   const issues = [];
@@ -56,6 +56,48 @@ export async function audioTimeline(file, { streamIndex = 0, signal } = {}) {
   // origin: 형식 시작 시각(format start_time). 미디어 시각(화면 시간축·ffmpeg -ss·clipRange 기준) = PTS − origin (D-081)
   const res = { start: start ?? 0, end: end ?? 0, samples, sample_rate: sr, frames, tolerance_seconds: tol, issues: issues.slice(0, 50), issue_count: issues.length, origin: Number(pj.format?.start_time) || 0 };
   audioTimelineCache.set(key, res);
+  return structuredClone(res);
+}
+// 미리듣기용 빠른 시간축(D-131): 위 검사는 파일 전체를 훑어 긴 카메라 파일(14GB)이면 13~40초 걸리고, 그동안 보정음을 들을 수 없었다.
+// 전체 검사가 잠깐(waitMs) 안에 끝나지 않으면 첫 음성 프레임 시각과 스트림 길이만으로 먼저 답하고(pending: true), 전체 검사는 뒤에서 계속한다.
+// 공백·겹침 여부는 전체 검사가 끝나야 안다 — 렌더는 언제나 전체 검사를 쓴다. 길이를 알 수 없는 형식은 전체 검사를 기다린다
+// 큰 파일(FAST_BIG 넘음)은 전체 검사도 파일 전체를 읽어 사용자 조작과 디스크를 다투므로, 미리듣기 요청이 FAST_QUIET_MS 동안 없을 때(늦어도 첫 요청 뒤 FAST_LATEST_MS) 시작한다
+const FAST_BIG = 1024 ** 3, FAST_QUIET_MS = 20000, FAST_LATEST_MS = 120000;
+const fastBusy = new Map(), fastCache = new Map(), fastLater = new Map();
+export async function audioTimelineFast(file, { streamIndex = 0, waitMs = 300, big = FAST_BIG, signal } = {}) {
+  const key = audioTimelineKey(file, streamIndex);
+  if (audioTimelineCache.has(key)) return structuredClone(audioTimelineCache.get(key));
+  const scan = () => {
+    clearTimeout(fastLater.get(key)?.timer);
+    fastLater.delete(key);
+    if (!fastBusy.has(key)) { const p = audioTimeline(file, { streamIndex, background: true }).finally(() => fastBusy.delete(key)); p.catch(() => {}); fastBusy.set(key, p); }
+    return fastBusy.get(key);
+  };
+  if (fs.statSync(file).size > big) {
+    if (!fastBusy.has(key)) {
+      const l = fastLater.get(key) || { since: Date.now() };
+      clearTimeout(l.timer);
+      l.timer = setTimeout(scan, Math.max(0, Math.min(FAST_QUIET_MS, l.since + FAST_LATEST_MS - Date.now())));
+      l.timer.unref();
+      fastLater.set(key, l);
+    }
+  } else {
+    const full = scan();
+    if (!fastCache.has(key)) {
+      let timer;
+      const r = await Promise.race([full, new Promise((res) => { timer = setTimeout(() => res(null), waitMs); })]);
+      clearTimeout(timer);
+      if (r) return structuredClone(r);
+    }
+  }
+  if (fastCache.has(key)) return structuredClone(fastCache.get(key));
+  const p = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', `a:${streamIndex}`, '-read_intervals', '%+#1', '-show_entries', 'frame=best_effort_timestamp_time:stream=time_base,sample_rate,duration:format=start_time', '-of', 'json', file], { signal });
+  const j = p.code === 0 ? JSON.parse(p.stdout || '{}') : {}, s = j.streams?.[0];
+  const start = Number(j.frames?.[0]?.best_effort_timestamp_time), dur = Number(s?.duration), sr = Number(s?.sample_rate);
+  if (!Number.isFinite(start) || !(dur > 0) || !(sr > 0)) return structuredClone(await scan());
+  const samples = Math.round(dur * sr);
+  const res = { start, end: start + samples / sr, samples, sample_rate: sr, frames: 0, tolerance_seconds: 2 / sr, issues: [], issue_count: 0, origin: Number(j.format?.start_time) || 0, pending: true };
+  fastCache.set(key, res);
   return structuredClone(res);
 }
 export const AUDIO_ISSUE_LABEL = { gap: '시간 공백', overlap: '시간 겹침', backward: '시각 역행', invalid: '시각 없음', rate_change: '샘플레이트 변경' };

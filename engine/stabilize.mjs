@@ -254,20 +254,24 @@ export async function analyzeShake(file, v, { interlaced = false, tff = true, si
 
 // ---------------------------------------------------------------- 경로 평활화 (L1 근사)
 // 대칭 띠 행렬(반폭 3) 풀이: A = λI + Σ_k Dkᵀ W_k Dk. 띠 촐레스키.
-function solveBanded(diag, n, rhs) {
-  const b = 3, L = Array.from({ length: n }, () => new Float64Array(b + 1));
+// A·L은 줄마다 4칸 배열(칸 d = 대각에서 왼쪽으로 d). 예전에는 A를 Map에 담아 35분 클립의 계획 하나에 77초가 걸렸다 —
+// 더하고 빼는 순서는 그대로라 결과는 비트까지 같다(D-131, 시험)
+function solveBanded(A, n, rhs) {
+  const L = new Float64Array(n * 4);
   for (let i = 0; i < n; i++) {
-    for (let j = Math.max(0, i - b); j <= i; j++) {
-      let s = diag(i, j);
-      for (let k = Math.max(0, i - b); k < j; k++) s -= L[i][i - k] * L[j][j - k];
-      if (i === j) L[i][0] = Math.sqrt(Math.max(s, 1e-12));
-      else L[i][i - j] = s / L[j][0];
+    const i4 = i * 4, lo = i > 3 ? i - 3 : 0;
+    for (let j = lo; j <= i; j++) {
+      const j4 = j * 4;
+      let s = A[i4 + i - j];
+      for (let k = lo; k < j; k++) s -= L[i4 + i - k] * L[j4 + j - k];
+      if (i === j) L[i4] = Math.sqrt(Math.max(s, 1e-12));
+      else L[i4 + i - j] = s / L[j4];
     }
   }
   const y = new Float64Array(n);
-  for (let i = 0; i < n; i++) { let s = rhs[i]; for (let k = Math.max(0, i - b); k < i; k++) s -= L[i][i - k] * y[k]; y[i] = s / L[i][0]; }
+  for (let i = 0; i < n; i++) { let s = rhs[i]; for (let k = Math.max(0, i - 3); k < i; k++) s -= L[i * 4 + i - k] * y[k]; y[i] = s / L[i * 4]; }
   const x = new Float64Array(n);
-  for (let i = n - 1; i >= 0; i--) { let s = y[i]; for (let k = i + 1; k <= Math.min(n - 1, i + b); k++) s -= L[k][k - i] * x[k]; x[i] = s / L[i][0]; }
+  for (let i = n - 1; i >= 0; i--) { let s = y[i]; for (let k = i + 1; k <= Math.min(n - 1, i + 3); k++) s -= L[k * 4 + k - i] * x[k]; x[i] = s / L[i * 4]; }
   return x;
 }
 const DIFF = [[-1, 1], [1, -2, 1], [-1, 3, -3, 1]];
@@ -287,14 +291,14 @@ export function smoothPath(c, { w = [1, 1, 1], lam = 1, bound = Infinity, iters 
         for (let i = 0; i < m; i++) { let s = 0; for (let j = 0; j < d.length; j++) s += d[j] * p[i + j]; out[i] = w[k] / Math.max(0.01, Math.abs(s)); }
         return out;
       });
-      const A = new Map();
-      const add = (i, j, v) => { const key = i >= j ? i * n + j : j * n + i; A.set(key, (A.get(key) || 0) + v); };
-      for (let i = 0; i < n; i++) add(i, i, pin[i]);
-      DIFF.forEach((d, k) => {
-        for (let r = 0; r < wd[k].length; r++) for (let a = 0; a < d.length; a++) for (let b = 0; b <= a; b++) add(r + a, r + b, wd[k][r] * d[a] * d[b]);
-      });
+      const A = new Float64Array(n * 4);
+      for (let i = 0; i < n; i++) A[i * 4] = pin[i];
+      for (let k = 0; k < 3; k++) {
+        const d = DIFF[k], W = wd[k];
+        for (let r = 0; r < W.length; r++) { const q = W[r]; for (let a = 0; a < d.length; a++) { const x = q * d[a], o = (r + a) * 4 + a; for (let b = 0; b <= a; b++) A[o - b] += x * d[b]; } }
+      }
       const rhs = Float64Array.from(c, (v, i) => pin[i] * v);
-      p = solveBanded((i, j) => A.get(i * n + j) || 0, n, rhs);
+      p = solveBanded(A, n, rhs);
     }
     // 한도를 넘는 곳은 원래 경로 쪽으로 강하게 붙잡고 다시 푼다
     let over = false;

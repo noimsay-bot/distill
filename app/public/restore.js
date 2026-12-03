@@ -735,63 +735,113 @@ async function sendFilter(body) {
 const KINDS = ['orig', 'processed', 'removed'];
 let ctx = null, buffers = null, nodes = null, playing = false, startedAt = 0, offset = 0, abKind = 'processed', sel = null, raf = 0, specCache = {};
 let pvTimer = null;
-function schedulePreview() { clearTimeout(pvTimer); pvTimer = setTimeout(() => makePreview(true), 500); }
-function clearPreview() { stop(); buffers = null; S.preview = null; specCache = {}; offset = 0; sel = null; drawAll(); $('playBtn').disabled = !S.project; $('pvWarn').innerHTML = ''; status($('pvStatus'), ''); }
-async function makePreview(keepPos = false) {
-  const wasPlaying = playing, pos = position();
-  // 이어 듣기 위치는 화면 시각으로 기억한다 — 새 미리듣기의 시작(음성이 있는 첫 시각)이 예전과 다를 수 있다(D-081)
-  const posT = S.preview ? S.preview.start + pos : null;
-  stop();
+// 이어 듣기 창(D-131): 작업 구간(I~O) 밖에서 재생하면 보정음을 재생 위치부터 짧은 창으로 만들고, 창이 끝나기 전에 다음 창을 만들어 이어 붙인다.
+// 예전에는 작업 구간 10초에 묶여 재생 중에는 그 밖으로 옮길 수 없었고, 옮기면 작업 구간(I~O)이 함께 바뀌었다
+const ROLL_FIRST = 5, ROLL_SEC = 10, ROLL_AHEAD = 6, ROLL_XF = 0.03; // 초: 옮긴 자리의 첫 창 · 이어지는 창 · 남은 시간이 이보다 짧으면 다음 창을 만든다 · 두 창을 겹쳐 넘기는 길이(창마다 따로 처리해 이음새 값이 조금 다르다 — 같은 시각의 같은 소리끼리 교차)
+let roll = false, nextWin = null, nextReady = null, nextBusy = false, nextSeq = 0, winSeq = 0, winBusy = false, prepSec = 2; // winBusy: 지금 들을 창을 만드는 중(그동안 다음 창은 부탁하지 않는다), prepSec: 최근 준비에 걸린 시간
+const rollFirst = () => Math.max(ROLL_FIRST, Math.min(8, prepSec + 2)); // 컴퓨터가 바쁘면 첫 창을 길게 — 준비되는 동안 재생이 창을 지나쳐 버리지 않게
+const audioOn = () => !!S.project && !!source()?.metadata.has_audio && !!audioFilter()?.enabled && selectedChannels().length > 0;
+const pvRange = () => (roll ? { start: T.t, duration: Math.max(0.5, Math.min(rollFirst(), duration() - T.t)) } : { start: T.in, duration: Math.max(0.5, T.out - T.in) });
+function dropNext() { nextSeq++; for (const n of nextWin?.nodes || []) { try { n.s.stop(); } catch {} }
+  if (nextWin && nodes && ctx) for (const n of nodes) { n.x.gain.cancelScheduledValues(0); n.x.gain.setValueAtTime(1, ctx.currentTime); }
+  nextWin = null; nextReady = null; nextBusy = false;
+}
+// 다음 창을 미리 만들어 둔다(둘째 작업자). 장치 시각에 거는 일은 rollTick이 한다
+function requestNext(from) {
+  if (!(duration() - from > 0.2)) return;
+  const my = nextSeq;
+  nextBusy = true;
+  loadWin({ start: from, duration: Math.min(ROLL_SEC, duration() - from) }, false, true, true).then((w) => { if (my === nextSeq) { nextBusy = false; nextReady = w; } }, () => { if (my === nextSeq) nextBusy = false; });
+}
+function schedulePreview() { clearTimeout(pvTimer); dropNext(); winBusy = true; pvTimer = setTimeout(() => makePreview(true, pvRange(), true), 500); }
+function clearPreview() { stop(); roll = false; buffers = null; S.preview = null; specCache = {}; offset = 0; sel = null; drawAll(); $('playBtn').disabled = !S.project; $('pvWarn').innerHTML = ''; status($('pvStatus'), ''); }
+// 미리듣기 한 구간을 만들어 받는다. 화면 상태는 바꾸지 않는다(apply·swap은 부른 쪽이)
+// quick: 잡음 샘플이 30초보다 멀면 사이를 건너뛰고 그 부분만 붙여 처리한다(준비 시간이 위치와 상관없이 같다). '미리듣기' 버튼은 예전처럼 120초까지 이어서 처리
+async function loadWin(range, now = false, quick = true, next = false) {
+  const pv = (await api('/api/restore/preview', { ...range, now, quick, next })).preview;
+  if (!ctx || ctx.sampleRate !== pv.sample_rate) { ctx?.close(); ctx = new AudioContext({ sampleRate: pv.sample_rate }); }
+  // 받는 양을 줄인다: 원음·복구음만(효과가 꺼져 있으면 복구음 = 원음이라 원음만). 제거 성분 = 원음 − 복구음(서버와 같은 계산)
+  const get = async (k) => ctx.decodeAudioData(await (await fetch(`/api/restore/audio/${k}?t=${pv.made_at}${next ? '&next' : ''}`)).arrayBuffer());
+  const [orig, processed] = await Promise.all([get('orig'), pv.active ? get('processed') : null]);
+  const proc = processed || orig;
+  const removed = ctx.createBuffer(orig.numberOfChannels, orig.length, orig.sampleRate);
+  if (processed) for (let c = 0; c < orig.numberOfChannels; c++) { const a = orig.getChannelData(c), b = proc.getChannelData(c), r = removed.getChannelData(c); for (let i = 0; i < r.length; i++) r[i] = a[i] - b[i]; }
+  return { pv, buffers: { orig, processed: proc, removed } };
+}
+function showWin({ pv, buffers: b }) {
+  S.preview = pv; buffers = b; specCache = {};
+  $('pvWarn').innerHTML = pv.warnings.map((w) => `<div>${esc(w.message)}</div>`).join('');
+  const st = pv.stats;
+  status($('pvStatus'), `${tcOf(pv.start)} ~ ${tcOf(pv.end)} · ${pv.channels}ch ${pv.sample_rate}Hz · ${pv.samples.toLocaleString()} 샘플 · ${pv.pipeline.join(' → ')}${st?.max_gain != null ? ` · 최대 이득 ${st.max_gain.toFixed(3)} (≤1)` : ''}${pv.context?.full_clip ? ' · 클립 전체 문맥으로 처리(렌더와 같음)' : ''}`, 'ok');
+}
+async function makePreview(keepPos = false, range = pvRange(), now = false, quick = true) {
+  dropNext();
+  const my = ++winSeq, t0 = performance.now();
+  winBusy = true;
+  if (roll) requestNext(range.start + range.duration - ROLL_XF);
   status($('pvStatus'), '미리듣기 처리 중…');
   $('previewBtn').disabled = true;
   try {
-    const v = await api('/api/restore/preview', { start: T.in, duration: Math.max(0.5, T.out - T.in) });
-    S.preview = v.preview;
-    const pv = v.preview;
-    if (!ctx || ctx.sampleRate !== pv.sample_rate) { ctx?.close(); ctx = new AudioContext({ sampleRate: pv.sample_rate }); }
-    // 받는 양을 줄인다: 원음·복구음만(효과가 꺼져 있으면 복구음 = 원음이라 원음만). 제거 성분 = 원음 − 복구음(서버와 같은 계산)
-    const get = async (k) => ctx.decodeAudioData(await (await fetch(`/api/restore/audio/${k}?t=${pv.made_at}`)).arrayBuffer());
-    const [orig, processed] = await Promise.all([get('orig'), pv.active ? get('processed') : null]);
-    const proc = processed || orig;
-    const removed = ctx.createBuffer(orig.numberOfChannels, orig.length, orig.sampleRate);
-    if (processed) for (let c = 0; c < orig.numberOfChannels; c++) { const a = orig.getChannelData(c), b = proc.getChannelData(c), r = removed.getChannelData(c); for (let i = 0; i < r.length; i++) r[i] = a[i] - b[i]; }
-    buffers = { orig, processed: proc, removed };
-    specCache = {};
+    const w = await loadWin(range, now, quick), pv = w.pv;
+    prepSec = (prepSec + (performance.now() - t0) / 1000) / 2;
+    if (my !== winSeq) return; // 만드는 동안 다른 곳으로 옮겼거나 설정이 바뀜 — 그쪽이 새로 만든다
+    // 만드는 동안에는 예전 소리를 계속 듣고, 다 되면 같은 위치에서 새 소리로 바꾼다(D-131 — 예전에는 값을 바꿀 때마다 재생이 멈췄다).
+    // 위치는 화면 시각으로 잇는다 — 새 미리듣기의 시작(음성이 있는 첫 시각)이 예전과 다를 수 있다(D-081)
+    const wasPlaying = playing, posT = S.preview ? S.preview.start + position() : null;
+    if (wasPlaying) { playing = false; for (const n of nodes) { try { n.s.stop(); } catch {} } nodes = null; cancelAnimationFrame(raf); }
+    showWin(w);
     if (!keepPos) { offset = Math.max(0, Math.min(T.t - pv.start, pv.end - pv.start)); sel = null; } else offset = Math.max(0, Math.min((posT ?? pv.start) - pv.start, pv.end - pv.start));
     $('playBtn').disabled = false;
-    $('pvWarn').innerHTML = pv.warnings.map((w) => `<div>${esc(w.message)}</div>`).join('');
-    const st = pv.stats;
-    status($('pvStatus'), `${tcOf(pv.start)} ~ ${tcOf(pv.end)} · ${pv.channels}ch ${pv.sample_rate}Hz · ${pv.samples.toLocaleString()} 샘플 · ${pv.pipeline.join(' → ')}${st?.max_gain != null ? ` · 최대 이득 ${st.max_gain.toFixed(3)} (≤1)` : ''}${pv.context?.full_clip ? ' · 클립 전체 문맥으로 처리(렌더와 같음)' : ''}`, 'ok');
     drawAll();
     renderListenMatch();
     drawTimeline();
-    if (wasPlaying) play();
+    // 이어 듣는 중 재생이 새 창을 이미 지나쳤으면 처음으로 되감지 않고 그 자리부터 다시
+    if (wasPlaying && roll && posT >= pv.end - 0.05) { winBusy = false; startLive(posT); ensurePreview(posT + 0.5).catch(() => {}); } else if (wasPlaying) play();
   } catch (e) {
-    if (!['SUPERSEDED', 'CANCELLED', 'STALE'].includes(e.code)) status($('pvStatus'), e.message, 'err'); // 더 새 요청에 밀렸거나 파일이 바뀌어 취소된 것은 오류가 아님
+    if (my === winSeq && !['SUPERSEDED', 'CANCELLED', 'STALE'].includes(e.code)) status($('pvStatus'), e.message, 'err'); // 더 새 요청에 밀렸거나 파일이 바뀌어 취소된 것은 오류가 아님
   } finally {
+    if (my === winSeq) winBusy = false;
     $('previewBtn').disabled = !S.project;
   }
 }
-$('previewBtn').onclick = () => makePreview(false);
+$('previewBtn').onclick = () => { roll = false; makePreview(false, pvRange(), true, false); };
 // 반복 재생(기본 켬): 작업 구간 끝에서 멈추지 않고 처음으로 이어진다. 영상은 syncVideo가 구간 처음으로 되감는다
 let loopOn = (() => { try { return localStorage.getItem('nrs.loop') !== '0'; } catch { return true; } })();
 function position() {
   if (!playing) return offset;
   const t = ctx.currentTime - startedAt, d = buffers.orig.duration;
-  return loopOn ? ((t % d) + d) % d : Math.min(t, d);
+  return loopOn && !roll ? ((t % d) + d) % d : Math.min(Math.max(0, t), d);
 }
 function setLoop(on) {
   const pos = position();
   loopOn = on;
   try { localStorage.setItem('nrs.loop', on ? '1' : '0'); } catch {}
   $('loopBtn').classList.toggle('on', on);
-  if (nodes) { for (const n of nodes) n.s.loop = on; startedAt = ctx.currentTime - pos; } // 지금 위치를 기준으로 다시 잡는다
+  if (nodes && !roll) { for (const n of nodes) n.s.loop = on; startedAt = ctx.currentTime - pos; } // 지금 위치를 기준으로 다시 잡는다
 }
 // 오디오 장치(AudioContext)가 깨어나기 전에는 시계(currentTime)가 멈춰 있다. 그 상태로 시작 시각을 잡으면
 // 영상이 앞서 나가 맞춤 로직이 영상을 되감는다(멈췄다 뒤로 튀는 현상) — 완전히 깨어난 뒤에 시작한다.
 let playGen = 0;
 // 미터 입력: 지금 듣는 A/B 이득 뒤 신호를 모은다(스피커로 나가는 것과 같은 값). AudioContext마다 하나
 const meterBus = () => (ctx._meterBus ??= ctx.createGain());
+// 원음·복구음·제거 성분을 같은 시각에 시작한다(이득만 바꿔 A/B). at = 오디오 장치 시각, from = 버퍼 안 위치(초)
+// fadeIn: 앞 창과 겹쳐 시작할 때 커지는 시간(초)
+function makeNodes(bufs, at, from, fadeIn = 0) {
+  return KINDS.map((k) => {
+    // 고른 채널 하나만 양쪽 스피커로(여러 채널이 섞여 들리지 않게)
+    const s = ctx.createBufferSource(), g = ctx.createGain(), x = ctx.createGain(), split = ctx.createChannelSplitter(bufs[k].numberOfChannels), mono = ctx.createGain();
+    s.buffer = bufs[k];
+    s.loop = loopOn && !roll;
+    g.gain.value = k === abKind ? abGain(k) : 0;
+    s.connect(split);
+    split.connect(mono, Math.min(waveCh, bufs[k].numberOfChannels - 1));
+    mono.connect(x).connect(g).connect(ctx.destination);
+    if (fadeIn) { x.gain.setValueAtTime(0, at); x.gain.linearRampToValueAtTime(1, at + fadeIn); }
+    g.connect(meterBus());
+    s.start(at, from);
+    return { k, s, g, x };
+  });
+}
 async function play() {
   if (!buffers || playing) return;
   if (ctx.state !== 'running') {
@@ -799,25 +849,13 @@ async function play() {
     await ctx.resume();
     if (gen !== playGen || playing || !buffers) return; // 기다리는 동안 정지·전환됨
   }
-  if (offset >= buffers.orig.duration - 0.01) offset = 0;
+  if (offset >= buffers.orig.duration - 0.01 || offset < 0) offset = 0;
   const t0 = ctx.currentTime + 0.03;
-  nodes = KINDS.map((k) => {
-    // 고른 채널 하나만 양쪽 스피커로(여러 채널이 섞여 들리지 않게)
-    const s = ctx.createBufferSource(), g = ctx.createGain(), split = ctx.createChannelSplitter(buffers[k].numberOfChannels), mono = ctx.createGain();
-    s.buffer = buffers[k];
-    s.loop = loopOn;
-    g.gain.value = k === abKind ? abGain(k) : 0;
-    s.connect(split);
-    split.connect(mono, Math.min(waveCh, buffers[k].numberOfChannels - 1));
-    mono.connect(g).connect(ctx.destination);
-    g.connect(meterBus());
-    s.start(t0, offset);
-    return { k, s, g };
-  });
+  nodes = makeNodes(buffers, t0, offset);
   // 미터는 항상 4칸(1~4). 복구 미리듣기는 고른 채널 하나만 들으므로 그 칸에만 값이 있다
   const slots = Array.from({ length: Math.max(4, nChannels()) }, (_, i) => (i === waveCh ? meterBus() : null));
   window.AudioMeter?.attach('restore', ctx, slots, slots.map((_, i) => String(i + 1)), () => playing);
-  nodes[0].s.onended = () => { if (playing && !loopOn && position() >= buffers.orig.duration - 0.02) { stop(); offset = 0; drawHead(); } };
+  nodes[0].s.onended = () => { if (playing && !loopOn && !roll && position() >= buffers.orig.duration - 0.02) { stop(); offset = 0; drawHead(); } };
   startedAt = t0 - offset;
   playing = true;
   $('playBtn').textContent = '❚❚ 정지';
@@ -826,6 +864,7 @@ async function play() {
 }
 function stop() {
   playGen++;
+  dropNext();
   const was = playing;
   if (playing) { offset = position(); nodes.forEach((n) => { try { n.s.stop(); } catch {} }); }
   playing = false; nodes = null;
@@ -839,7 +878,7 @@ function setAb(k) {
   [...$('ab').children].forEach((b) => b.classList.toggle('on', b.dataset.k === k));
   $('pPlayer').classList.toggle('listening', k === 'orig');
   $('pRecorder').classList.toggle('listening', k !== 'orig');
-  if (nodes) for (const n of nodes) n.g.gain.setValueAtTime(n.k === k ? abGain(n.k) : 0, ctx.currentTime);
+  for (const n of [...(nodes || []), ...(nextWin?.nodes || [])]) n.g.gain.setValueAtTime(n.k === k ? abGain(n.k) : 0, ctx.currentTime);
   document.querySelectorAll('.wave[data-k]').forEach((w) => w.classList.toggle('dimmed', KINDS.includes(w.dataset.k) && w.dataset.k !== k));
   drawSpec();
 }
@@ -859,15 +898,34 @@ $('pRecorder').addEventListener('pointerdown', (e) => { if (!e.target.closest('#
 // 재생은 누르는 즉시 시작한다.
 // - 미리듣기(원본/복구/제거 성분)가 준비돼 있으면 그 오디오가 시계, 원본 영상이 따라간다(A/B 전환 가능).
 // - 아직이면 원본 영상을 원래 소리로 바로 틀고, 미리듣기가 준비되는 순간 같은 위치에서 A/B 오디오로 넘긴다.
-let pvBuilding = null, vplay = false;
-const inPreview = (t) => S.preview && buffers && t >= S.preview.start && t < S.preview.end - 0.05;
+let pvBuilding = null, vplay = false, liveTimer = null; // pvBuilding = { a, b(만드는 구간, 초), p }
+const inPreview = (t) => S.preview && buffers && t >= S.preview.start - 0.001 && t < S.preview.end - 0.05;
 // 재생 위치 t가 지금 미리듣기 밖이면 다시 만든다 — 예전엔 처음 만든 구간(기본 0~10초)만 있어서, 다른 위치에서 재생하면
 // 계속 원본 영상 소리만 나와 원본/복구를 눌러도 같게 들렸다. t가 작업 구간 밖이면 작업 구간을 t부터 10초로 옮긴다(타임라인에 보임)
 function ensurePreview(t = T.t) {
   if (inPreview(t) || !S.project || !source()?.metadata.has_audio) return Promise.resolve();
-  if (pvBuilding) return pvBuilding;
-  if (!(t >= T.in && t < T.out)) { T.in = t; T.out = Math.min(duration(), t + 10); updateWork(); }
-  return (pvBuilding = makePreview(!buffers).finally(() => { pvBuilding = null; }));
+  if (pvBuilding && t >= pvBuilding.a - 0.02 && t < pvBuilding.b - 0.5) return pvBuilding.p;
+  // 작업 구간 안이면 그 구간을 반복해 듣고, 밖이면 옮긴 자리부터 이어 듣는다(작업 구간은 그대로)
+  roll = !(t >= T.in && t < T.out);
+  if (roll && !audioOn()) { buffers = null; S.preview = null; return Promise.resolve(); } // 음성 복구가 꺼져 있으면 원본 영상 소리가 곧 결과
+  const range = roll ? { start: t, duration: Math.min(rollFirst(), duration() - t) } : pvRange();
+  if (!(range.duration > 0.1)) return Promise.resolve();
+  const b = { a: range.start, b: range.start + range.duration };
+  b.p = makePreview(false, range, true).finally(() => { if (pvBuilding === b) pvBuilding = null; });
+  pvBuilding = b;
+  return b.p;
+}
+// 원본 영상 + 원래 소리로 t부터 바로 재생하고, 보정음이 준비되면 vtick이 같은 위치에서 A/B로 넘긴다
+function startLive(t) {
+  vplay = true;
+  liveVideo(true);
+  srcVideo.muted = false;
+  srcVideo.playbackRate = 1;
+  if (Math.abs(srcVideo.currentTime - t) > 0.05) srcVideo.currentTime = t;
+  srcVideo.play().catch(() => {});
+  $('playBtn').textContent = '❚❚ 정지';
+  cancelAnimationFrame(raf);
+  vtick();
 }
 async function togglePlay() {
   if (playing || vplay) { stopVideoOnly(); return stop(); }
@@ -875,39 +933,32 @@ async function togglePlay() {
   ctx?.resume(); // 누른 순간(사용자 조작) 깨워 둔다 — 미리듣기를 백그라운드에서 만들면 장치가 잠든 채로 생긴다
   if (inPreview(T.t)) { offset = T.t - S.preview.start; return play(); }
   if (!hasVideo()) { await ensurePreview(T.t); if (buffers) { offset = inPreview(T.t) ? T.t - S.preview.start : 0; play(); } return; }
-  // 원본 영상 + 원래 소리로 바로 재생
-  vplay = true;
-  liveVideo(true);
-  srcVideo.muted = false;
-  if (Math.abs(srcVideo.currentTime - T.t) > 0.05) srcVideo.currentTime = T.t;
-  srcVideo.play().catch(() => {});
-  $('playBtn').textContent = '❚❚ 정지';
-  vtick();
+  startLive(T.t);
   await ensurePreview(T.t);
-  // 미리듣기 준비됨 → 지금 위치가 그 구간 안이면 A/B 오디오로 이어 받는다
-  if (vplay && ctx.state !== 'running') await ctx.resume(); // 넘기기 전에 오디오 장치를 깨워 둔다(위치는 깨어난 뒤에 잡는다)
-  // 만드는 동안 영상이 구간 끝을 지났으면 구간 처음으로 돌아가 A/B로 듣는다(그대로 두면 끝까지 원본 소리만 나온다)
-  if (vplay && buffers && S.preview && srcVideo.currentTime >= S.preview.end - 0.05 && S.preview.start >= T.in - 0.05) {
+  if (vplay && ctx && ctx.state !== 'running') await ctx.resume(); // 넘기기 전에 오디오 장치를 깨워 둔다(위치는 깨어난 뒤에 잡는다)
+  // 만드는 동안 영상이 작업 구간 끝을 지났으면 구간 처음으로 돌아가 A/B로 듣는다(그대로 두면 끝까지 원본 소리만 나온다)
+  if (vplay && !roll && buffers && S.preview && srcVideo.currentTime >= S.preview.end - 0.05 && S.preview.start >= T.in - 0.05) {
     vplay = false;
     offset = 0;
-    srcVideo.muted = true;
-    play();
-  } else if (vplay && inPreview(srcVideo.currentTime)) {
-    vplay = false;
-    offset = srcVideo.currentTime - S.preview.start;
     srcVideo.muted = true;
     play();
   }
 }
 function vtick() {
   if (!vplay) return;
-  T.t = srcVideo.currentTime;
-  $('ftc').textContent = $('ptc').textContent = tcOf(T.t);
-  drawRec();
-  drawTimelineHead();
-  if (srcVideo.ended || T.t >= duration() - 0.02) { stopVideoOnly(); return; }
-  // 미리듣기 구간(음성이 있는 시각)에 들어서면 A/B 오디오로 넘긴다 — 음성이 늦게 시작하는 원본은 그 앞을 원본 영상으로 재생(D-081)
-  if (buffers && ctx?.state === 'running' && inPreview(T.t)) { vplay = false; offset = T.t - S.preview.start; srcVideo.muted = true; play(); return; }
+  // 옮기는 중에는 영상이 아직 예전 자리다 — 재생 헤드를 되돌리지 않는다
+  if (!srcVideo.seeking) {
+    T.t = srcVideo.currentTime;
+    $('ftc').textContent = $('ptc').textContent = tcOf(T.t);
+    drawRec();
+    drawTimelineHead();
+    if (srcVideo.ended || T.t >= duration() - 0.02) { stopVideoOnly(); return; }
+    // 미리듣기 구간(음성이 있는 시각)에 들어서면 A/B 오디오로 넘긴다 — 음성이 늦게 시작하는 원본은 그 앞을 원본 영상으로 재생(D-081)
+    if (roll && !inPreview(T.t)) adoptNext(T.t);
+    if (buffers && ctx?.state === 'running' && inPreview(T.t)) { vplay = false; offset = T.t - S.preview.start; srcVideo.muted = true; play(); return; }
+    // 이어 듣는 중 보정음이 재생을 놓쳤으면 조금 앞에서 다시(만드는 동안에도 재생은 계속된다)
+    if (roll && !winBusy && !nextBusy && !nextReady && audioOn() && S.preview && T.t >= S.preview.end - 0.05) ensurePreview(T.t + 0.5).catch(() => {});
+  }
   raf = requestAnimationFrame(vtick);
 }
 function stopVideoOnly() {
@@ -918,9 +969,58 @@ function stopVideoOnly() {
   pvVideo.pause();
   srcVideo.muted = true;
   $('playBtn').textContent = '▶ 재생';
-  T.t = srcVideo.currentTime;
+  T.t = srcVideo.seeking ? T.t : srcVideo.currentTime;
   loadFrame(frameAtTime(T.t), { seekAudio: false });
 }
+// 재생이 지금 창을 지나쳤는데 다음 창이 준비돼 있으면 그 창으로 바꾼다(원본 소리로 이어 재생하는 중에)
+function adoptNext(t) {
+  if (!nextReady || winBusy) return;
+  if (t >= nextReady.pv.end - 0.05) { nextReady = null; return; }
+  if (t < nextReady.pv.start) return;
+  const w = nextReady;
+  nextReady = null;
+  if (S.preview) w.pv.listen_match_db = S.preview.listen_match_db;
+  showWin(w);
+  drawAll();
+  renderListenMatch();
+}
+// 이어 듣기(roll): 창이 끝나기 전에 다음 창을 만들어 정확히 끝나는 시각에 이어 시작하고, 그 시각이 되면 화면 상태를 바꾼다
+function rollTick() {
+  const dur = buffers.orig.duration, endAt = startedAt + dur, swapAt = nextWin ? nextWin.at : endAt, atEnd = S.preview.end >= Math.min(duration(), S.preview.audio_span?.end ?? Infinity) - 0.05;
+  if (!atEnd && !nextWin && !nextReady && !nextBusy && !winBusy && endAt - ctx.currentTime < ROLL_AHEAD) requestNext(S.preview.end - ROLL_XF);
+  if (nextReady && !nextWin && !winBusy) {
+    const w = nextReady, cur = S.preview;
+    nextReady = null;
+    if (w.pv.start > cur.start && w.pv.start <= cur.end) {
+      w.pv.listen_match_db = cur.listen_match_db; // 음량 맞춤은 이어 듣는 동안 첫 창의 값 그대로(창마다 다시 맞추면 크기가 출렁인다)
+      const at = startedAt + (w.pv.start - cur.start); // 새 창의 첫 표본이 화면 시각과 맞는 장치 시각
+      if (ctx.currentTime <= at - 0.02) {
+        for (const n of nodes) { n.x.gain.setValueAtTime(1, at); n.x.gain.linearRampToValueAtTime(0, at + ROLL_XF); }
+        nextWin = { ...w, at, nodes: makeNodes(w.buffers, at, 0, ROLL_XF) };
+      } else if (ctx.currentTime >= endAt) nextReady = w; // 이미 끝났다 — 아래에서 원본 소리로 잇고 vtick이 이 창으로 바꾼다
+    }
+  }
+  if (ctx.currentTime < swapAt) return true;
+  if (nextWin) {
+    const w = nextWin;
+    nextWin = null;
+    startedAt = w.at;
+    nodes = w.nodes;
+    showWin(w);
+    drawAll();
+    renderListenMatch();
+    return true;
+  }
+  // 다음 창이 늦었거나 끝: 끝이면 멈추고, 아니면 원본 소리로 끊지 않고 이어 재생하며 보정음을 다시 잇는다
+  const t = S.preview.end;
+  playing = false; nodes = null;
+  if (atEnd || !hasVideo()) { playing = true; stop(); return false; }
+  startLive(t);
+  if (!winBusy && !nextBusy && !nextReady) ensurePreview(t + 0.5).catch(() => {});
+  return false;
+}
+// 창이 가려지면 브라우저가 화면 갱신(requestAnimationFrame)을 멈춘다 — 그동안에도 소리는 이어지도록 느린 타이머로 같은 일을 한다
+setInterval(() => { if (!document.hidden) return; if (playing && roll) { cancelAnimationFrame(raf); tick(); } else if (vplay) { cancelAnimationFrame(raf); vtick(); } }, 500);
 $('playBtn').onclick = togglePlay;
 $('loopBtn').onclick = () => setLoop(!loopOn);
 $('loopBtn').classList.toggle('on', loopOn);
@@ -940,10 +1040,48 @@ function liveVideo(on) {
   if (on) { $('viewerEmpty').style.display = 'none'; $('pviewerEmpty').style.display = 'none'; }
 }
 const effectsOn = () => S.project?.clips[0].filters.some((f) => f.enabled && f.id !== 'audio_restore');
-function drawRec() {
+// 예전 설정(노이즈·화이트밸런스·인물 노출)이 켜진 프로젝트만 보정 영상을 미리 만든다. 흔들림 보정만이면 아래 stabLive로 바로 그린다(D-131)
+const heavyFx = () => S.project?.clips[0].filters.some((f) => f.enabled && f.id !== 'audio_restore' && f.id !== 'stabilize');
+// ---------------------------------------------------------------- 흔들림 보정 바로 그리기(D-131)
+// 흔들림 보정은 프레임마다 정해진 이동·회전·확대뿐이다. 서버가 렌더와 같은 경로 계획 값(프레임마다 네 개)을 한 번 보내면, 화면은 재생 중인
+// 원본 프레임을 그 값으로 바로 옮겨 그린다 — 보정 영상을 미리 만들지 않아 어디로 옮겨도 전후를 바로 비교한다.
+// 표시 전용(브라우저 보간). 멈추면 예전처럼 서버가 원본 해상도로 처리한 그 프레임을 보이고, 렌더도 서버 계산 그대로다
+let stabLive = null, stabSig = null, shownTime = null;
+function syncStab() {
+  const f = fxOf('stabilize');
+  if (!f?.enabled || heavyFx() || !hasVideo()) { stabLive = null; stabSig = null; return; }
+  const { analysis, ...p } = f.params;
+  const sig = JSON.stringify([srcKey(), source()?.sha256, p, !!analysis, S.stabJob?.finished && S.stabJob.started_at, S.project.masks.find((m) => m.id === 'head1') || null]);
+  if (sig === stabSig) return;
+  stabSig = sig;
+  stabLive = null;
+  fetch('/api/restore/stab-live').then(async (r) => {
+    if (!r.ok) throw new Error((await r.json()).error);
+    const live = { ...JSON.parse(r.headers.get('X-Stab')), corr: new Float32Array(await r.arrayBuffer()) };
+    if (stabSig === sig) { stabLive = live; drawRec(true); }
+  }).catch((e) => { if (stabSig === sig) { stabLive = { error: e.message }; drawRec(true); } });
+}
+// 지금 화면에 나온 원본 프레임(번호 n)에 보정을 적용해 그린다: 출력 q ← 원본 R·s·(q − 중심) + 중심 + 이동, s = e^dl / 확대 (stabilize.mjs warpFrame과 같은 식의 역)
+function drawStab(c, g, n) {
+  const L = stabLive, o = Math.max(0, Math.min(L.frames - 1, n)) * 4, [dx, dy, dr, dl] = [L.corr[o], L.corr[o + 1], L.corr[o + 2], L.corr[o + 3]];
+  const s = Math.exp(dl) / L.zoom, k = 1 / s, co = Math.cos(dr) * k, si = Math.sin(dr) * k, Cx = L.width / 2, Cy = L.height / 2, kx = c.width / L.width, ky = c.height / L.height;
+  g.save();
+  g.imageSmoothingQuality = 'high';
+  g.setTransform(kx, 0, 0, ky, 0, 0);
+  g.transform(co, -si, si, co, Cx - co * (Cx + dx) - si * (Cy + dy), Cy + si * (Cx + dx) - co * (Cy + dy));
+  g.drawImage(srcVideo, 0, 0, L.width, L.height);
+  g.restore();
+}
+// 보이는 프레임이 바뀔 때마다 그 프레임의 시각으로 그린다(재생 시계로 어림하면 한 프레임 어긋난 값이 들어가 오히려 떨린다)
+if (srcVideo.requestVideoFrameCallback) {
+  const onFrame = (_, m) => { shownTime = m.mediaTime; if ($('viewer').classList.contains('playing')) drawRec(true); srcVideo.requestVideoFrameCallback(onFrame); };
+  srcVideo.requestVideoFrameCallback(onFrame);
+}
+function drawRec(fresh = false) {
   const c = $('recVideo');
   if (srcVideo.readyState < 2) return;
-  const usePv = effectsOn();
+  const usePv = heavyFx(), stab = !usePv && effectsOn();
+  if (stab && stabLive?.corr && fresh !== true && !srcVideo.paused && srcVideo.requestVideoFrameCallback) return; // 재생 중에는 새 프레임이 나올 때만
   // 보정 영상을 저해상도 카메라 프록시(예: 640×360)에 다시 줄이지 않는다.
   // 서버가 이미 표시 크기로 만든 영상을 그 크기 그대로 받고, 화면 맞춤은 CSS에서 한 번만 한다.
   const image = usePv && pvVideo.readyState >= 2 ? pvVideo : srcVideo;
@@ -952,7 +1090,13 @@ function drawRec() {
   const w = Math.max(2, Math.round(image.videoWidth * k)), h = Math.max(2, Math.round(image.videoHeight * k));
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   const g = c.getContext('2d');
-  if (!usePv) { setRecLive(''); g.drawImage(srcVideo, 0, 0, c.width, c.height); }
+  if (stab) {
+    // 원본을 보정본처럼 보이지 않는다: 보정 값이 아직 없으면 검은 화면 + 이유
+    const msg = !stabLive ? '흔들림 보정 값 계산 중…' : stabLive.error ? `흔들림 보정을 적용하지 못했습니다: ${stabLive.error}` : '';
+    setRecLive(msg);
+    g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+    if (!msg) { const t = shownTime != null && Math.abs(shownTime - srcVideo.currentTime) < 0.1 ? shownTime : srcVideo.currentTime; drawStab(c, g, frameTimes ? frameAtTime(t + 0.0005) : shownTime === t ? Math.round(t * fpsOf()) : Math.floor(t * fpsOf() + 1e-3)); }
+  } else if (!usePv) { setRecLive(''); g.drawImage(srcVideo, 0, 0, c.width, c.height); }
   else {
     // 원본을 보정본처럼 보이지 않는다: 보정 미리보기 영상이 그 시각을 덮을 때만 그 영상, 아니면 검은 화면 + 이유
     const msg = pvFollow(srcVideo.currentTime);
@@ -1010,7 +1154,8 @@ function syncPvSource() {
   if ((!S.pv?.key || S.pv.status === 'failed') && pvVideo.dataset.k) { window.detachProxyVideo(pvVideo); pvVideo.dataset.k = ''; }
 }
 function schedulePv() {
-  if (mode !== 'restore' || !S.project || !hasVideo() || !effectsOn()) { pvSig = null; clearTimeout(pvVidTimer); return; }
+  if (mode === 'restore' && S.project) syncStab();
+  if (mode !== 'restore' || !S.project || !hasVideo() || !heavyFx()) { pvSig = null; clearTimeout(pvVidTimer); return; }
   const total = S.project.clips[0].out_frame_exclusive || totalFrames();
   const a = Math.min(Math.max(0, frameAtTime(T.in)), Math.max(0, total - 1));
   const b = Math.min(total, frameAtTime(T.out) + 1);
@@ -1083,6 +1228,7 @@ function stopVideo() {
   loadFrame(frameAtTime(T.t), { seekAudio: false });
 }
 function tick() {
+  if (roll && playing && !rollTick()) return;
   drawHead();
   if (S.preview) { T.t = S.preview.start + position(); drawTimelineHead(); }
   syncVideo();
@@ -1384,14 +1530,20 @@ async function loadFrame(n, { seekAudio = true } = {}) {
   const total = totalFrames();
   F.frame = Math.max(0, Math.min(total - 1, Math.round(n) || 0));
   T.t = frameTime(F.frame);
-  if (seekAudio && S.preview && buffers && T.t >= S.preview.start && T.t <= S.preview.end) seek(T.t - S.preview.start);
+  // 재생 중 옮기기: 보정음이 있는 자리면 그대로 이어 듣고, 아니면 그 자리부터 바로 재생하며 보정음을 새로 만든다(D-131)
+  if (seekAudio && inPreview(T.t)) { if (vplay) { vplay = false; offset = T.t - S.preview.start; srcVideo.muted = true; play(); } else seek(T.t - S.preview.start); }
+  else if (seekAudio && (playing || vplay)) { const t = T.t; if (playing) { playing = false; for (const n of nodes) { try { n.s.stop(); } catch {} } nodes = null; } dropNext(); startLive(t); clearTimeout(liveTimer); liveTimer = setTimeout(() => ensurePreview(t).catch(() => {}), 120); }
   $('fNum').value = F.frame;
   $('fScrub').max = Math.max(0, total - 1);
   if (!$('fScrub').dataset.drag) $('fScrub').value = F.frame;
   $('ftc').textContent = $('ptc').textContent = tcOf(T.t);
-  if (vplay) srcVideo.currentTime = T.t;
-  else if (!playing) showLiveAt(T.t);
+  if (!vplay && !playing) showLiveAt(T.t);
   drawTimelineHead();
+  // 재생 중 옮기기: 처리 프레임은 재생 중에 보이지 않는다 — 만들면 재생할 구간과 CPU만 다툰다. 멈출 때 그 위치를 다시 부른다(D-131)
+  if (vplay || playing) return;
+  // 멈춘 채 옮기면 그 자리의 보정음을 미리 만든다 — 재생을 누르면 바로 전후를 바꿔 들을 수 있게
+  clearTimeout(liveTimer);
+  if (audioOn() && !inPreview(T.t)) liveTimer = setTimeout(() => { if (!playing && !vplay) ensurePreview(T.t).catch(() => {}); }, 400);
   if (F.inflight) { F.want = F.frame; return; }
   F.inflight = true;
   const sig = () => `${fxRev}`, sent = sig(), t0 = performance.now();

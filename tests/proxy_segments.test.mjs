@@ -249,7 +249,7 @@ test('SEG-8 미리 만들기·이어 채우기(D-129): 불러오면 첫 구간, 
   }
 });
 
-test('SEG-9 부분 구간(D-130): from 프레임부터 구간 끝까지 같은 프레임·같은 음성 위치, 구간 전체가 있으면 그것, 잘못된 from은 400', async () => {
+test('SEG-9 부분 구간(D-130): from 프레임부터 구간 끝 + 15프레임까지 같은 프레임·같은 음성 위치, 구간 전체가 있으면 그것, 잘못된 from은 400', async () => {
   const shots = { m: { id: 'seg9', proxy: mxf } };
   const cache = path.join(dir, 'http9');
   const srv = http.createServer((req, res) => serveProxy(req, res, shots.m, cache, { ffmpeg, ffprobe }));
@@ -257,7 +257,7 @@ test('SEG-9 부분 구간(D-130): from 프레임부터 구간 끝까지 같은 �
   const base = `http://127.0.0.1:${srv.address().port}/m`;
   try {
     const px = 80 * 46, src = gray(mxf), wavSrc = f32(wav);
-    for (const [i, from, want] of [[1, 120, 30], [2, 45, 15]]) { // 가운데 구간, 마지막(짧은) 구간
+    for (const [i, from, want] of [[1, 120, 45], [2, 45, 15]]) { // 가운데 구간(다음 구간 앞 15프레임까지, D-131), 마지막(짧은) 구간
       const [rv, ra] = await Promise.all(['v', 'a'].map((k) => fetch(`${base}?seg=${k}&i=${i}&stream=1&from=${from}`)));
       assert.equal(rv.status, 200);
       assert.equal(rv.headers.get('x-seg-from'), String(from));
@@ -305,7 +305,7 @@ test('SEG-10 화면이 떠난 구간은 자리를 내준다(D-130): 빠르게 �
   assert.equal(await c.done, null);
   const base = await again.done;
   assert.ok(base && await last.done);
-  assert.equal(gray(`${base}.v.mp4`).length / (80 * 46), 90, '다시 만든 부분 구간이 온전함');
+  assert.equal(gray(`${base}.v.mp4`).length / (80 * 46), 105, '다시 만든 부분 구간이 온전함');
   // 부분 구간 뒤에는 구간 전체를 채운다 → 부분 파일은 사라진다
   assert.ok(await requestSeg(ffmpeg, shot, info, sd, 0) && await requestSeg(ffmpeg, shot, info, sd, 1) && await requestSeg(ffmpeg, shot, info, sd, 2));
   assert.deepEqual(fs.readdirSync(sd).filter((f) => /.fd|.part./.test(f)), []);

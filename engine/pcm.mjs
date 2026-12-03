@@ -9,18 +9,20 @@ import { EngineError, requireTool, run } from './tools.mjs';
 // 자르기는 입력 -ss/-to(찾기)로 하지 않는다: 매트로스카는 음성 찾기가 목표를 넘어가(실측 -ss 0.5 → 첫 표본 0.556초) 표본 위치가 틀렸다.
 // 앞당겨 찾은 뒤(-ss 시작−10초, 빠름) 원래 PTS(-copyts) 그대로 atrim으로 자르고, 나온 표본 수를 원본 음성 시간축과 맞춰 본다(다르면 실패).
 const PREROLL_SEC = 10;
-async function trimPlan(file, start, end, streamIndex, signal) {
-  const tl = await audioTimeline(file, { streamIndex, signal });
+async function trimPlan(file, start, end, streamIndex, signal, timeline = null) {
+  const tl = timeline || await audioTimeline(file, { streamIndex, signal });
   const sr = tl.sample_rate, a0 = tl.start - tl.origin, a1 = tl.end - tl.origin;
   const i0 = Math.max(0, Math.round((start - a0) * sr)), i1 = Math.min(tl.samples, Math.round((end - a0) * sr));
   if (!(i1 > i0)) throw new EngineError('NO_AUDIO_IN_RANGE', `${start.toFixed(3)}~${end.toFixed(3)}초에는 원본 음성이 없습니다(음성은 ${a0.toFixed(3)}~${a1.toFixed(3)}초).`, 2);
-  const seek = Math.max(0, Math.min(start, a0) - PREROLL_SEC);
+  // 자를 첫 표본 10초 앞에서 찾는다. 예전 식(min(시작, 음성 첫 시각) − 10)은 늘 0이라 파일 처음부터 풀었다 — 30분 뒤쪽이면 2.8초(D-131)
+  const seek = Math.max(0, Math.max(start, a0) - PREROLL_SEC);
   // atrim 경계는 원래 PTS(초)로: 표본 i0·i1의 시각에서 1/4 표본 앞(초→표본 반올림이 어느 쪽이든 i0부터 i1 앞까지)
   const abs = (i) => (tl.start + (i - 0.25) / sr).toFixed(9);
   return {
-    args: ['-copyts', '-ss', seek.toFixed(6), '-noaccurate_seek'],
+    // 처음부터면 찾기를 하지 않는다: AAC(MP4)는 -ss 0이 첫 패킷(1024표본)을 건너뛰어 표본 수가 어긋났다(D-131)
+    args: seek > 0 ? ['-copyts', '-ss', seek.toFixed(6), '-noaccurate_seek'] : ['-copyts'],
     filter: ['-af', `atrim=start=${abs(i0)}:end=${abs(i1)}`],
-    startSec: a0 + i0 / sr, frames: i1 - i0, checked: tl.issue_count === 0,
+    startSec: a0 + i0 / sr, frames: i1 - i0, checked: tl.issue_count === 0 && !tl.pending,
   };
 }
 const checkFrames = (plan, n) => {
@@ -32,13 +34,14 @@ export async function audioStartSec(file, { streamIndex = 0, signal } = {}) {
   return tl.start - tl.origin;
 }
 
-export async function decodePcm(file, { start = null, end = null, streamIndex = 0, signal } = {}) {
+// timeline(미리듣기만): 이미 아는 음성 시간축(audioTimelineFast). 없으면 전체 검사
+export async function decodePcm(file, { start = null, end = null, streamIndex = 0, signal, timeline = null } = {}) {
   const ffmpeg = requireTool('ffmpeg');
   // 채널 수와 샘플레이트를 바꾸지 않는다(-ac/-ar 지정 없음)
   const probe = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', `a:${streamIndex}`, '-show_entries', 'stream=sample_rate,channels', '-of', 'csv=p=0', file]);
   const [sr, ch] = probe.stdout.trim().split(',').map(Number);
   if (!sr || !ch) throw new EngineError('NO_AUDIO', '음성 스트림을 찾을 수 없습니다.', 3);
-  const plan = start != null ? await trimPlan(file, start, end, streamIndex, signal) : null;
+  const plan = start != null ? await trimPlan(file, start, end, streamIndex, signal, timeline) : null;
   const r = await run(ffmpeg, ['-v', 'error', '-nostdin', ...(plan?.args || []), '-i', file, '-map', `0:a:${streamIndex}`, ...(plan?.filter || []), '-f', 'f32le', '-c:a', 'pcm_f32le', '-'], { binary: true, signal });
   if (r.code !== 0) throw new EngineError('DECODE_FAILED', `음성 디코드 실패: ${r.stderr.slice(-300)}`, 5);
   const all = new Float32Array(r.stdout.buffer.slice(r.stdout.byteOffset, r.stdout.byteOffset + r.stdout.length));

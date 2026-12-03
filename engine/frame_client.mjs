@@ -72,6 +72,8 @@ export function createFramePreviewClient({ budgetBytes = previewCacheBudget(), t
     frame,
     // key: 대상 프레임 결과 키(frame()이 돌려준 key) — 작업자가 다른 프레임이면 STALE로 거절한다
     scope: (which, kind, key = null) => call({ type: 'scope', which, kind, key }, 'scope'),
+    // 재생용 흔들림 보정 값(D-131, video_render.stabLivePlan)
+    stab: (project, info) => call({ type: 'stab', project: { ...project, history: [] }, info }, 'stab'),
     stats: async () => ({ client: { ...stats }, worker: worker ? await call({ type: 'stats' }, 'stats') : null }),
     // 파일 전환·취소: 기다리는 요청은 버리고 진행 중인 요청의 ffmpeg는 끊는다. clearCache면 캐시도 비운다
     cancel() {

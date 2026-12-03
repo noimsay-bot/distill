@@ -28,14 +28,35 @@ async function countVideoPackets(ffprobe, file) {
   const r = await run(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file]);
   return parseInt(r.out, 10) || 0; // mov는 "4938," 처럼 끝에 쉼표가 붙는다(Number면 0이 되어 실제 P2 묶음이 늘 실패했다)
 }
+// 원본 확인(SHA-256)은 파일 전체를 읽는다(카메라 파일 14GB면 몇 분). 그동안 사용자가 옮기거나 재생하면 같은 디스크를 두고 다퉈 화면이 늦어지므로,
+// 사용자 요청(미리듣기·프레임·재생 구간)을 만드는 동안과 그 직후 잠깐은 읽기를 멈춘다(D-131). 읽는 내용·결과는 같다.
+// 렌더·저장처럼 확인을 기다리는 일이 있으면(urgent) 멈추지 않는다
+const USER_HOLD_MAX_MS = 8000, USER_QUIET_MS = 1000;
+const gate = { holds: 0, until: 0, urgent: 0 };
+export const hashGate = {
+  // 사용자 요청 시작. 돌려준 함수를 부르면 끝(오래 열린 연결이 확인을 끝없이 막지 않게 상한을 둔다)
+  hold() {
+    gate.holds++;
+    let off = false;
+    const release = () => { if (off) return; off = true; clearTimeout(timer); gate.holds--; gate.until = Date.now() + USER_QUIET_MS; };
+    const timer = setTimeout(release, USER_HOLD_MAX_MS);
+    timer.unref();
+    return release;
+  },
+  async urgent(promise) { gate.urgent++; try { return await promise; } finally { gate.urgent--; } },
+  blocked: () => !gate.urgent && (gate.holds > 0 || Date.now() < gate.until),
+  // 사용자 조작이 잠잠해질 때까지 기다린다(늦어도 maxMs 뒤에는 나아간다 — 쉬지 않고 조작해도 뒤의 일이 끝나게)
+  async turn(maxMs = 15000) { const t = Date.now(); while (hashGate.blocked() && Date.now() - t < maxMs) await new Promise((r) => setTimeout(r, 100)); },
+};
 // 진행률을 알리며 SHA-256(큰 작업 파일 확인 — 화면에 "확인 중 n%")
-function sha256WithProgress(file, onFraction) {
+export function sha256WithProgress(file, onFraction = () => {}) {
   const size = fs.statSync(file).size || 1;
   let done = 0;
   return new Promise((resolve, reject) => {
     const h = crypto.createHash('sha256');
-    fs.createReadStream(file, { highWaterMark: 1 << 22 })
-      .on('data', (d) => { h.update(d); done += d.length; onFraction(done / size); })
+    const s = fs.createReadStream(file, { highWaterMark: 1 << 22 });
+    let free = 0; // 오래 기다린 뒤에는 이만큼(바이트)은 쉬지 않고 읽는다
+    s.on('data', (d) => { h.update(d); done += d.length; onFraction(done / size); if (free > 0) free -= d.length; else if (hashGate.blocked()) { s.pause(); hashGate.turn().then(() => { if (hashGate.blocked()) free = 1 << 28; s.resume(); }); } })
       .on('error', reject)
       .on('end', () => resolve(h.digest('hex')));
   });

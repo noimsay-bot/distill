@@ -102,13 +102,13 @@ test('인터레이스 재생: TFF/BFF의 첫 기록 필드만 표시, 반대 시
 
 test('보정 재생 캔버스는 저해상도 원본 프록시 크기로 다시 축소하지 않음', () => {
   const text = fs.readFileSync(new URL('../app/public/restore.js', import.meta.url), 'utf8');
-  const body = text.slice(text.indexOf('function drawRec() {'), text.indexOf('// ---------------------------------------------------------------- 재생용 보정 미리보기 영상'));
+  const body = text.slice(text.indexOf('function drawRec('), text.indexOf('// ---------------------------------------------------------------- 재생용 보정 미리보기 영상'));
   const source = { readyState: 2, videoWidth: 640, videoHeight: 360, currentTime: 0 };
   const pv = { readyState: 2, videoWidth: 1280, videoHeight: 720 };
   let drawn;
   const canvas = { width: 640, height: 360, getContext: () => ({ drawImage: (...args) => { drawn = args; } }) };
   const viewer = { clientWidth: 668, clientHeight: 376, style: { aspectRatio: '16/9' } };
-  const env = { srcVideo: source, pvVideo: pv, devicePixelRatio: 1, effectsOn: () => true, pvFollow: () => '', setRecLive() {}, $: (id) => ({ recVideo: canvas, pviewer: viewer, viewer })[id] };
+  const env = { srcVideo: source, pvVideo: pv, devicePixelRatio: 1, effectsOn: () => true, heavyFx: () => true, pvFollow: () => '', setRecLive() {}, $: (id) => ({ recVideo: canvas, pviewer: viewer, viewer })[id] };
   vm.runInNewContext(`${body}; drawRec();`, env);
   assert.equal(canvas.width, 1280);
   assert.equal(canvas.height, 720);

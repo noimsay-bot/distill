@@ -13,7 +13,7 @@
   const KEEP_BEHIND = 30, KEEP_AHEAD = 90, MAX_SPAN = 150; // 초
   const AHEAD = 2;
   const STEP = 15, NEAR = 45; // 프레임: 부분 구간 시작 단위, 받는 중인 것을 그대로 기다릴 거리
-  const TAIL = 0.35; // 초: 구간 끝이 이보다 가까우면 바로 뒤 구간도 같이 — 브라우저는 뒤 프레임이 몇 개 더 와야 화면을 낸다
+  const TAIL = 0.35; // 초: 구간 끝이 이보다 가까우면 바로 뒤 구간도 — 브라우저는 뒤 프레임이 몇 개 더 와야 화면을 낸다(부분 구간은 뒤 프레임이 들어 있다)
   const SNAP = 0.1; // 초: 받은 범위 바로 앞으로 옮기면 크롬은 기다리지 않고 범위의 첫 프레임(다른 프레임)을 보인다
   const players = new WeakMap();
 
@@ -147,8 +147,13 @@
       sb.appendWindowStart = 0; sb.appendWindowEnd = Infinity;
       if (kind === 'v') { sb.timestampOffset = this.at(i, from); return; }
       const a = this.m.audio;
-      sb.appendWindowStart = this.at(i, from);
-      sb.appendWindowEnd = i + 1 < this.m.segs ? this.t0(i + 1) : this.m.duration + 1;
+      // 부분 구간은 다음 구간 앞부분(part_over)까지 들어 있다. 영상은 다음 구간을 붙일 때 그것으로 바뀌지만, 소리는 바꾸지 않고 그 끝에서 이어 붙인다 —
+      // 재생 중에 겹친 소리를 다음 구간 것으로 바꾸면 크롬이 소리를 3.5~11ms 밀어 냈다(녹음해 확인, D-131)
+      const t0 = this.t0(i), b = sb.buffered;
+      let start = this.at(i, from);
+      if (!from) for (let n = 0; n < b.length; n++) if (b.start(n) < t0 - 0.05 && b.end(n) > t0 && b.end(n) < this.at(i, (this.m.part_over || 0) + 3)) start = b.end(n);
+      sb.appendWindowStart = start;
+      sb.appendWindowEnd = i + 1 < this.m.segs ? this.at(i + 1, from ? this.m.part_over || 0 : 0) : this.m.duration + 1;
       sb.timestampOffset = Math.max(this.at(i, from) - a.margin, a.first) - a.delay;
     }
     // 흘려받는 구간 붙이기: 앞부분 → 조각마다. 중간에 끊기면 붙인 것을 지우고 다 만든 파일을 한 번에 받아 붙인다
@@ -213,6 +218,7 @@
           this.queued.delete(`${op.kind}${op.i}`);
           await this.evict(kind, false);
           this.maybeEnd();
+          if (this.video.seeking) this.tick(); // 이 구간만으로 화면이 나오지 않으면(구간 끝) 바로 뒤 구간을
         }
       } catch (e) { this.fail(e); }
       this.busy[kind] = false;
@@ -274,7 +280,7 @@
       // 구간 끝 가까이 또는 재생 중이면 다음 구간들. 재생 중 남은 것이 2초가 안 되면 바로 뒤 구간은 지금 구간과 함께 만든다(ahead 0)
       const left = this.left(i);
       // 지금 위치가 이미 보이면 뒤 구간도 만드는 중에 흘려받는다(미리 받던 것은 다 될 때까지 붙일 수 없다)
-      if (left < TAIL) this.want(i + 1, 0);
+      if (left < TAIL && this.have.v.has(i)) this.want(i + 1, 0);
       else if (!v.paused && left < 2 && this.buffered('v', v.currentTime) && (!this.m.audio || this.buffered('a', v.currentTime))) this.want(i + 1, 0);
       if (!v.paused || left < 1.5) for (let n = 1; n <= AHEAD; n++) this.want(i + n, null, n === 1 && !v.paused && left < 2 ? 0 : n);
     }

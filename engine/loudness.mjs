@@ -43,10 +43,11 @@ const TP_H = Array.from({ length: TP_L }, (_, p) => {
   const sum = ph.reduce((x, y) => x + y, 0);
   return ph.map((v) => v / sum);
 });
+const TP_GAIN = Math.max(1, ...TP_H.map((h) => h.reduce((s, v) => s + Math.abs(v), 0))) * 1.0001; // 보간이 키울 수 있는 최대 배수(반올림 여유)
 // 샘플마다 [i, i+1) 사이 봉우리(샘플 값과 보간한 세 점 중 가장 큰 절댓값) — 봉우리 제한(audio.mjs limitPeaks)과 같은 검출
-export function interSamplePeaks(x) {
-  const out = new Float32Array(x.length);
-  for (let i = 0; i < x.length; i++) {
+export function interSamplePeaks(x, from = 0, to = x.length) {
+  const out = new Float32Array(to - from);
+  for (let i = from; i < to; i++) {
     let peak = Math.abs(x[i]);
     for (let p = 1; p < TP_L; p++) {
       let s = 0;
@@ -57,13 +58,22 @@ export function interSamplePeaks(x) {
       const as = Math.abs(s);
       if (as > peak) peak = as;
     }
-    out[i] = peak;
+    out[i - from] = peak;
   }
   return out;
 }
 function truePeak(x) {
+  // 최댓값만 필요하므로, 보간해도 지금까지의 최댓값을 넘을 수 없는 덩이는 건너뛴다(|보간값| ≤ 주변 최대 × 계수 절댓값 합). 결과는 전부 계산한 것과 같다
+  const B = 64;
   let peak = 0;
-  for (const v of interSamplePeaks(x)) if (v > peak) peak = v;
+  for (let a = 0; a < x.length; a += B) {
+    const b = Math.min(x.length, a + B), lo = Math.max(0, a - TP_HALF), hi = Math.min(x.length, b + TP_HALF);
+    let m = 0;
+    for (let i = lo; i < hi; i++) { const v = Math.abs(x[i]); if (v > m) m = v; }
+    if (m * TP_GAIN <= peak) continue;
+    const ps = interSamplePeaks(x, a, b);
+    for (let i = 0; i < ps.length; i++) if (ps[i] > peak) peak = ps[i];
+  }
   return peak;
 }
 

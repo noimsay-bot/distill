@@ -104,6 +104,18 @@ test('흔들림 API: 비활성 기본값 → 비동기 분석 → 설정·경로
   const plan = await call('/api/restore/stab/plan', {});
   assert.equal(plan.status, 200);
   assert.ok(plan.body.points.length > 0 && plan.body.crop_pct <= s.params.max_crop + .01);
+  // 재생하면서 바로 그리는 값(D-131) = 렌더와 같은 계획, 가벼운 응답에는 큰 분석 배열이 없다
+  const live = await fetch(`${base}/api/restore/stab-live`), head = JSON.parse(live.headers.get('x-stab')), corr = new Float32Array(await live.arrayBuffer());
+  assert.equal(live.status, 200);
+  const { stabPlan } = await import('../engine/video_render.mjs');
+  const st0 = (await call('/api/restore/state')).body.project, f0 = st0.clips[0].filters.find((f) => f.id === 'stabilize'), want = stabPlan(f0.params.analysis, f0.params, st0.masks.find((m) => m.id === 'head1'), f0.params.analysis.width, f0.params.analysis.height);
+  const step = want.units === 'field' ? 2 : 1;
+  assert.equal(head.frames * 4, corr.length);
+  assert.equal(head.zoom, want.zoom);
+  for (let i = 0; i < head.frames; i++) for (let k = 0; k < 4; k++) assert.equal(corr[i * 4 + k], Math.fround(want.corr[i * step][k]));
+  assert.ok(f0.params.analysis.motion.length > 0);
+  const slim = await (await fetch(`${base}/api/restore/state?light=1`)).json();
+  assert.equal(slim.project.clips[0].filters.find((f) => f.id === 'stabilize').params.analysis.motion, undefined);
   const frame = await call('/api/restore/frame', { frame: 5 });
   assert.equal(frame.status, 200);
   assert.ok(frame.body.frame.steps.some((x) => x.startsWith('nrs-stabilize-4'))); // 새 프로젝트 기본 = v4(D-096 — 예전 v2·v3 프로젝트는 그대로)
@@ -459,6 +471,14 @@ test('M1-gui 설정 → 미리듣기(A/B 3종) → 렌더 → 원본 불변', as
   assert.equal(set.body.project.clips[0].filters[0].enabled, true);
 
   const pv = await call('/api/restore/preview', { start: 0, duration: 6 });
+  // 이어 듣기의 다음 창(D-131)은 지금 듣는 미리듣기를 바꾸지 않고 따로 받는다
+  const wavOf = async (q) => Buffer.from(await (await fetch(`${base}/api/restore/audio/orig${q}`)).arrayBuffer());
+  const now0 = await wavOf(''), nx = await call('/api/restore/preview', { start: 6, duration: 2, quick: true, next: true });
+  assert.equal(nx.status, 200);
+  assert.ok(Math.abs(nx.body.preview.start - 6) < 0.001 && nx.body.project === undefined);
+  assert.ok((await wavOf('')).equals(now0));
+  assert.ok((await wavOf('?next')).length < now0.length);
+  assert.equal((await call('/api/restore/state')).body.preview.made_at, pv.body.preview.made_at);
   assert.equal(pv.status, 200, JSON.stringify(pv.body));
   assert.equal(pv.body.preview.active, true);
   assert.equal(pv.body.preview.files, undefined, '내부 경로가 화면에 노출됨');

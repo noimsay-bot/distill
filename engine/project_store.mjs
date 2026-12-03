@@ -143,8 +143,8 @@ export function loadProject(file) {
   return p;
 }
 
-// 원본 확인: 없어짐/크기·시각 변경/해시 변경
-export async function validateProject(project, { deep = true } = {}) {
+// 원본 확인: 없어짐/크기·시각 변경/해시 변경. hash: 파일 SHA-256을 읽는 함수(뒤에서 확인할 때 사용자 조작에 양보하는 읽기)
+export async function validateProject(project, { deep = true, hash = sha256File } = {}) {
   checkSchema(project);
   const issues = [];
   for (const s of project.sources) {
@@ -165,13 +165,13 @@ export async function validateProject(project, { deep = true } = {}) {
       continue;
     }
     if (deep) {
-      const h = await sha256File(s.path);
+      const h = await hash(s.path);
       if (h !== s.sha256) issues.push({ code: 'SOURCE_CHANGED', source_id: s.id, message: `원본 SHA-256이 다릅니다: ${s.path}` });
     }
     if (s.audio) {
       let ast;
       try { ast = fs.statSync(s.audio.path); } catch { issues.push({ code: 'SOURCE_MISSING', source_id: s.id, message: `원본 음성(작업용 파일)을 찾을 수 없습니다: ${s.audio.path}` }); continue; }
-      if (ast.size !== s.audio.size || (deep && (await sha256File(s.audio.path)) !== s.audio.sha256)) issues.push({ code: 'SOURCE_CHANGED', source_id: s.id, message: `원본 음성(작업용 파일)이 바뀌었습니다: ${s.audio.path}` });
+      if (ast.size !== s.audio.size || (deep && (await hash(s.audio.path)) !== s.audio.sha256)) issues.push({ code: 'SOURCE_CHANGED', source_id: s.id, message: `원본 음성(작업용 파일)이 바뀌었습니다: ${s.audio.path}` });
     }
   }
   return { ok: issues.length === 0, issues };
