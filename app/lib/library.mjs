@@ -19,28 +19,37 @@ import { rememberProbe } from './probe_memo.mjs';
 
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.mxf', '.mts', '.m2ts', '.avi', '.mkv', '.m4v', '.3gp']);
 const UNSUPPORTED_EXT = { '.insv': 'Insta360 360° 원본입니다. Insta360 Studio에서 MP4로 내보낸 파일을 넣으세요.', '.360': 'GoPro MAX 360° 원본입니다. GoPro Player에서 MP4로 내보낸 파일을 넣으세요.' };
+const samePath = (a, b) => { const x = path.resolve(a), y = path.resolve(b); return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y; };
 const PROXY_EXT = new Set(['.lrv', '.lrf', '.thm']);
 
 const sha = (s) => crypto.createHash('sha1').update(s).digest('hex');
 
-// P2 CONTENTS 폴더 찾기: 선택한 폴더가 CONTENTS거나, 그 아래 CONTENTS가 있으면
+// P2 CONTENTS 폴더 찾기: 선택한 폴더가 CONTENTS거나, 그 아래 CONTENTS가 있거나, 카드 안 폴더(CONTENTS의 VIDEO·AUDIO·PROXY 등)면
+// 카드 안 폴더를 일반 폴더로 읽으면 영상 MXF만 잡혀 소리(AUDIO의 채널별 MXF)가 없고 파일마다 ffprobe를 돌렸다(66클립 20초, D-132)
+const P2_SUB = new Set(['video', 'audio', 'clip', 'proxy', 'icon', 'voice']);
 export function findP2Contents(dir) {
   const d = path.resolve(dir);
   if (fs.existsSync(path.join(d, 'CLIP')) && fs.existsSync(path.join(d, 'VIDEO'))) return d;
   const c = path.join(d, 'CONTENTS');
   if (fs.existsSync(path.join(c, 'CLIP'))) return c;
+  const up = path.dirname(d);
+  if (P2_SUB.has(path.basename(d).toLowerCase()) && fs.existsSync(path.join(up, 'CLIP')) && fs.existsSync(path.join(up, 'VIDEO'))) return up;
   return null;
 }
+// 카드 자체(CONTENTS)이거나 그 안인지 — 이 폴더의 MXF는 카드 클립으로만 읽는다
+const inCard = (dir, contents) => !!contents && (path.resolve(dir) === contents || path.dirname(path.resolve(dir)) === contents);
 
 // 카메라 폴더의 영상 파일을 미리 병렬로 검사해 둔다(6개씩, 비동기). 아래 동기 probe()는 여기서 꺼내 쓴다.
 // 하나씩 동기로 검사하면 파일 수만큼 서버 전체가 멈췄다(파일당 약 0.1~0.2초).
 const probeCache = new Map(); // 경로 → ffprobe JSON | null
 export function prefetchProbes(dirs, { shallow = false } = {}) {
-  return prefetchFiles(dirs.flatMap((d) => (d && fs.existsSync(d) ? (shallow ? shallowFiles(path.resolve(d)) : walk(path.resolve(d))) : [])));
+  return prefetchFiles(dirs.filter((d) => d && !inCard(d, findP2Contents(d))).flatMap((d) => (fs.existsSync(d) ? (shallow ? shallowFiles(path.resolve(d)) : walk(path.resolve(d))) : [])));
 }
 // 파일 목록을 직접(파일 선택창에서 고른 것)
 export async function prefetchFiles(list) {
-  const files = list.filter((f) => VIDEO_EXT.has(path.extname(f).toLowerCase()) && !probeCache.has(f));
+  const p2Dir = new Map(); // 카드 안 파일은 카드 XML로 읽으므로 ffprobe가 필요 없다
+  const inP2 = (f) => { const d = path.dirname(path.resolve(f)); if (!p2Dir.has(d)) p2Dir.set(d, inCard(d, findP2Contents(d))); return p2Dir.get(d); };
+  const files = list.filter((f) => VIDEO_EXT.has(path.extname(f).toLowerCase()) && !probeCache.has(f) && !inP2(f));
   let next = 0;
   const worker = async () => {
     for (let i = next++; i < files.length; i = next++) {
@@ -180,7 +189,7 @@ export class Library {
     if (contents) this.addP2(contents, keep);
     // P2가 아닌 파일(같은 메모리카드 안의 다른 폴더)도 함께 찾는다. CONTENTS 자체를 고른 경우는 제외(P2 내부 파일 중복 방지)
     // 소스 브라우저 미리보기(shallow)에서 P2 카드를 고르면 카드 클립만 보인다(EDIUS 소스 브라우저와 같게)
-    if (resolved !== contents && !(shallow && contents)) this.addFiles(resolved, !!contents, { keep, shallow });
+    if (!inCard(resolved, contents) && !(shallow && contents)) this.addFiles(resolved, !!contents, { keep, shallow });
     // 고른 클립이 모두 이미 빈에 있으면 오류가 아니다(아무것도 더하지 않음)
     if (this.shots.length === before && !this.unsupported.length && !(keep && [...keep].every((k) => this.hasKey(k))))
       throw new Error('영상 파일을 찾지 못했습니다. P2 카드의 CONTENTS 폴더나 카메라 폴더를 선택하세요.');
@@ -191,12 +200,14 @@ export class Library {
     return this.shots.some((s) => s.key === key);
   }
 
-  addP2(contents, keep = null) {
+  // files: 이 영상 파일들이 든 클립만(연결 클립은 한 조각만 골라도 전체)
+  addP2(contents, keep = null, files = null) {
     const card = new P2Card(contents).load();
     let added = 0;
     for (const s of card.shots) {
       const key = `p2:${card.id}:${s.name}`;
       if ((keep && !keep.has(key)) || this.hasKey(key)) continue;
+      if (files && !s.parts.some((p) => files.some((f) => samePath(card.videoPath(p.name), f)))) continue;
       added++;
       const id = this.uniqueId(s.name);
       const shot = {
@@ -244,10 +255,13 @@ export class Library {
     const list = paths.map((p) => path.resolve(p));
     const byDir = new Map();
     for (const f of list) { const d = path.dirname(f); if (!byDir.has(d)) byDir.set(d, []); byDir.get(d).push(f); }
-    for (const [d, files] of byDir) this.addFiles(d, false, { list: files });
+    for (const [d, files] of byDir) {
+      // 카드 안의 영상 파일을 고르면 그 카드 클립(채널별 음성·카메라 프록시 포함)으로 넣는다(D-132)
+      const contents = findP2Contents(d);
+      if (inCard(d, contents)) this.addP2(contents, null, files); else this.addFiles(d, false, { list: files });
+    }
     this.shots.sort((a, b) => (a.shootStart || '').localeCompare(b.shootStart || '') || a.id.localeCompare(b.id));
-    const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
-    return list.map((f) => this.shots.find((s) => s.source === 'file' && s.files.some((x) => same(path.resolve(x), f)))).filter((s, i, a) => s && a.indexOf(s) === i);
+    return list.map((f) => this.shots.find((s) => (s.source === 'file' ? s.files : s.video.map((v) => v.file)).some((x) => samePath(x, f)))).filter((s, i, a) => s && a.indexOf(s) === i);
   }
 
   addFiles(dir, insideP2, { keep = null, shallow = false, list = null } = {}) {

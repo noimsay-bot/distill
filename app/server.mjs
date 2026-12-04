@@ -19,6 +19,7 @@ import { listDir, listRoots } from './lib/folder_tree.mjs';
 import { DATA_DIR, FFMPEG, FFPROBE, MELT, SETTINGS_FILE, SHOTCUT, SHOTCUT_DIR } from './lib/paths.mjs';
 import { buildProject, exportXdcam } from './lib/project.mjs';
 import { createRestoreService } from './lib/restore_api.mjs';
+import { hashGate } from './lib/restore_source.mjs';
 import { linkRestored, restoredPreview, restoredShot, shotsForSource } from './lib/restored_clip.mjs';
 import { DEFAULT_PRESET, checkSupported, describePreset, ffmpegCaps, finalizeArgs, finalizeMxf, presetArgs, validatePreset, verifyExport } from './lib/export_preset.mjs';
 import { sha256File } from '../engine/hash.mjs';
@@ -748,6 +749,7 @@ const server = http.createServer(async (req, res) => {
     // 브라우저가 못 여는 형식(ProRes·10bit 4:2:2 등)이면 미리보기용 H.264를 만들어 보낸다(표시 전용)
     if (proxy && state.lib) {
       const shot = state.lib.shot(proxy[1]);
+      res.once('close', hashGate.hold()); // 재생할 것을 만드는 동안 원본 확인·미리 준비는 쉰다(D-132)
       return serveProxy(req, res, shot, path.join(DATA_DIR, 'preview'), { ffmpeg: FFMPEG, ffprobe: FFPROBE });
     }
     send(res, 404, { error: 'not found' });

@@ -2,7 +2,7 @@
 // 캐시는 표시·분석 재사용 전용이다 — 렌더(최종 출력)는 이 캐시를 쓰지 않고 원본을 다시 디코드한다.
 import { spawn } from 'node:child_process';
 import { EngineError, requireTool } from './tools.mjs';
-import { cfrSeekArgs } from './video_render.mjs';
+import { cfrSeekArgs, pngColorArgs } from './video_render.mjs';
 
 // ---------------------------------------------------------------- 바이트 상한 LRU
 // 항목마다 크기(바이트)를 받아 합이 budget을 넘으면 가장 오래 안 쓴 것부터 버린다. 종류(kind)별 hit/miss·바이트를 센다.
@@ -121,18 +121,10 @@ export class DecoderSession {
 }
 
 // ---------------------------------------------------------------- 표시용 PNG: 임시 파일 없이 파이프로(rawToPng와 같은 ffmpeg 인수·같은 PNG 바이트)
-function colorArgs(v) {
-  const a = [];
-  if (v.color_primaries) a.push('-color_primaries', v.color_primaries);
-  if (v.color_transfer) a.push('-color_trc', v.color_transfer);
-  if (v.color_space) a.push('-colorspace', v.color_space);
-  if (v.color_range) a.push('-color_range', v.color_range);
-  return a;
-}
 export function rawToPngBuffer(buf, f, v, size = null, { signal } = {}) {
   return new Promise((resolve, reject) => {
     const scale = size && (size.width !== f.width || size.height !== f.height) ? ['-vf', `scale=${size.width}:${size.height}:flags=area`] : [];
-    const p = spawn(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', '-f', 'rawvideo', '-pix_fmt', f.pixFmt, '-s', `${f.width}x${f.height}`, ...colorArgs(v), '-i', 'pipe:0', ...scale, '-frames:v', '1', '-compression_level', '1', '-f', 'image2pipe', '-c:v', 'png', 'pipe:1'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], signal });
+    const p = spawn(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', '-f', 'rawvideo', '-pix_fmt', f.pixFmt, '-s', `${f.width}x${f.height}`, ...pngColorArgs(v), '-i', 'pipe:0', ...scale, '-frames:v', '1', '-compression_level', '1', '-f', 'image2pipe', '-c:v', 'png', 'pipe:1'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], signal });
     const out = [];
     let err = '';
     p.stdout.on('data', (d) => out.push(d));
@@ -151,7 +143,7 @@ export class PngPipe {
   constructor(f, v, size = null) {
     this.waiters = []; this.acc = Buffer.alloc(0); this.dead = false; this.err = '';
     const scale = size && (size.width !== f.width || size.height !== f.height) ? ['-vf', `scale=${size.width}:${size.height}:flags=area`] : [];
-    this.p = spawn(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', '-probesize', '32', '-f', 'rawvideo', '-pix_fmt', f.pixFmt, '-s', `${f.width}x${f.height}`, ...colorArgs(v), '-i', 'pipe:0', ...scale, '-threads', '1', '-compression_level', '1', '-flush_packets', '1', '-f', 'image2pipe', '-c:v', 'png', 'pipe:1'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.p = spawn(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', '-probesize', '32', '-f', 'rawvideo', '-pix_fmt', f.pixFmt, '-s', `${f.width}x${f.height}`, ...pngColorArgs(v), '-i', 'pipe:0', ...scale, '-threads', '1', '-compression_level', '1', '-flush_packets', '1', '-f', 'image2pipe', '-c:v', 'png', 'pipe:1'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.p.stdout.on('data', (d) => this.#take(d));
     this.p.stderr.on('data', (d) => (this.err = (this.err + d).slice(-2000)));
     this.p.stdin.on('error', () => {});

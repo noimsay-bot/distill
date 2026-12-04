@@ -57,7 +57,7 @@ export async function probeSegSource(ffprobe, shot) {
   // 파일마다 ffprobe 한 번(D-129 — 예전에는 영상·음성을 따로 두 번, 시작만 각 약 1초). 불러올 때 돌린 결과가 있으면 그것을 쓴다
   const q = async (f) => recallProbe(f) || run(ffprobe, ['-v', 'error', '-show_entries', 'stream=index,codec_type,codec_name,profile,r_frame_rate,avg_frame_rate,time_base,start_time,start_pts,duration,nb_frames,sample_rate:stream_disposition=attached_pic:format=duration,start_time', '-of', 'json', f]).then((r) => (r.code === 0 ? JSON.parse(r.out || '{}') : null));
   const first = (j, type) => j?.streams?.find((x) => x.codec_type === type && !x.disposition?.attached_pic);
-  const vj = await q(shot.proxy);
+  const [vj, aj] = await Promise.all([q(shot.proxy), shot.audio ? q(shot.audio) : null]);
   const v = first(vj, 'video');
   let info = null;
   const fps = frac(v?.r_frame_rate), avg = frac(v?.avg_frame_rate), tb = frac(v?.time_base);
@@ -69,7 +69,7 @@ export async function probeSegSource(ffprobe, shot) {
     const s0 = Number.isFinite(Number(v.start_time)) ? Number(v.start_time) : 0;
     let audio = null;
     if (shot.audio) {
-      const a = first(await q(shot.audio), 'audio');
+      const a = first(aj, 'audio');
       // 따로 받은 음성은 예전 전체 프록시처럼 그 파일의 시작 = 영상 시작으로 맞춘다
       if (a) audio = { input: 1, base: Number(a.start_time) || 0, first: 0, sr: Number(a.sample_rate) };
     } else {
@@ -79,7 +79,7 @@ export async function probeSegSource(ffprobe, shot) {
     }
     if (frames > 0) {
       const segFrames = Math.max(1, Math.round(SEG_SEC * fps[0] / fps[1]));
-      info = { fps, tb, s0pts, s0, frames, segFrames, segs: Math.ceil(frames / segFrames), audio, lead: intraOnly(v) ? SEEK_LEAD_INTRA_SEC : SEEK_LEAD_SEC };
+      info = { fps, tb, s0pts, s0, frames, segFrames, segs: Math.ceil(frames / segFrames), audio, lead: intraOnly(v) ? SEEK_LEAD_INTRA_SEC : SEEK_LEAD_SEC, sliceDec: v.codec_name === 'h264' && /intra/i.test(v.profile || '') };
     }
   }
   probeCache.set(k, info);
@@ -106,7 +106,7 @@ function ptsBound(info, k) {
 }
 
 // from > 0: 구간 i의 from번째 프레임부터 끝까지만(부분 구간, D-130). 나머지 규칙은 같다
-export function segArgs(shot, info, i, vOut, aOut, from = 0) {
+export function segArgs(shot, info, i, vOut, aOut, from = 0, pace = false) {
   const sec = (f) => (f * info.fps[1]) / info.fps[0];
   const k0 = i * info.segFrames + from, k1 = Math.min(info.frames, (i + 1) * info.segFrames + (from ? PART_OVER : 0));
   const t0 = sec(k0), t1 = sec(k1);
@@ -116,7 +116,11 @@ export function segArgs(shot, info, i, vOut, aOut, from = 0) {
   const a = info.audio;
   // MXF는 스트림 정보가 머리글에 있다 — 앞 5MB를 다 풀어 보는 기본 탐색 대신 0.5MB만(D-131, 시작 약 0.15초 빠름)
   const probe = /\.mxf$/i.test(shot.proxy) ? ['-probesize', '500000'] : [];
-  const args = ['-v', 'error', '-nostdin', '-y', '-copyts', ...probe, '-ss', ss.toFixed(6), '-i', shot.proxy];
+  // P2 AVC-Intra의 부분 구간(옮긴 뒤 첫 화면, D-132): 프레임을 여러 장 모아 푸는 대신 한 장을 조각으로 나눠 풀고, 음성이 다른 파일이면
+  // 영상은 음성 여유만큼 앞에서 풀지 않는다 → 첫 조각 0.53 → 0.40초(나오는 프레임은 같음)
+  const quick = from > 0 && info.sliceDec;
+  const vss = quick && a?.input !== 0 ? Math.max(0, t0 - 0.05) : ss;
+  const args = ['-v', 'error', '-nostdin', '-y', '-copyts', ...(quick ? ['-thread_type', 'slice'] : []), ...(pace ? ['-readrate', '2', '-readrate_initial_burst', '1.2'] : []), ...probe, '-ss', vss.toFixed(6), '-i', shot.proxy];
   if (a) {
     if (a.input === 1) args.push('-ss', ss.toFixed(6), '-i', shot.audio);
     const as = Math.max(t0 - AUDIO_MARGIN_SEC, a.first), ae = t1 + AUDIO_MARGIN_SEC;
@@ -128,10 +132,11 @@ export function segArgs(shot, info, i, vOut, aOut, from = 0) {
   // 영상 조각은 0.1초(D-131 — 0.5초 키프레임 묶음이 다 차기를 기다리지 않고 첫 화면, 프레임은 같음).
   // -flush_packets 1: 조각마다 바로 파일에 — 만드는 중 흘려보내기(D-108)가 쓴 만큼 읽는다(내용은 같음)
   const frag = ['-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-flush_packets', '1', '-f', 'mp4'];
-  args.push('-filter_complex', fc.join(';'), '-map', '[v]', '-c:v', 'libx264', '-preset', shot.displayFilter ? 'veryfast' : 'ultrafast', '-profile:v', 'high', '-bf', '0',
+  args.push('-filter_complex', fc.join(';'), '-map', '[v]', '-c:v', 'libx264', '-preset', 'ultrafast', '-profile:v', 'high', '-bf', '0',
     '-threads', String(THREADS),
     // 부분 구간은 곧 구간 전체로 바뀌는 임시 파일: 인코더가 뒤 프레임을 모으며 기다리지 않게(크기만 커지고 화질은 낮아지지 않음)
-    ...(from ? ['-rc-lookahead', '0'] : []), '-crf', shot.displayFilter ? '15' : '24', ...(shot.displayFilter ? ['-color_range', 'tv'] : []), '-g', String(PART_STEP), '-fps_mode', 'passthrough', '-an', '-write_tmcd', '0', '-frag_duration', '100000', ...frag, vOut);
+    ...(from ? ['-rc-lookahead', '0'] : []), ...(quick ? ['-x264-params', 'sliced-threads=1:sync-lookahead=0'] : []), '-crf', shot.displayFilter ? '16' : '24', // 원본에서 만드는 비교용(D-132): veryfast·15와 화질이 같고(PSNR 40.3 → 40.5dB) CPU는 약 절반, 파일은 약 1.4배
+    ...(shot.displayFilter ? ['-color_range', 'tv'] : []), '-g', String(PART_STEP), '-fps_mode', 'passthrough', '-an', '-write_tmcd', '0', '-frag_duration', '100000', ...frag, vOut);
   // 음성만 있는 파일은 영상 키프레임이 없어 frag_keyframe로는 끝에 한 조각 — 0.25초마다 조각으로(만드는 중 흘려보내기, D-108. 표본·시각은 같음)
   if (a) args.push('-map', '[a]', '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-vn', '-frag_duration', '250000', ...frag, aOut);
   return args;
@@ -151,9 +156,29 @@ export const segPart = (base, kind) => { const j = jobs.get(base); return j?.par
 let attempt = 0;
 const segDone = (base, info) => fs.existsSync(`${base}.v.mp4`) && (!info.audio || fs.existsSync(`${base}.a.mp4`));
 
+// 보정음을 만드는 동안 바로 뒤 구간(우선순위 1)보다 먼 미리 만들기는 쉰다(D-132 — CPU를 나눠 쓰면 보정음이 2~3배 늦다). 돌려준 함수를 부르면 끝
+// first: 옮긴 자리의 첫 보정음(약 1초) — 화면이 지금 보는 구간이 NEAR_END_SEC보다 남았으면 바로 뒤 구간도 쉰다(낮은 우선순위라도 같은 코어를 나눠 써 2배 늦었다)
+const NEAR_END_SEC = 2.5;
+let holds = 0, firsts = 0, lastFirst = 0, lastTool = null;
+// 보정음을 켜고 듣는 중이면 지금 보는 구간도 첫 1.2초만 최대한 빨리 만들고 나머지는 재생의 2배 속도로 — 남는 코어로 보정음을 먼저 만든다
+const paced = (j) => j.prio === 0 && Date.now() - lastFirst < 60000;
+const aheadOk = () => !firsts || !here || here.left < NEAR_END_SEC;
+export function holdSegs({ first = false, maxMs = 15000 } = {}) {
+  holds++;
+  if (first) { firsts++; lastFirst = Date.now(); }
+  // 도는 것은 재생에 바로 필요한 구간 하나만 남긴다
+  const keep = active.filter((x) => x.prio > 0 && !x.preempted).sort((a, b) => a.prio - b.prio || a.seq - b.seq);
+  for (const j of keep) if (j.prio > 1 || j !== keep[0] || (first && !aheadOk())) stop(j);
+  let off = false;
+  const release = () => { if (off) return; off = true; clearTimeout(timer); holds--; if (first) firsts--; if (lastTool) pump(lastTool); };
+  const timer = setTimeout(release, maxMs);
+  timer.unref();
+  return release;
+}
 const active = []; // 도는 작업
 const stop = (j) => { if (!j.preempted) { j.preempted = true; j.proc.kill(); } };
 function pump(ffmpeg) {
+  lastTool = ffmpeg;
   queue.sort((a, b) => a.prio - b.prio || a.seq - b.seq);
   // 화면이 기다리는 구간(prio 0)이 오면 도는 미리 바꾸기를 멈추고 대기열 뒤로 돌린다(같은 구간은 나중에 다시)
   // D-108: 자리가 있어도 도는 미리 바꾸기는 모두 멈춘다 — 화면이 기다리는 구간이 CPU를 다 쓰게(멈춘 것은 그 구간이 끝난 뒤 다시)
@@ -161,13 +186,20 @@ function pump(ffmpeg) {
   while (running < MAX_RUNNING && queue.length) {
     // 화면이 기다리는 구간이 도는 동안 미리 바꾸기는 시작하지 않는다(D-108 — 같이 돌면 기다리는 구간이 약 2배 느려짐). 끝나면 이어서
     if (queue[0].prio > 0 && active.some((x) => x.prio === 0)) break;
+    if (holds && queue[0].prio > 0 && (queue[0].prio > 1 || running || !aheadOk())) break;
     const j = queue.shift();
     running++;
     // 시도마다 다른 이름 — 멈춘 ffmpeg의 파일과 다시 시작한 것의 파일이 섞이지 않게(D-130)
     j.part = `${j.base}.part.${++attempt}`;
     const tv = `${j.part}.v.mp4`, ta = `${j.part}.a.mp4`;
-    const p = spawn(ffmpeg, segArgs(j.shot, j.info, j.i, tv, ta, j.from), { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    const p = spawn(ffmpeg, segArgs(j.shot, j.info, j.i, tv, ta, j.from, paced(j)), { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     if (j.prio > 0) lowerPriority(p);
+    else if (paced(j)) {
+      // 첫 조각이 나온 뒤에는 보정음에 양보한다. 다만 렌더 등으로 CPU가 꽉 차면 낮은 우선순위는 거의 돌지 못하므로, 4초 안에 끝나지 않으면 되돌린다(지금 보는 구간)
+      const live = () => p.exitCode == null && p.signalCode == null && p.pid;
+      setTimeout(() => { if (live()) lowerPriority(p); }, 900).unref();
+      setTimeout(() => { if (live() && j.prio === 0) try { os.setPriority(p.pid, os.constants.priority.PRIORITY_NORMAL); } catch {} }, 4000).unref();
+    }
     j.proc = p;
     active.push(j);
     let err = '';
@@ -182,7 +214,8 @@ function pump(ffmpeg) {
         try { fs.rmSync(tv, { force: true }); fs.rmSync(ta, { force: true }); } catch {}
         Object.assign(j, { preempted: false, part: null, proc: null });
         // 부분 구간은 기다리는 화면이 있을 때만 쓸모가 있다(D-130)
-        if (j.from && !j.waiters) { jobs.delete(j.base); j.resolve(false); } else queue.push(j);
+        // 떠난 자리의 미리 만들기는 되살리지 않는다(D-132 — 옮길 때마다 멈췄다가 다시 돌아 CPU만 썼다. 남은 구간은 이어 채우기가 만든다)
+        if (!j.waiters && (j.from || away(j))) { jobs.delete(j.base); j.resolve(false); } else queue.push(j);
         return pump(ffmpeg);
       }
       jobs.delete(j.base);
@@ -202,7 +235,7 @@ function pump(ffmpeg) {
     p.on('close', (code) => finish(code === 0));
     p.on('error', () => finish(false));
   }
-  if (!running && !queue.length) fillNext(ffmpeg);
+  if (!running && !queue.length && !holds) fillNext(ffmpeg);
 }
 
 // ---------------------------------------------------------------- 이어 채우기(D-129)
@@ -260,7 +293,10 @@ function ensureSeg(ffmpeg, shot, info, dir, i, prio, from = 0) {
   return promise;
 }
 
-function dropFarPrefetch(dir, i) {
+let here = null; // 화면이 마지막으로 본 자리 { dir, i, left: 그 구간에서 남은 초 }
+const away = (j) => here && j.prio !== PRIO_WARM && (j.prio >= PRIO_FILL || j.dir !== here.dir || j.i < here.i || j.i > here.i + PREFETCH);
+function dropFarPrefetch(dir, i, left) {
+  here = { dir, i, left };
   for (let q = queue.length - 1; q >= 0; q--) {
     const j = queue[q];
     if (j.dir === dir && j.prio > 0 && !j.waiters && (j.i < i || j.i > i + PREFETCH)) { queue.splice(q, 1); jobs.delete(j.base); j.resolve(false); }
@@ -308,9 +344,10 @@ function waitOn(ffmpeg, base, signal) {
 // - ahead(D-130): 화면이 재생 위치 뒤 구간을 미리 받는 것(1, 2…) — 지금 보는 구간과 CPU를 다투지 않게 그 순서로
 // - signal: 화면 연결이 끊기면 abort
 export function openSeg(ffmpeg, shot, info, dir, i, { from = 0, ahead = 0, signal } = {}) {
+  const left = ((info.segFrames - from) * info.fps[1]) / info.fps[0];
   if (from && segDone(segBase(dir, i), info)) from = 0;
   if (!ahead) {
-    dropFarPrefetch(dir, i);
+    dropFarPrefetch(dir, i, left);
     if (fillOn) fill = { shot, info, dir, from: i }; // 이 클립의 남은 구간을 한가할 때 이 위치 뒤부터(D-129)
   }
   const base = segBase(dir, i, from);
@@ -318,7 +355,7 @@ export function openSeg(ffmpeg, shot, info, dir, i, { from = 0, ahead = 0, signa
   waitOn(ffmpeg, base, signal);
   if (!ahead) {
     for (let n = 1; n <= PREFETCH && i + n < info.segs; n++) ensureSeg(ffmpeg, shot, info, dir, i + n, n);
-    if (from) ensureSeg(ffmpeg, shot, info, dir, i, 1); // 앞으로 되돌아갈 때·다음에 볼 때를 위해 구간 전체도
+    if (from) ensureSeg(ffmpeg, shot, info, dir, i, 2); // 재생에는 바로 뒤 구간이 먼저 — 앞으로 되돌아갈 때·다음에 볼 때를 위해 구간 전체도
   }
   return { base, from, done: p.then((ok) => (ok ? base : null)) };
 }

@@ -30,6 +30,7 @@ export async function buildOverview(src, info, outDir, { thumbs = 12, buckets = 
     } else if (info.audio.length) {
       // 4kHz로 줄여 채널별 파형만 얻는다(채널 수는 그대로 — P2 4채널이면 4개)
       const ch = info.audio[0].channels || 1;
+      await turn?.();
       const r = await run(ffmpeg, ['-v', 'error', '-nostdin', '-i', sourceAudioPath(src), '-map', '0:a:0', '-ar', '4000', '-f', 'f32le', '-c:a', 'pcm_f32le', '-'], { binary: true, signal, background: true });
       if (r.code === 0) {
         const all = new Float32Array(r.stdout.buffer.slice(r.stdout.byteOffset, r.stdout.byteOffset + r.stdout.length));

@@ -20,11 +20,48 @@ const bitDepthOf = (st) => {
 // 다음 프레임의 기대 시각 = 이 프레임 시각 + 샘플 수 / 샘플레이트. 차이가 허용오차(2샘플과 컨테이너 시간 단위 중 큰 값)를 넘으면
 //   gap(공백) / overlap(겹침), 시각이 앞 프레임보다 이르면 backward(역행), 시각이 없거나 숫자가 아니면 invalid, 샘플레이트가 바뀌면 rate_change.
 // 디코더가 압축 음성의 priming·skip_samples를 처리한 뒤의 프레임을 보므로 그것을 공백으로 세지 않는다(실측: 휴대폰 AAC 510프레임 연속).
+// PCM WAV의 시각은 바이트 위치로 정해져 공백·겹침이 있을 수 없다 → 머리글만 읽는다(D-132 — P2 음성을 합친 작업용 WAV를 파일 전체 8초씩 훑었다).
+// ffmpeg가 만드는 덩이(fmt·LIST·JUNK·ds64·fact·data)만 있고 크기가 파일과 맞을 때만. 아니면 null(전체 검사)
+export function wavTimeline(file) {
+  const w = wavLayout(file);
+  return w && { start: 0, end: w.samples / w.sr, samples: w.samples, sample_rate: w.sr, frames: 0, tolerance_seconds: 2 / w.sr, issues: [], issue_count: 0, origin: 0 };
+}
+// PCM WAV의 표본 자리 { sr, ch, bits, float, align, data(첫 표본 바이트 위치), samples }. PCM이 아니거나 잘린 파일이면 null
+export function wavLayout(file) {
+  if (path.extname(file).toLowerCase() !== '.wav') return null;
+  const fd = fs.openSync(file, 'r');
+  try {
+    const size = fs.fstatSync(fd).size, b = Buffer.alloc(40);
+    const at = (pos, n) => fs.readSync(fd, b, 0, n, pos) === n;
+    if (!at(0, 12) || !['RIFF', 'RF64'].includes(b.toString('latin1', 0, 4)) || b.toString('latin1', 8, 12) !== 'WAVE') return null;
+    let pos = 12, fmt = null, big = null;
+    while (pos + 8 <= size && at(pos, 8)) {
+      const id = b.toString('latin1', 0, 4), len = b.readUInt32LE(4), body = pos + 8;
+      if (id === 'data') {
+        const n = len === 0xffffffff ? big : len;
+        if (!fmt || !(n > 0) || body + n > size || n % fmt.align) return null;
+        const samples = n / fmt.align;
+        return { ...fmt, data: body, samples };
+      }
+      if (id === 'fmt ') {
+        if (len < 16 || !at(body, Math.min(40, len))) return null;
+        const tag = b.readUInt16LE(0), sub = tag === 0xfffe && len >= 40 ? b.readUInt16LE(24) : tag;
+        fmt = { sr: b.readUInt32LE(4), align: b.readUInt16LE(12), ch: b.readUInt16LE(2), bits: b.readUInt16LE(14), float: sub === 3 };
+        if (![1, 3].includes(sub) || !(fmt.sr > 0) || !(fmt.align > 0)) return null;
+      } else if (id === 'ds64') { if (!at(body, 16)) return null; big = Number(b.readBigUInt64LE(8)); }
+      else if (!['LIST', 'JUNK', 'fact'].includes(id)) return null;
+      pos = body + len + (len & 1);
+    }
+    return null;
+  } finally { fs.closeSync(fd); }
+}
 const audioTimelineCache = new Map();
 const audioTimelineKey = (file, streamIndex) => { const x = fs.statSync(file); return `${path.resolve(file)}|${x.size}|${x.mtimeMs}|${streamIndex}`; };
 export async function audioTimeline(file, { streamIndex = 0, signal, background = false } = {}) {
   const key = audioTimelineKey(file, streamIndex);
   if (audioTimelineCache.has(key)) return structuredClone(audioTimelineCache.get(key));
+  const wav = streamIndex === 0 && wavTimeline(file);
+  if (wav) { audioTimelineCache.set(key, wav); return structuredClone(wav); }
   const probe = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', `a:${streamIndex}`, '-show_entries', 'stream=time_base,sample_rate:format=start_time', '-of', 'json', file], { signal });
   const pj = JSON.parse(probe.stdout || '{}'), s = pj.streams?.[0];
   if (!s) throw new EngineError('NO_AUDIO', '음성 스트림을 찾을 수 없습니다.', 3);
@@ -67,6 +104,7 @@ const fastBusy = new Map(), fastCache = new Map(), fastLater = new Map();
 export async function audioTimelineFast(file, { streamIndex = 0, waitMs = 300, big = FAST_BIG, signal } = {}) {
   const key = audioTimelineKey(file, streamIndex);
   if (audioTimelineCache.has(key)) return structuredClone(audioTimelineCache.get(key));
+  if (streamIndex === 0 && wavTimeline(file)) return audioTimeline(file);
   const scan = () => {
     clearTimeout(fastLater.get(key)?.timer);
     fastLater.delete(key);

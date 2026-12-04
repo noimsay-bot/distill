@@ -41,14 +41,25 @@ const TP_H = Array.from({ length: TP_L }, (_, p) => {
     ph.push(sinc * w);
   }
   const sum = ph.reduce((x, y) => x + y, 0);
-  return ph.map((v) => v / sum);
+  return Float64Array.from(ph, (v) => v / sum);
 });
 const TP_GAIN = Math.max(1, ...TP_H.map((h) => h.reduce((s, v) => s + Math.abs(v), 0))) * 1.0001; // 보간이 키울 수 있는 최대 배수(반올림 여유)
 // 샘플마다 [i, i+1) 사이 봉우리(샘플 값과 보간한 세 점 중 가장 큰 절댓값) — 봉우리 제한(audio.mjs limitPeaks)과 같은 검출
 export function interSamplePeaks(x, from = 0, to = x.length) {
-  const out = new Float32Array(to - from);
+  const out = new Float32Array(to - from), [, h1, h2, h3] = TP_H;
   for (let i = from; i < to; i++) {
     let peak = Math.abs(x[i]);
+    const o = i - TP_HALF + 1;
+    if (o >= 0 && o + TP_TAPS <= x.length) { // 가장자리가 아니면 세 점을 한 번에(같은 순서의 같은 덧셈)
+      let s1 = 0, s2 = 0, s3 = 0;
+      for (let t = 0; t < TP_TAPS; t++) { const v = x[o + t]; s1 += h1[t] * v; s2 += h2[t] * v; s3 += h3[t] * v; }
+      s1 = Math.abs(s1); s2 = Math.abs(s2); s3 = Math.abs(s3);
+      if (s1 > peak) peak = s1;
+      if (s2 > peak) peak = s2;
+      if (s3 > peak) peak = s3;
+      out[i - from] = peak;
+      continue;
+    }
     for (let p = 1; p < TP_L; p++) {
       let s = 0;
       for (let t = 0; t < TP_TAPS; t++) {
@@ -84,19 +95,39 @@ export function measureLoudness(channels, sr) {
   return m.result();
 }
 
+// 원음과 결과를 함께: 처리하지 않은 채널(같은 표본 배열)은 한 번만 잰다(D-132). 값은 measureLoudness 두 번과 같다
+export function measureLoudnessPair(a, b, sr) {
+  const ma = loudnessMeter(a.length, sr), mb = loudnessMeter(b.length, sr);
+  const same = (x, y) => x && y && x.buffer === y.buffer && x.byteOffset === y.byteOffset && x.length === y.length;
+  a.forEach((x, c) => { const own = ma.add(c, x); if (b[c]) mb.add(c, b[c], same(x, b[c]) ? own : null); });
+  return [ma.result(), mb.result()];
+}
+
 // 채널을 하나씩 넣는 측정기(긴 파일 렌더는 채널을 하나씩 처리한다, D-049). add(c, x)는 채널 번호 순서대로. measureLoudness와 같은 계산
 export function loudnessMeter(nChannels, sr) {
   const w = channelWeights(nChannels);
   const pre = kPrefilter(sr), rlb = kRlb(sr);
   const step = Math.round(sr * 0.1); // 100ms
   let n = 0, nSub = 0, sub = new Float64Array(0), started = false;
+  const { b0: pb0, b1: pb1, b2: pb2, a1: pa1, a2: pa2 } = pre, { b0: rb0, b1: rb1, b2: rb2, a1: ra1, a2: ra2 } = rlb;
   let samplePeak = 0, tp = 0;
-  // 채널 가중 K-가중 제곱합을 100ms 하위 블록별로
-  const add = (c, x) => {
+  // 채널 가중 K-가중 제곱합을 100ms 하위 블록별로. 돌려준 값(이 채널이 더한 양)을 다른 측정기의 reuse로 주면 같은 표본을 두 번 재지 않는다
+  const add = (c, x, reuse = null) => {
     if (!started) { started = true; n = x.length; nSub = Math.floor(n / step); sub = new Float64Array(nSub); }
-    for (let i = 0; i < n; i++) if (Math.abs(x[i]) > samplePeak) samplePeak = Math.abs(x[i]);
-    tp = Math.max(tp, truePeak(x));
-    if (!w[c]) return;
+    const own = reuse || { peak: 0, tp: 0, sub: new Float64Array(nSub) };
+    if (!reuse) measure(x, own, !!w[c]);
+    samplePeak = Math.max(samplePeak, own.peak);
+    tp = Math.max(tp, own.tp);
+    if (w[c]) for (let b = 0; b < nSub; b++) sub[b] += w[c] * own.sub[b];
+    return own;
+  };
+  const measure = (x, own, weighted) => {
+    let peak = 0;
+    for (let i = 0; i < n; i++) { const v = Math.abs(x[i]); if (v > peak) peak = v; }
+    own.peak = peak;
+    if (!peak) return; // 소리가 없는 채널(카드의 빈 채널): 모든 값이 0
+    own.tp = truePeak(x);
+    if (!weighted) return;
     // K-가중 = 앞단 필터 → RLB 필터. 인과 바이쿼드 두 단을 샘플 하나씩 이어서 계산한다(배열 전체를 두 번 만든 예전과 같은 값 —
     // 긴 파일에서 Float64 전체 길이 배열 두 개를 만들지 않는다, D-049)
     let px1 = 0, px2 = 0, py1 = 0, py2 = 0, rx1 = 0, rx2 = 0, ry1 = 0, ry2 = 0;
@@ -104,13 +135,13 @@ export function loudnessMeter(nChannels, sr) {
       let s = 0;
       for (let i = b * step; i < (b + 1) * step; i++) {
         const xi = x[i];
-        const u = pre.b0 * xi + pre.b1 * px1 + pre.b2 * px2 - pre.a1 * py1 - pre.a2 * py2;
+        const u = pb0 * xi + pb1 * px1 + pb2 * px2 - pa1 * py1 - pa2 * py2;
         px2 = px1; px1 = xi; py2 = py1; py1 = u;
-        const y = rlb.b0 * u + rlb.b1 * rx1 + rlb.b2 * rx2 - rlb.a1 * ry1 - rlb.a2 * ry2;
+        const y = rb0 * u + rb1 * rx1 + rb2 * rx2 - ra1 * ry1 - ra2 * ry2;
         rx2 = rx1; rx1 = u; ry2 = ry1; ry1 = y;
         s += y * y;
       }
-      sub[b] += w[c] * s;
+      own.sub[b] = s;
     }
   };
   return { add, result: () => loudnessResult(n, nSub, sub, step, sr, samplePeak, tp) };

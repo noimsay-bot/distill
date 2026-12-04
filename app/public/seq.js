@@ -191,8 +191,16 @@
     if (h) await seekVideo(media(h.clip), h.clip.in + h.local - off(h.clip));
     draw();
   }
+  // 고른 클립에 잠깐 머물면 복구로 열 준비(P2 음성 합치기)를 뒤에서 — 복구를 누를 때 기다림을 줄인다(D-132)
+  let warmTimer = 0;
+  const warmed = new Set();
+  const warmRestore = (name) => {
+    clearTimeout(warmTimer);
+    if (name && !warmed.has(name)) warmTimer = setTimeout(() => { warmed.add(name); api('/api/restore/warm-shot', { name }).catch(() => warmed.delete(name)); }, 1200);
+  };
   window.onBinSelect = (shot) => {
     if (window.getMode?.() === 'restore') return;
+    warmRestore(shot.name);
     Q.src = shot;
     Q.srcIn = 0;
     Q.srcOut = shot.frames - 1;
@@ -532,6 +540,7 @@
       mv = (ev) => scrub(ev.clientX);
     } else {
       Q.sel = h.clip.id;
+      warmRestore(h.clip.name);
       const before = JSON.stringify(Q.clips);
       const c0 = { ...h.clip };
       let moved = false;

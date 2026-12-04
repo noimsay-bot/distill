@@ -326,16 +326,20 @@
     });
   }
   // 파일…: Windows 파일 선택창에서 영상을 골라(여러 개) 빈에 넣고 타임라인 끝에 고른 순서대로 얹는다
+  const addFiles = async (paths) => {
+    if (!B.card) B.override = {};
+    const v = await api('/api/files', { paths });
+    showCard(v);
+    return v.picked.map((n) => B.card.shots.find((s) => s.name === n)).filter(Boolean);
+  };
+  window.binAddFiles = addFiles;
   $('pickFiles').onclick = async () => {
     try {
       status($('treeStatus'), '파일 선택창을 여는 중…');
       const { paths } = await api('/api/file-dialog', { kind: 'media', multiple: true });
       if (!paths?.length) { $('treeStatus').textContent = ''; return; }
       status($('treeStatus'), '빈에 넣는 중…');
-      if (!B.card) B.override = {};
-      const v = await api('/api/files', { paths });
-      showCard(v);
-      await deliver(v.picked.map((n) => B.card.shots.find((s) => s.name === n)).filter(Boolean));
+      await deliver(await addFiles(paths));
     } catch (e) { status($('treeStatus'), e.message, 'err'); }
   };
 

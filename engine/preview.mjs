@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { isAudioActive, needsFullContext, processAudio, removedComponent, waveformPeaks } from './audio.mjs';
-import { measureLoudness } from './loudness.mjs';
+import { measureLoudnessPair } from './loudness.mjs';
 import { decodePcm } from './pcm.mjs';
 import { prepareMatch } from './audio_match.mjs';
 import { AUDIO_ISSUE_LABEL, audioTimelineFast, sourceAudioPath } from './media_io.mjs';
@@ -24,8 +24,9 @@ export const PREVIEW_CONTEXT_MAX_SEC = 600;
 // 32비트 부동소수점 WAV (클리핑을 숨기지 않음). channels: Float32Array[]
 export function writeWavF32(file, channels, sampleRate) {
   const ch = channels.length, n = channels[0].length;
-  const data = Buffer.alloc(n * ch * 4);
-  for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) data.writeFloatLE(channels[c][i], (i * ch + c) * 4);
+  const all = new Float32Array(n * ch); // 리틀 엔디언(이 앱이 도는 x64·arm64)
+  for (let c = 0; c < ch; c++) { const x = channels[c]; for (let i = 0, p = c; i < n; i++, p += ch) all[p] = x[i]; }
+  const data = Buffer.from(all.buffer);
   const h = Buffer.alloc(44);
   h.write('RIFF', 0);
   h.writeUInt32LE(36 + data.length, 4);
@@ -50,6 +51,9 @@ export function writeWavF32(file, channels, sampleRate) {
 // spanMax(초): 잡음 샘플까지 이어서 처리할 최대 길이. 화면이 스스로 만드는 미리듣기는 짧게 잡아 어디로 옮겨도 준비 시간이 같게 한다(D-131)
 // 없으면 예전처럼 매번 디코드·처리한다. 처리 계산(processAudio)과 자르는 위치는 어느 쪽이든 같다
 export async function previewAudio(project, { start = 0, duration = 10, outDir, signal, io = null, spanMax = PREVIEW_SPAN_MAX } = {}) {
+  const timing = {}; // 단계별 시간(ms) — 느릴 때 어디서 기다리는지
+  let lap = performance.now();
+  const mark = (k) => { const n = performance.now(); timing[k] = Math.round(n - lap); lap = n; };
   const clip = project.clips[0];
   const src = clip && project.sources.find((s) => s.id === clip.source_id);
   if (!src) throw new EngineError('PROJECT_INVALID', '프로젝트에 원본이 없습니다.', 2);
@@ -111,9 +115,11 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
   const decodeArgs = full ? (range.full ? {} : { start: range.start, end: range.end }) : { start: ds, end: de };
   const timeline = audio.pending ? audio : null; // 전체 검사가 끝나지 않았을 때만 빠른 시간축으로 자른다
   const decode = (args) => (io ? io.decode(audioFile, { ...args, signal, timeline }) : decodePcm(audioFile, { ...args, signal, timeline }));
+  mark('timeline');
   let all = await decode(decodeArgs);
   let procParams = params;
   if (far.length) ({ all, procParams } = await spliceNoise(all, far, params, { decode, total, aStart, warnings, spanMax }));
+  mark('decode');
   const clipStartSec = all.startSec ?? aStart; // 버퍼 첫 표본의 미디어 시각(키프레임·잡음 샘플 위치도 이 기준)
   // 효과가 꺼져 있으면 처리하지 않는다(결과 = 원음, 샘플 동일)
   // 결함 구간 대체(D-123)를 먼저 — 분리 엔진도 대체한 채널을 받는다(렌더와 같은 입력)
@@ -131,6 +137,7 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
   const done = !isAudioActive(filter)
     ? { channels: all.channels, pipeline: ['bypass'], warnings: [], stats: null }
     : io ? await io.process([all.key, procParams, clipStartSec, matchStamp(params)], compute) : await compute();
+  mark('process');
   const a0 = Math.max(0, Math.round((want.start - clipStartSec) * all.sampleRate)), a1 = Math.min(all.channels[0].length, a0 + Math.round((want.end - want.start) * all.sampleRate));
   const bufStart = clipStartSec + a0 / all.sampleRate; // 화면 재생 위치 = bufStart + 재생한 표본 / sr
   const cutTo = (chs) => chs.map((x) => x.subarray(a0, a1));
@@ -145,10 +152,14 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
   writeWavF32(files.processed, res.channels, pcm.sampleRate);
   writeWavF32(files.removed, removed, pcm.sampleRate);
 
+  mark('write');
   const BUCKETS = 1200;
-  const loudness = { orig: measureLoudness(pcm.channels, pcm.sampleRate), processed: measureLoudness(res.channels, pcm.sampleRate) };
+  const [lOrig, lProc] = measureLoudnessPair(pcm.channels, res.channels, pcm.sampleRate);
+  const loudness = { orig: lOrig, processed: lProc };
   const lo = loudness.orig.integrated_lufs, lp = loudness.processed.integrated_lufs;
+  mark('measure');
   return {
+    timing,
     source_id: src.id,
     // start·end: 버퍼가 덮는 미디어 시각(첫 표본·마지막 표본 다음). 화면은 start + 재생 위치로 시각을 정한다.
     // 요청 구간에 음성이 없는 부분이 있으면 requested와 다르다(음성 없는 시간은 버퍼에 없음)

@@ -1,6 +1,6 @@
 // PCM 입출력: FFmpeg로 원본 채널·샘플레이트를 보존한 채 32비트 부동소수점으로 디코드/인코드
 import fs from 'node:fs';
-import { audioTimeline } from './media_io.mjs';
+import { audioTimeline, wavLayout } from './media_io.mjs';
 import { EngineError, requireTool, run } from './tools.mjs';
 
 // 시간 기준(D-081)
@@ -22,7 +22,7 @@ async function trimPlan(file, start, end, streamIndex, signal, timeline = null) 
     // 처음부터면 찾기를 하지 않는다: AAC(MP4)는 -ss 0이 첫 패킷(1024표본)을 건너뛰어 표본 수가 어긋났다(D-131)
     args: seek > 0 ? ['-copyts', '-ss', seek.toFixed(6), '-noaccurate_seek'] : ['-copyts'],
     filter: ['-af', `atrim=start=${abs(i0)}:end=${abs(i1)}`],
-    startSec: a0 + i0 / sr, frames: i1 - i0, checked: tl.issue_count === 0 && !tl.pending,
+    startSec: a0 + i0 / sr, i0, frames: i1 - i0, checked: tl.issue_count === 0 && !tl.pending,
   };
 }
 const checkFrames = (plan, n) => {
@@ -35,7 +35,40 @@ export async function audioStartSec(file, { streamIndex = 0, signal } = {}) {
 }
 
 // timeline(미리듣기만): 이미 아는 음성 시간축(audioTimelineFast). 없으면 전체 검사
+// PCM WAV(P2 카드의 채널 음성을 합친 작업 파일 등)는 프로세스를 띄우지 않고 그 표본만 바로 읽는다(D-132 — ffprobe·ffmpeg를 띄우는 데 0.5초,
+// 컴퓨터가 바쁘면 1초 넘게 걸렸다). 값은 ffmpeg 디코드와 비트까지 같다(정수 ÷ 2^(비트−1)). 다른 형식은 null
+const WAV_READ = {
+  i16: (b, n, out, ch) => { for (let i = 0, p = 0; i < n; i++) for (let c = 0; c < ch; c++, p += 2) out[c][i] = ((b[p] | (b[p + 1] << 8)) << 16 >> 16) / 32768; },
+  i24: (b, n, out, ch) => { for (let i = 0, p = 0; i < n; i++) for (let c = 0; c < ch; c++, p += 3) out[c][i] = (((b[p] << 8) | (b[p + 1] << 16) | (b[p + 2] << 24)) >> 8) / 8388608; },
+  i32: (b, n, out, ch) => { for (let i = 0, p = 0; i < n; i++) for (let c = 0; c < ch; c++, p += 4) out[c][i] = (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24)) / 2147483648; },
+  f32: (b, n, out, ch) => { const v = new DataView(b.buffer, b.byteOffset, b.byteLength); for (let i = 0, p = 0; i < n; i++) for (let c = 0; c < ch; c++, p += 4) out[c][i] = v.getFloat32(p, true); },
+};
+const wavReader = (w) => (w && w.ch > 0 && w.align === (w.ch * w.bits) / 8 ? WAV_READ[(w.float ? 'f' : 'i') + w.bits] : null);
+async function decodeWav(file, w, read, plan, signal) {
+  const i0 = plan ? plan.i0 : 0, n = plan ? plan.frames : w.samples;
+  const channels = Array.from({ length: w.ch }, () => new Float32Array(n));
+  const STEP = 1 << 18; // 표본 26만 개씩 — 긴 파일도 중간에 취소할 수 있게
+  const buf = Buffer.alloc(Math.min(STEP, n) * w.align);
+  const fh = await fs.promises.open(file, 'r');
+  try {
+    for (let a = 0; a < n; a += STEP) {
+      signal?.throwIfAborted();
+      const m = Math.min(STEP, n - a), want = m * w.align;
+      let got = 0;
+      while (got < want) {
+        const r = await fh.read(buf, got, want - got, w.data + (i0 + a) * w.align + got);
+        if (!r.bytesRead) throw new EngineError('DECODE_FAILED', '음성 파일이 중간에 끝났습니다.', 5);
+        got += r.bytesRead;
+      }
+      read(buf, m, channels.map((x) => x.subarray(a, a + m)), w.ch);
+    }
+  } finally { await fh.close(); }
+  return { channels, sampleRate: w.sr, ...(plan && { startSec: plan.startSec }) };
+}
+
 export async function decodePcm(file, { start = null, end = null, streamIndex = 0, signal, timeline = null } = {}) {
+  const wav = streamIndex === 0 ? wavLayout(file) : null, read = wavReader(wav);
+  if (read) return decodeWav(file, wav, read, start != null ? await trimPlan(file, start, end, streamIndex, signal, timeline) : null, signal);
   const ffmpeg = requireTool('ffmpeg');
   // 채널 수와 샘플레이트를 바꾸지 않는다(-ac/-ar 지정 없음)
   const probe = await run(requireTool('ffprobe'), ['-v', 'error', '-select_streams', `a:${streamIndex}`, '-show_entries', 'stream=sample_rate,channels', '-of', 'csv=p=0', file]);

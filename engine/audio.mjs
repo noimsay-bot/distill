@@ -1409,7 +1409,11 @@ export function audioProcessor(sr, params, { clipStartSec = 0, matchRefs = null,
 }
 
 // 제거된 성분(원본 − 결과): 무엇을 덜어냈는지 따로 듣기
-export const removedComponent = (dry, out) => dry.map((x, c) => Float32Array.from(x, (v, i) => v - out[c][i]));
+export const removedComponent = (dry, out) => dry.map((x, c) => {
+  const y = out[c], r = new Float32Array(x.length);
+  if (y !== x) for (let i = 0; i < r.length; i++) r[i] = x[i] - y[i];
+  return r;
+});
 
 // 파형 요약(화면용): bucket 개수만큼 [min,max]
 export function waveformPeaks(x, buckets = 1000) {

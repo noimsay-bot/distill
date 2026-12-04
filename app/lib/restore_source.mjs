@@ -124,14 +124,50 @@ export async function originSha(f, onFraction = () => {}) {
   return shaCache.get(k);
 }
 
+// 카드의 작은 파일 여럿을 하나씩 이어 읽어 운영체제 캐시에 올린다. ffmpeg가 채널별 음성 4개를 번갈아 조금씩 읽으면
+// P2 리더기(USB)가 초당 17MB까지 떨어졌다(이어 읽기 약 53MB, 2026-12-04 실측). 너무 크면(캐시에 남지 않음) 하지 않는다. 실패해도 ffmpeg가 직접 읽는다
+async function readAhead(files, pace, max = 2 * 1024 ** 3) {
+  try {
+    if (files.reduce((n, f) => n + fs.statSync(f).size, 0) > max) return;
+    for (const f of files) for await (const _ of fs.createReadStream(f, { highWaterMark: 1 << 22 })) await pace?.();
+  } catch {}
+}
+
 // P2 한 조각 클립: 영상은 카드의 원본 MXF를 그대로 쓰고(복사 없음), 음성 채널만 작업용 WAV 하나로 합친다(엔진 src.audio).
 // 예전에는 영상까지 MOV로 복사해(2분45초 = 1.2GB) 카드 읽기·쓰기·해시에 큰 시간이 들었다. 음성은 4채널 24bit 48kHz면 1분에 약 35MB.
 // 같은 원본(경로·크기·수정 시각)으로 이미 만든 WAV가 있으면 다시 쓴다(옆 .json 기록).
-async function p2Direct(shot, workDir, { ffmpeg, ffprobe }, finish, originFiles, onProgress) {
+// 같은 WAV를 만드는 일은 하나만 — 미리 준비하던 중에 열면 그 일을 이어받는다(join이 pace를 풀어 쉬지 않고 끝낸다)
+const p2Jobs = new Map(); // WAV 경로 → { promise, rush, listeners }
+async function p2Direct(shot, workDir, tools, finish, originFiles, onProgress) {
   const video = shot.video[0].file;
-  const chans = shot.channels.filter((c) => c.inputs.length);
   const done = (audio, note) => finish({ file: video, audio, wrapped: false, note }, (origin) => origin[0].sha256);
-  if (!chans.length) return done(null, 'P2: 영상 원본 그대로(음성 채널 없음)');
+  if (!shot.channels.some((c) => c.inputs.length)) return done(null, 'P2: 영상 원본 그대로(음성 채널 없음)');
+  const r = await p2Audio(shot, workDir, tools, originFiles, onProgress, true);
+  return done(r.audio, r.note);
+}
+function p2Audio(shot, workDir, tools, originFiles, onProgress, rush) {
+  const key = path.join(workDir, `${shot.id}.audio.wav`) + '|' + originFiles.map(statKey).join('|');
+  let j = p2Jobs.get(key);
+  if (!j) {
+    j = { rush, listeners: new Set() };
+    p2Jobs.set(key, j);
+    j.promise = makeP2Audio(shot, workDir, tools, originFiles, (...a) => { for (const f of j.listeners) f(...a); }, async () => { if (!j.rush) await hashGate.turn(2000); }).finally(() => p2Jobs.delete(key));
+  }
+  if (rush) j.rush = true;
+  if (onProgress) j.listeners.add(onProgress);
+  return j.promise;
+}
+// 편집 화면에서 고른 P2 클립의 복구용 음성을 한가할 때 미리 만든다(D-132). 재생·미리보기 요청이 있으면 쉰다
+export async function warmP2Audio(shot, workDir, tools) {
+  if (shot?.source !== 'p2' || shot.video.length !== 1 || !shot.channels.some((c) => c.inputs.length)) return false;
+  const files = [...shot.video.map((v) => v.file), ...shot.channels.flatMap((c) => c.inputs)];
+  if (files.some((f) => !fs.existsSync(f))) return false;
+  await p2Audio(shot, workDir, tools, files, null, false);
+  return true;
+}
+async function makeP2Audio(shot, workDir, { ffmpeg, ffprobe }, originFiles, onProgress, pace) {
+  const chans = shot.channels.filter((c) => c.inputs.length);
+  const done = (audio, note) => ({ audio, note });
   fs.mkdirSync(workDir, { recursive: true });
   const out = path.join(workDir, `${shot.id}.audio.wav`);
   const side = `${out}.json`;
@@ -146,7 +182,8 @@ async function p2Direct(shot, workDir, { ffmpeg, ffprobe }, finish, originFiles,
   fs.rmSync(side, { force: true });
   fs.rmSync(out, { force: true });
   const tmp = path.join(workDir, `.${shot.id}.part${process.pid}.wav`);
-  const codec = await audioCodec(ffprobe, chans[0].inputs[0]);
+  onProgress('음성 채널 읽는 중', 0);
+  const [codec] = await Promise.all([audioCodec(ffprobe, chans[0].inputs[0]), readAhead(chans.map((c) => c.inputs[0]), pace)]);
   const args = ['-v', 'error', '-nostdin', '-y', '-progress', 'pipe:1', ...chans.flatMap((c) => ['-i', c.inputs[0]])];
   if (chans.length > 1) args.push('-filter_complex', `${chans.map((_, i) => `[${i}:a]`).join('')}amerge=inputs=${chans.length}[a]`, '-map', '[a]');
   else args.push('-map', '0:a');
@@ -155,9 +192,10 @@ async function p2Direct(shot, workDir, { ffmpeg, ffprobe }, finish, originFiles,
   const total = shot.frames / (30000 / 1001);
   const r = await run(ffmpeg, args, (s) => { const m = [...s.matchAll(/out_time_us=(\d+)/g)].at(-1); if (m && total > 0) onProgress('음성 채널 합치는 중', Math.min(1, Number(m[1]) / 1e6 / total)); });
   if (r.code !== 0) { fs.rmSync(tmp, { force: true }); throw Object.assign(new Error(`음성 채널을 합치지 못했습니다: ${r.err.trim().slice(-400)}`), { code: 'WRAP_FAILED' }); }
-  const audioNote = await checkMergedAudio(ffprobe, tmp, chans).catch((e) => { fs.rmSync(tmp, { force: true }); throw e; });
+  const [checked, hashed] = await Promise.allSettled([checkMergedAudio(ffprobe, tmp, chans), sha256File(tmp)]); // 함께(둘 다 끝난 뒤에야 지우거나 이름을 바꾼다)
+  for (const x of [checked, hashed]) if (x.status === 'rejected') { fs.rmSync(tmp, { force: true }); throw x.reason; }
+  const audioNote = checked.value, sha256 = hashed.value;
   fs.renameSync(tmp, out);
-  const sha256 = await sha256File(out);
   const st = fs.statSync(out);
   const note = `P2: 영상 원본 그대로(복사 없음) + 음성 ${chans.length}채널(${chans.map((c) => c.role).join('/')})을 작업용 WAV ${codec}로 · ${audioNote}`;
   fs.writeFileSync(side, JSON.stringify({ stamp, out_size: st.size, out_mtime: Math.round(st.mtimeMs), sha256, note }));
@@ -224,7 +262,12 @@ export async function shotWorkingSource(shot, workDir, { ffmpeg, ffprobe }, onPr
   const sizes = originFiles.map((f) => fs.statSync(f).size), totalBytes = sizes.reduce((a, b) => a + b, 0) || 1, fracs = sizes.map(() => 0);
   let showHash = false;
   const hashFrac = () => fracs.reduce((a, x, i) => a + x * sizes[i], 0) / totalBytes;
-  const hashing = Promise.all(originFiles.map(async (f, i) => ({ path: f, sha256: await originSha(f, (x) => { fracs[i] = x; try { onHash(hashFrac()); } catch {} if (showHash) onProgress('원본 확인 중', hashFrac()); }) })));
+  // 파일은 하나씩 읽는다: P2 리더기(USB, 초당 약 90MB)에서 영상·음성 5개를 한꺼번에 읽으면 서로 느려지고 재생까지 밀렸다(D-132)
+  const hashing = (async () => {
+    const out = [];
+    for (const [i, f] of originFiles.entries()) out.push({ path: f, sha256: await originSha(f, (x) => { fracs[i] = x; try { onHash(hashFrac()); } catch {} if (showHash) onProgress('원본 확인 중', hashFrac()); }) });
+    return out;
+  })();
   const reportHash = () => { showHash = true; onProgress('원본 확인 중', hashFrac()); };
   hashing.catch(() => {}); // 아래에서 기다린다 — 그 전에 다른 단계가 실패해도 처리되지 않은 거부로 서버가 꺼지지 않게
   // 결과: sha256Of(origin) = 작업 파일의 SHA-256(원본 그대로 쓰면 원본 해시). 미루면 원본 해시 자리는 null, hashing이 끝나면 채운다

@@ -115,9 +115,21 @@
           this.stream(kind, i, need).then((st) => { if (st.cancelled) return; this.queued.delete(k); this.enqueue(kind, i, null, st); }, (e) => { if (e.name === 'AbortError') return; this.queued.delete(k); this.fail(e); });
           continue;
         }
-        if (this.inflight.has(k)) continue;
-        this.get(kind, i, ahead).then((buf) => this.enqueue(kind, i, buf), (e) => { if (e.name !== 'AbortError') this.fail(e); });
       }
+      if (need == null) this.fetchAhead(i, ahead);
+    }
+    // 미리 받기는 한 번에 요청 하나만(D-132): 브라우저는 한 서버에 연결을 6개까지만 연다. 만드는 데 몇 초 걸리는 구간(P2)을 영상·소리 × 2구간씩 기다리면
+    // 연결이 다 차서 지금 볼 영상과 보정음 요청이 6~7초씩 줄을 섰다. 영상과 소리는 서버가 함께 만들므로 영상을 받은 뒤 소리는 바로 온다.
+    // 뒤 구간을 미리 만드는 일은 서버가 스스로 한다(요청하지 않아도 이어 만든다)
+    async fetchAhead(i, ahead) {
+      if (this.aheadBusy) return;
+      const kinds = (this.m.audio ? ['v', 'a'] : ['v']).filter((k) => !this.have[k].has(i) && !this.queued.has(`${k}${i}`));
+      if (!kinds.length) return;
+      this.aheadBusy = true;
+      try { for (const k of kinds) if (!this.have[k].has(i) && !this.queued.has(`${k}${i}`)) this.enqueue(k, i, await this.get(k, i, ahead)); }
+      catch (e) { if (e.name !== 'AbortError') this.fail(e); }
+      this.aheadBusy = false;
+      if (!this.dead) this.tick();
     }
     left(i) { return this.t0(i) + this.segSec - this.video.currentTime; }
     buffered(kind, t) { const b = (kind === 'v' ? this.sbv : this.sba)?.buffered; for (let n = 0; n < (b?.length || 0); n++) if (b.start(n) <= t && t < b.end(n)) return true; return false; }
@@ -277,12 +289,12 @@
         for (let n = 0; n < b.length; n++) if (t < b.start(n) && b.start(n) - t < SNAP) this.snapped = t;
       }
       this.want(i, need);
-      // 구간 끝 가까이 또는 재생 중이면 다음 구간들. 재생 중 남은 것이 2초가 안 되면 바로 뒤 구간은 지금 구간과 함께 만든다(ahead 0)
+      // 구간 끝 가까이 또는 재생 중이면 다음 구간들. 재생 중 남은 것이 2초가 안 되면 바로 뒤 구간은 지금 구간과 함께 만든다
       const left = this.left(i);
       // 지금 위치가 이미 보이면 뒤 구간도 만드는 중에 흘려받는다(미리 받던 것은 다 될 때까지 붙일 수 없다)
       if (left < TAIL && this.have.v.has(i)) this.want(i + 1, 0);
       else if (!v.paused && left < 2 && this.buffered('v', v.currentTime) && (!this.m.audio || this.buffered('a', v.currentTime))) this.want(i + 1, 0);
-      if (!v.paused || left < 1.5) for (let n = 1; n <= AHEAD; n++) this.want(i + n, null, n === 1 && !v.paused && left < 2 ? 0 : n);
+      if (!v.paused || left < 1.5) for (let n = 1; n <= AHEAD; n++) this.want(i + n, null, n); // 남은 것이 2초가 안 되면 위에서 흘려받는다. 지금 위치가 아직 보이지 않으면 뒤 구간은 서버에서 기다린다(함께 만들면 첫 화면이 2배 늦다, D-132)
     }
     fail(e) {
       if (this.dead) return;

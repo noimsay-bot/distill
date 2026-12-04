@@ -327,8 +327,12 @@ async function loadFrameTimes() {
 }
 // 파일 불러오기: 여러 개를 한 번에 골라 작업 목록에 더한다(누적). 처음 더한 파일을 연다.
 $('newBtn').onclick = () => guarded($('projStatus'), async () => {
-  const { paths } = await api('/api/file-dialog', { kind: 'media', multiple: true });
-  if (!paths?.length) return;
+  const picked = (await api('/api/file-dialog', { kind: 'media', multiple: true })).paths || [];
+  // P2 카드의 영상 파일(CONTENTS의 VIDEO 폴더)은 소리가 다른 파일에 있다 — 카드 클립으로 열어 채널별 음성까지 쓴다(D-132)
+  const inCard = (p) => /[\\/]CONTENTS[\\/]VIDEO[\\/][^\\/]+\.MXF$/i.test(p);
+  const card = picked.filter(inCard), paths = picked.filter((p) => !inCard(p));
+  if (card.length) await window.restoreOpenShots((await window.binAddFiles(card)).map((s) => s.name));
+  if (!paths.length) return;
   status($('projStatus'), `${paths.length}개 불러오는 중… (원본마다 SHA-256 기록)`);
   const v = await api('/api/restore/add', { paths });
   await opened(v);

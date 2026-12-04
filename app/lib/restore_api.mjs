@@ -45,7 +45,8 @@ import { addSource, createProject, loadProject, saveProject, validateProject } f
 import { renderProjectIsolated, reusableRender } from '../../engine/render.mjs';
 import { DFN_VERSION, verifyDeepFilter } from '../../engine/separation.mjs';
 import { EngineError, requireTool } from '../../engine/tools.mjs';
-import { hashGate, originSha, sha256WithProgress, shotWorkingSource } from './restore_source.mjs';
+import { holdSegs } from './proxy_segments.mjs';
+import { hashGate, originSha, sha256WithProgress, shotWorkingSource, warmP2Audio } from './restore_source.mjs';
 import { autoAudio, autoDenoise, autoExposure, autoWb } from '../../engine/auto.mjs';
 import { autoDefects } from '../../engine/substitute.mjs';
 import { autoSpeakers } from '../../engine/speakers.mjs';
@@ -550,6 +551,12 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         res.on('finish', () => onExit());
         return { ok: true, saved: !!body.save };
       }
+      case '/api/restore/warm-shot': {
+        // 편집 화면에서 고른 클립을 복구로 열 준비(P2 음성 합치기)를 뒤에서(D-132). 실패해도 열 때 다시 한다
+        const shot = getShot(String(body.name || ''));
+        if (shot) warmP2Audio(shot, path.join(workDir, 'restore-src'), { ffmpeg: requireTool('ffmpeg'), ffprobe: requireTool('ffprobe') }).catch(() => {});
+        return { ok: !!shot };
+      }
       case '/api/restore/new-shot': {
         const shot = getShot(String(body.name || ''));
         if (!shot) throw new EngineError('NO_SHOT', '빈에 그 샷이 없습니다. 카드나 폴더를 먼저 불러오세요.', 2);
@@ -564,12 +571,15 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         st.opening = opening;
         let wc, info;
         let relayHash = () => {}, lastHash = 0;
+        const release = hashGate.hold(); // 여는 동안(음성 채널 합치기)에는 원본 확인이 같은 카드를 읽지 않게 — 리더기에서 여는 데 3초면 될 일이 15~27초 걸렸다(D-132)
+        // P2 한 조각 클립은 카드 원본을 그대로 쓴다 — 음성을 합치는 동안 영상 정보를 미리 읽어 둔다(결과는 아래에서 캐시로)
+        if (shot.source === 'p2' && shot.video.length === 1) for (const f of [inspect(shot.video[0].file), frameInterlace(shot.video[0].file), displayProxy(shot, { duration: 0 })]) f.catch(() => {});
         try {
           wc = await shotWorkingSource(shot, path.join(workDir, 'restore-src'), { ffmpeg: requireTool('ffmpeg'), ffprobe: requireTool('ffprobe') }, (phase, progress) => Object.assign(opening, { phase, progress }),
             { deferHash: true, onHash: (f) => { lastHash = f; relayHash(f); } });
           Object.assign(opening, { phase: '미디어 정보 읽는 중', progress: 1 });
           info = await inspectSource({ path: wc.file, audio: wc.audio }); // P2: 영상 = 카드 원본 MXF, 음성 = 채널 합친 작업용 WAV
-        } finally { if (st.opening === opening) st.opening = null; }
+        } finally { release(); if (st.opening === opening) st.opening = null; }
         const proj = createProject(shot.label || shot.id);
         const src = await addFreshSource(proj, wc.file, { info, sha256: wc.sha256, audio: wc.audio, hashPending: !wc.sha256 });
         src.origin = wc.origin;
@@ -802,6 +812,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
       }
       case '/api/restore/preview': {
         const proj = requireProject();
+        res.once('close', holdSegs({ first: !!body.now })); // 보정음이 먼저 — 먼 재생 구간 미리 만들기는 쉰다(D-132)
         const af = proj.clips[0].filters.find((f) => f.id === 'audio_restore');
         const whole = isAudioActive(af) && needsFullContext(af.params || {}); // 클립 전체를 처리해 잘라 쓰는 설정: 한 번 한 처리를 다시 쓰므로 끊지 않고 같은 작업자를 쓴다
         const opts = { start: Number(body.start) || 0, duration: Number(body.duration) || 10, ...(body.quick && { spanMax: 30 }) };

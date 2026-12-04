@@ -58,6 +58,12 @@ export function colorArgs(v) {
   return a;
 }
 
+// 화면에 보일 PNG의 색 꼬리표(D-132). ffmpeg는 PNG에 cICP·gAMA를 적고, 크롬은 BT.709 곡선이라고 적힌 그림만 다시 변환해 어둡게 보인다(같은 값의 재생
+// 영상은 변환하지 않는다) — 멈춘 화면이 재생 화면보다 평균 약 8/255 어두워 보정하지 않은 곳도 전후가 달라 보였다. SDR은 sRGB 곡선이라고 적어
+// 화소 값 그대로 보이게 한다. 화소 값은 바뀌지 않는다. HDR(PQ·HLG)은 그대로 둔다
+const SDR_TRC = new Set(['bt709', 'smpte170m', 'bt470m', 'bt470bg', 'smpte240m', 'bt2020-10', 'bt2020-12', 'bt2020_10', 'bt2020_12']);
+export const pngColorArgs = (v) => colorArgs(SDR_TRC.has(v.color_transfer) ? { ...v, color_transfer: 'iec61966-2-1' } : v);
+
 // MXF 편집 단위는 seek 시각을 가장 가까운 프레임으로 반올림한다. 반 프레임 경계는
 // NTSC 소수점 오차로 앞 프레임을 고를 수 있어 1/4 프레임 앞을 쓴다.
 export const cfrSeekArgs = (v, n) => n > 0 ? ['-ss', (((n - 0.25) * v.fps_den) / v.fps_num).toFixed(6)] : [];
@@ -82,7 +88,7 @@ export async function rawToPng(buf, f, v, out, size = null) {
   fs.writeFileSync(raw, buf);
   try {
     const scale = size && (size.width !== f.width || size.height !== f.height) ? ['-vf', `scale=${size.width}:${size.height}:flags=area`] : [];
-    const r = await run(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', '-y', '-f', 'rawvideo', '-pix_fmt', f.pixFmt, '-s', `${f.width}x${f.height}`, ...colorArgs(v), '-i', raw, ...scale, '-frames:v', '1', '-compression_level', '1', out]); // PNG는 어느 압축 단계든 무손실 — 4K에서 기본값보다 약 4배 빠르다(같은 픽셀 확인)
+    const r = await run(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', '-y', '-f', 'rawvideo', '-pix_fmt', f.pixFmt, '-s', `${f.width}x${f.height}`, ...pngColorArgs(v), '-i', raw, ...scale, '-frames:v', '1', '-compression_level', '1', out]); // PNG는 어느 압축 단계든 무손실 — 4K에서 기본값보다 약 4배 빠르다(같은 픽셀 확인)
     if (r.code !== 0) throw new EngineError('PREVIEW_FAILED', `미리보기 이미지 생성 실패: ${r.stderr.slice(-200)}`, 5);
   } finally {
     fs.rmSync(raw, { force: true });
