@@ -58,7 +58,7 @@ parentPort.on('message', (m) => {
         const t0 = performance.now();
         const r = await previewAudio(m.project, { ...m.opts, signal: ac.signal, io });
         r.cache = { decodes: counters.decodes - before.decodes, processed: counters.processed - before.processed, ms: Math.round(performance.now() - t0), cache_mb: Math.round(cache.bytes / 104857.6) / 10 };
-        parentPort.postMessage({ id: m.id, ok: true, result: r });
+        parentPort.postMessage({ id: m.id, ok: true, result: r }, r.pcm ? [...r.pcm.orig, ...r.pcm.processed].filter(Boolean).map((x) => x.buffer) : []);
       } else if (m.type === 'stats') parentPort.postMessage({ id: m.id, ok: true, result: { ...counters, cache: cache.stats() } });
       else if (m.type === 'reset') { cache.clear(); parentPort.postMessage({ id: m.id, ok: true, result: true }); }
     } catch (e) {

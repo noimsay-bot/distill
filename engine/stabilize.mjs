@@ -7,8 +7,11 @@
 // 3) 적용: 원본 픽셀을 옮기기만 한다(Catmull-Rom 보간, 가까운 2×2 원본 값 범위로 제한). 비는 테두리는 확대로 잘라 낸다 — 테두리를 그려 채우지 않는다(생성 금지).
 //    인터레이스는 필드마다 같은 필드에서만 가져와 필드가 섞이지 않는다. 보정이 0이고 확대가 1이면 결과는 원본과 같다.
 import { spawn } from 'node:child_process';
+import os from 'node:os';
+import { Worker } from 'node:worker_threads';
 import { planesOf } from './exposure.mjs';
-import { EngineError, requireTool } from './tools.mjs';
+import { wasmPlanes } from './sad_wasm.mjs';
+import { EngineError, lowerPriority, requireTool } from './tools.mjs';
 import { validateStabParamsV2 } from './stabilize_v2.mjs';
 
 export const STAB_ALGORITHM = 'nrs-stabilize-1';
@@ -44,9 +47,19 @@ function half(img, w, h) {
   for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) o[y * w2 + x] = (img[2 * y * w + 2 * x] + img[2 * y * w + 2 * x + 1] + img[(2 * y + 1) * w + 2 * x] + img[(2 * y + 1) * w + 2 * x + 1]) / 4;
   return { img: o, w: w2, h: h2 };
 }
+// 8비트 화소용: 나누지 않은 4개 합(정수). 절반 해상도 탐색은 크고 작음만 비교하므로 4배여도 고르는 자리가 같다
+function half8(img, w, h) {
+  const w2 = w >> 1, h2 = h >> 1, o = new Uint16Array(w2 * h2);
+  for (let y = 0, k = 0; y < h2; y++) for (let p = 2 * y * w, x = 0; x < w2; x++, p += 2) o[k++] = img[p] + img[p + 1] + img[p + w] + img[p + w + 1];
+  return { img: o, w: w2, h: h2 };
+}
 // a(이전) → b(현재): 블록 위치 p가 b에서 p+v에 있음. 반환: [{x, y, vx, vy}] (분석 해상도, 중심 기준 좌표)
 export function blockVectors(a, b, w, h, { bs = 24, R = 16 } = {}) {
-  const A1 = half(a, w, h), B1 = half(b, w, h);
+  const u8 = a instanceof Uint8Array && b instanceof Uint8Array, down = u8 ? half8 : half;
+  const A1 = down(a, w, h), B1 = down(b, w, h);
+  // 차 합은 정수 SIMD로 센다(D-133). 8비트 화소와 그 4개 평균의 합이라 JS와 정확히 같은 수다. 못 쓰면(소수 화소 등) 예전 JS로
+  const pl = [a, b, A1.img, B1.img].map((x) => ({ a: x, raw: u8 })), unit = u8 ? 1 : 16, WS = wasmPlanes(pl);
+  const [oa, ob, oa1, ob1] = pl.map((p) => WS?.offsets.get(p));
   const out = [];
   const nx = 12, ny = 8, mx = R * 2 + 4, my = R * 2 + 4;
   for (let gy = 0; gy < ny; gy++) {
@@ -62,23 +75,35 @@ export function blockVectors(a, b, w, h, { bs = 24, R = 16 } = {}) {
       // 1단: 절반 해상도 ±R/2 전수 탐색
       const hb = bs >> 1, hx = x0 >> 1, hy = y0 >> 1, hR = Math.ceil(R / 2);
       let best = Infinity, bx = 0, by = 0;
-      for (let dy = -hR; dy <= hR; dy++) for (let dx = -hR; dx <= hR; dx++) {
-        if (hx + dx < 0 || hy + dy < 0 || hx + dx + hb > B1.w || hy + dy + hb > B1.h) continue;
-        const s = sad(A1.img, B1.img, A1.w, hx, hy, hx + dx, hy + dy, hb);
-        if (s < best) { best = s; bx = dx; by = dy; }
+      for (let dy = -hR; dy <= hR; dy++) {
+        if (hy + dy < 0 || hy + dy + hb > B1.h) continue;
+        for (let dx = -hR; dx <= hR; dx++) {
+          if (hx + dx < 0 || hx + dx + hb > B1.w) continue;
+          if (WS && dx + 7 <= hR && hx + dx + 7 + hb <= B1.w) { // 옆으로 이어진 후보 8개를 한 번에
+            WS.sad8(oa1 + 2 * (hy * A1.w + hx), 2 * A1.w, ob1 + 2 * ((hy + dy) * B1.w + hx + dx), 2 * B1.w, hb, hb, 0);
+            for (let i = 0; i < 8; i++) if (WS.out[i] < best) { best = WS.out[i]; bx = dx + i; by = dy; }
+            dx += 7;
+            continue;
+          }
+          const s = WS ? WS.sad(oa1 + 2 * (hy * A1.w + hx), 2 * A1.w, ob1 + 2 * ((hy + dy) * B1.w + hx + dx), 2 * B1.w, hb, hb, Infinity)
+            : sad(A1.img, B1.img, A1.w, hx, hy, hx + dx, hy + dy, hb);
+          if (s < best) { best = s; bx = dx; by = dy; }
+        }
       }
       // 2단: 원 해상도 ±2 다듬기
       let cx = bx * 2, cy = by * 2;
       best = Infinity;
-      const S = new Map();
+      // 더 나은 자리를 찾으면 cx·cy가 바뀌어 살피는 범위도 따라 움직인다 — 5×5로 고정하면 값이 달라지므로 그대로 둔다
+      const S = new Map(), key = (dx, dy) => (dy + 4096) * 8192 + dx + 4096;
       for (let dy = cy - 2; dy <= cy + 2; dy++) for (let dx = cx - 2; dx <= cx + 2; dx++) {
         if (x0 + dx < 0 || y0 + dy < 0 || x0 + dx + bs > w || y0 + dy + bs > h) continue;
-        const s = sad(a, b, w, x0, y0, x0 + dx, y0 + dy, bs);
-        S.set(`${dx},${dy}`, s);
+        const s = WS ? WS.sad(oa + 2 * (y0 * w + x0), 2 * w, ob + 2 * ((y0 + dy) * w + x0 + dx), 2 * w, bs, bs, Infinity) / unit
+          : sad(a, b, w, x0, y0, x0 + dx, y0 + dy, bs);
+        S.set(key(dx, dy), s);
         if (s < best) { best = s; cx = dx; cy = dy; }
       }
       // 소수점: 포물선 맞춤
-      const g = (dx, dy) => S.get(`${dx},${dy}`);
+      const g = (dx, dy) => S.get(key(dx, dy));
       const sub = (l, c, r) => (l == null || r == null || l + r - 2 * c <= 0 ? 0 : Math.max(-0.5, Math.min(0.5, (l - r) / (2 * (l + r - 2 * c)))));
       const fx = cx + sub(g(cx - 1, cy), best, g(cx + 1, cy)), fy = cy + sub(g(cx, cy - 1), best, g(cx, cy + 1));
       out.push({ x: x0 + bs / 2 - w / 2, y: y0 + bs / 2 - h / 2, vx: fx, vy: fy, err: best / (bs * bs) });
@@ -145,38 +170,45 @@ function solveFour(M, rhs) {
 
 export function refineSimilarity(a, b, w, h, initial, sx = 1, sy = 1) {
   let p = [initial.tx * sx, initial.ty * sy, initial.rot, initial.lscale];
-  const sample = (x, y) => {
-    const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
-    const o = iy * w + ix;
-    return (b[o] * (1 - fx) + b[o + 1] * fx) * (1 - fy) +
-      (b[o + w] * (1 - fx) + b[o + w + 1] * fx) * fy;
-  };
+  // 표본마다 배열·함수를 만들지 않고 합을 지역 변수에 바로 더한다(D-133) — 식과 더하는 순서는 예전과 같아 결과도 비트까지 같다
   for (let it = 0; it < 4; it++) {
-    const M = Array.from({ length: 4 }, () => new Float64Array(4));
-    const rhs = new Float64Array(4);
+    let m00 = 0, m10 = 0, m11 = 0, m20 = 0, m21 = 0, m22 = 0, m30 = 0, m31 = 0, m32 = 0, m33 = 0, r0 = 0, r1 = 0, r2 = 0, r3 = 0;
+    const p0 = p[0], p1 = p[1];
     const scale = Math.exp(p[3]), c = Math.cos(p[2]) * scale, s = Math.sin(p[2]) * scale;
     let count = 0;
-    for (let y = 5; y < h - 5; y += 3) for (let x = 5; x < w - 5; x += 3) {
-      const X = (x - w / 2) * sx, Y = (y - h / 2) * sy;
-      const rx = c * X - s * Y, ry = s * X + c * Y;
-      const bx = (rx + p[0]) / sx + w / 2, by = (ry + p[1]) / sy + h / 2;
-      if (bx < 2 || bx >= w - 3 || by < 2 || by >= h - 3) continue;
-      const residual = sample(bx, by) - a[y * w + x];
-      const gx = (sample(bx + 1, by) - sample(bx - 1, by)) / 2;
-      const gy = (sample(bx, by + 1) - sample(bx, by - 1)) / 2;
-      if (gx * gx + gy * gy < 1) continue;
-      // 큰 차이는 움직이는 피사체·조명 변화일 수 있으므로 영향력을 제한한다.
-      const weight = Math.min(1, 12 / Math.max(1, Math.abs(residual)));
-      const j = [gx / sx, gy / sy, gx * (-ry / sx) + gy * (rx / sy), gx * (rx / sx) + gy * (ry / sy)];
-      for (let i = 0; i < 4; i++) {
-        rhs[i] -= weight * j[i] * residual;
-        for (let k = 0; k <= i; k++) M[i][k] += weight * j[i] * j[k];
+    for (let y = 5; y < h - 5; y += 3) {
+      const Y = (y - h / 2) * sy, sY = s * Y, cY = c * Y;
+      for (let x = 5; x < w - 5; x += 3) {
+        const X = (x - w / 2) * sx;
+        const rx = c * X - sY, ry = s * X + cY;
+        const bx = (rx + p0) / sx + w / 2, by = (ry + p1) / sy + h / 2;
+        if (bx < 2 || bx >= w - 3 || by < 2 || by >= h - 3) continue;
+        // 두 방향 선형 보간 다섯 번: 가운데, 좌우 1px, 위아래 1px(좌표는 모두 양수라 |0 = 내림)
+        const ix = bx | 0, iy = by | 0, fx = bx - ix, fy = by - iy, ux = 1 - fx, uy = 1 - fy;
+        const xr = bx + 1, xl = bx - 1, yd = by + 1, yu = by - 1;
+        const ir = xr | 0, il = xl | 0, id = yd | 0, iu = yu | 0;
+        const fr = xr - ir, fl = xl - il, fd = yd - id, fu = yu - iu;
+        const row = iy * w, o = row + ix, or = row + ir, ol = row + il, od = id * w + ix, ou = iu * w + ix;
+        const residual = ((b[o] * ux + b[o + 1] * fx) * uy + (b[o + w] * ux + b[o + w + 1] * fx) * fy) - a[y * w + x];
+        const gx = (((b[or] * (1 - fr) + b[or + 1] * fr) * uy + (b[or + w] * (1 - fr) + b[or + w + 1] * fr) * fy)
+          - ((b[ol] * (1 - fl) + b[ol + 1] * fl) * uy + (b[ol + w] * (1 - fl) + b[ol + w + 1] * fl) * fy)) / 2;
+        const gy = (((b[od] * ux + b[od + 1] * fx) * (1 - fd) + (b[od + w] * ux + b[od + w + 1] * fx) * fd)
+          - ((b[ou] * ux + b[ou + 1] * fx) * (1 - fu) + (b[ou + w] * ux + b[ou + w + 1] * fx) * fu)) / 2;
+        if (gx * gx + gy * gy < 1) continue;
+        // 큰 차이는 움직이는 피사체·조명 변화일 수 있으므로 영향력을 제한한다.
+        const weight = Math.min(1, 12 / Math.max(1, Math.abs(residual)));
+        const j0 = gx / sx, j1 = gy / sy, j2 = gx * (-ry / sx) + gy * (rx / sy), j3 = gx * (rx / sx) + gy * (ry / sy);
+        const w0 = weight * j0, w1 = weight * j1, w2 = weight * j2, w3 = weight * j3;
+        r0 -= w0 * residual; r1 -= w1 * residual; r2 -= w2 * residual; r3 -= w3 * residual;
+        m00 += w0 * j0;
+        m10 += w1 * j0; m11 += w1 * j1;
+        m20 += w2 * j0; m21 += w2 * j1; m22 += w2 * j2;
+        m30 += w3 * j0; m31 += w3 * j1; m32 += w3 * j2; m33 += w3 * j3;
+        count++;
       }
-      count++;
     }
     if (count < 200) return initial;
-    for (let i = 0; i < 4; i++) for (let k = i + 1; k < 4; k++) M[i][k] = M[k][i];
-    const delta = solveFour(M, rhs);
+    const delta = solveFour([[m00, m10, m20, m30], [m10, m11, m21, m31], [m20, m21, m22, m32], [m30, m31, m32, m33]], [r0, r1, r2, r3]);
     if (!delta || !delta.every(Number.isFinite)) return initial;
     // 블록 정합이 틀린 장면에서 폭주하지 않도록 한 반복의 크기를 제한한다.
     p = p.map((v, i) => v + Math.max(-[sx, sy, 0.01, 0.01][i], Math.min([sx, sy, 0.01, 0.01][i], delta[i])));
@@ -185,70 +217,138 @@ export function refineSimilarity(a, b, w, h, initial, sx = 1, sy = 1) {
   return { ...initial, tx: p[0] / sx, ty: p[1] / sy, rot: p[2], lscale: p[3] };
 }
 
-// 밝기 영상(분석용) 읽기: ffmpeg로 줄인 회색 프레임(인터레이스면 필드)을 차례로 받는다
-function grayStream(file, v, interlaced, onImage, signal) {
-  return new Promise((resolve, reject) => {
-    const fieldH = interlaced ? v.height / 2 : v.height;
-    const ah = Math.max(16, Math.round(((fieldH * AW) / v.width) / 2) * 2);
-    const vf = `${interlaced ? 'separatefields,' : ''}scale=${AW}:${ah}:flags=area,format=gray`;
-    const p = spawn(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', '-i', file, '-map', `0:${v.index}`, '-vf', vf, '-fps_mode', 'passthrough', '-f', 'rawvideo', 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], signal });
-    const size = AW * ah;
-    let pend = Buffer.alloc(0), err = '';
-    p.stderr.on('data', (d) => (err = (err + d).slice(-2000)));
-    p.stdout.on('data', (d) => {
-      pend = pend.length ? Buffer.concat([pend, d]) : d;
-      while (pend.length >= size) {
-        onImage(Float32Array.from(pend.subarray(0, size)), AW, ah);
-        pend = pend.subarray(size);
-      }
-    });
-    p.on('error', reject);
-    p.on('close', (code) => (code === 0 ? resolve({ ah }) : reject(new EngineError('DECODE_FAILED', `흔들림 분석용 디코드 실패: ${err.slice(-300)}`, 5))));
-  });
+// 이웃한 두 화면의 이동 하나. lineShift = 필드의 프레임 줄 위치 차. 반환 { m: [tx, ty, rot, lscale, 0] } 또는 끊음 { m: [0,0,0,0,1], cut: 'scene'|'fail' }
+function measurePair(prev, img, w, h, scaleX, scaleY, lineShift) {
+  const vs = blockVectors(prev, img, w, h);
+  const rough = fitSimilarity(vs, scaleY / scaleX);
+  const fit = rough && refineSimilarity(prev, img, w, h, rough, scaleX, scaleY);
+  const ay = scaleY / scaleX, sc = fit && Math.exp(fit.lscale);
+  const ca = fit && Math.cos(fit.rot) * sc, sa = fit && Math.sin(fit.rot) * sc;
+  const matched = fit ? vs.filter((v) => {
+    const y = v.y * ay;
+    return Math.hypot(ca * v.x - sa * y + fit.tx - (v.x + v.vx),
+      sa * v.x + ca * y + fit.ty * ay - (v.y + v.vy) * ay) <= 2;
+  }).length : 0;
+  if (matched < Math.max(6, vs.length * 0.3)) { // 장면 전환·분석 불가 → 끊음
+    let d = 0;
+    for (let i = 0; i < img.length; i += 7) d += Math.abs(img[i] - prev[i]);
+    return { m: [0, 0, 0, 0, 1], cut: d / Math.ceil(img.length / 7) > 20 ? 'scene' : 'fail' };
+  }
+  // 인터레이스: 같은 장면도 위→아래 필드로 바뀌면 줄 위치가 1줄 다르므로 겉보기 이동에 줄 차이를 더해 실제 이동으로
+  return { m: [fit.tx * scaleX, fit.ty * scaleY + lineShift, fit.rot, fit.lscale, 0] };
+}
+// 이어진 화면 묶음(buf: count+1장, 첫 장 = 바로 앞 화면)의 이동들. 작업자(stab_worker.mjs)와 이 스레드가 같이 쓴다
+export function measureChunk({ buf, count, w, h, scaleX, scaleY, shifts }) {
+  const size = w * h, out = [];
+  for (let i = 0; i < count; i++) out.push(measurePair(buf.subarray(i * size, (i + 1) * size), buf.subarray((i + 1) * size, (i + 2) * size), w, h, scaleX, scaleY, shifts[i]));
+  return out;
 }
 
+const CHUNK = 24; // 작업자 하나에 한 번에 맡기는 화면 수
 // 분석: 반환 { units: 'frame'|'field', interlaced, motion: [[tx, ty, rot, lscale, cut]…] } — tx·ty는 원본 프레임 픽셀
-export async function analyzeShake(file, v, { interlaced = false, tff = true, signal, onProgress, totalFrames = 0 } = {}) {
-  let prev = null, n = 0, prevOff = 0;
-  const motion = [];
+// 화면 쌍마다 계산이 서로 독립이라 작업자 여러 개로 나눠도 결과가 같다(D-133). 주 스레드는 화면을 받아 넘기기만 한다.
+// tap: 같은 디코드에서 함께 뽑을 다른 출력의 ffmpeg 인수(얼굴 찾기용 화면, face.mjs headTap). background = ffmpeg를 낮은 우선순위로
+// hold(): 지금 쉬어야 하면 끝날 때 이행되는 Promise(재생·첫 보정음에 CPU를 양보), 아니면 null
+export async function analyzeShake(file, v, { interlaced = false, tff = true, signal, onProgress, totalFrames = 0, tap = [], background = false, hold,
+  threads = Math.max(1, Math.min(4, (os.availableParallelism?.() ?? os.cpus().length) - 1)) } = {}) {
+  const fieldH = interlaced ? v.height / 2 : v.height;
+  const w = AW, h = Math.max(16, Math.round(((fieldH * AW) / v.width) / 2) * 2), size = w * h;
+  const scaleX = v.width / w, scaleY = (fieldH / h) * (interlaced ? 2 : 1); // 분석 px → 프레임 줄
+  // 필드의 프레임 줄 위치: 위 필드 = 짝수 줄(0), 아래 필드 = 홀수 줄(1). tff면 첫 필드가 위
+  const off = (n) => (interlaced ? ((n % 2 === 0) === tff ? 0 : 1) : 0);
+  const results = []; // 묶음 번호 → [{ m, cut }]
+  const workers = [], idle = [], queue = [];
+  let n = 0, done = 0, ended = false, closed = false, proc = null;
+  // 묶음 버퍼: 0번 칸 = 앞 묶음의 마지막 화면, 1번 칸부터 새 화면. 맨 첫 화면은 비교할 앞 화면이 없으므로 0번 칸에 넣는다
+  let buf = new Uint8Array((CHUNK + 1) * size), fill = 0;
+  try {
+    await new Promise((resolve, reject) => {
+      const fail = (e) => { closed = true; reject(e); };
+      const finished = (id, r) => {
+        results[id] = r;
+        done += r.length;
+        if (totalFrames) onProgress?.(Math.min(0.99, done / (totalFrames * (interlaced ? 2 : 1))));
+      };
+      const settle = () => { if (ended && !queue.length && idle.length === workers.length) resolve(); };
+      const addWorker = () => {
+        const wk = new Worker(new URL('./stab_worker.mjs', import.meta.url), { execArgv: [] });
+        wk.on('message', (r) => {
+          if (closed) return;
+          if (r.error) return fail(new EngineError(r.error.code || 'WORKER_FAILED', `흔들림 분석 작업자 오류: ${r.error.message}`, 5));
+          finished(r.id, r.out);
+          idle.push(wk);
+          pump();
+        });
+        wk.on('error', (e) => fail(new EngineError('WORKER_FAILED', `흔들림 분석 작업자 오류: ${e.message}`, 5)));
+        wk.on('exit', (code) => { if (!closed) fail(new EngineError('WORKER_FAILED', `흔들림 분석 작업자가 예기치 않게 끝났습니다(코드 ${code}).`, 5)); });
+        workers.push(wk);
+        idle.push(wk);
+      };
+      let holding = null;
+      const pump = () => {
+        if (closed) return;
+        const wait = holding || hold?.();
+        if (wait && queue.length) {
+          holding ||= Promise.resolve(wait).catch(() => {}).then(() => { holding = null; pump(); });
+        } else while (queue.length && (idle.length || workers.length < threads)) {
+          if (!idle.length) addWorker();
+          const job = queue.shift();
+          idle.pop().postMessage(job, [job.buf.buffer]);
+        }
+        // 처리가 밀리면 읽기를 멈춘다(메모리가 쌓이지 않고 디코드도 쉰다)
+        if (holding || queue.length >= threads) proc.stdout.pause(); else proc.stdout.resume();
+        settle();
+      };
+      let sent = 0;
+      const flush = () => {
+        const count = fill - 1;
+        if (count < 1) return;
+        const first = n - count; // 이 묶음 첫 결과의 화면 번호
+        const job = { id: sent++, buf, count, w, h, scaleX, scaleY, shifts: Array.from({ length: count }, (_, i) => off(first + i) - off(first + i - 1)) };
+        buf = new Uint8Array((CHUNK + 1) * size);
+        buf.set(job.buf.subarray(count * size, (count + 1) * size));
+        fill = 1;
+        if (ended && !workers.length) { finished(job.id, measureChunk(job)); return; } // 짧은 영상은 작업자를 만들지 않는다
+        queue.push(job);
+        pump();
+      };
+      const vf = `${interlaced ? 'separatefields,' : ''}scale=${w}:${h}:flags=area,format=gray`;
+      proc = spawn(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', '-i', file, '-map', `0:${v.index}`, '-vf', vf, '-fps_mode', 'passthrough', '-f', 'rawvideo', 'pipe:1', ...tap], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], signal });
+      if (background) lowerPriority(proc);
+      let pos = 0, err = ''; // pos = 지금 채우는 화면 안의 위치
+      proc.stderr.on('data', (d) => (err = (err + d).slice(-2000)));
+      proc.stdout.on('data', (d) => {
+        if (closed) return;
+        for (let i = 0; i < d.length;) {
+          const k = Math.min(size - pos, d.length - i);
+          buf.set(d.subarray(i, i + k), fill * size + pos);
+          i += k; pos += k;
+          if (pos < size) continue;
+          pos = 0; fill++; n++;
+          if (fill > CHUNK) flush();
+        }
+      });
+      proc.on('error', fail);
+      proc.on('close', (code) => {
+        if (closed) return;
+        if (code !== 0) return fail(new EngineError('DECODE_FAILED', `흔들림 분석용 디코드 실패: ${err.slice(-300)}`, 5));
+        ended = true;
+        try { flush(); settle(); } catch (e) { fail(e); }
+      });
+    });
+  } finally {
+    closed = true;
+    for (const wk of workers) wk.terminate();
+  }
+  const r = (x) => Math.round(x * 1000) / 1000;
+  const motion = n ? [[0, 0, 0, 0, 1]] : [];
   // 끊은 곳의 종류(D-077, 선택 기록): 앞뒤 화면 밝기 평균 차가 크면 'scene'(장면 전환), 작으면 'fail'(같은 장면인데 정합 실패 — 가림·흐림·질감 부족).
   // v2 경로 계획만 쓴다(짧은 실패는 이어 붙임). motion 값은 예전과 같아 분석 버전은 그대로
   const cutKind = {};
-  const fieldH = interlaced ? v.height / 2 : v.height;
-  let scaleX = 1, scaleY = 1;
-  await grayStream(file, v, interlaced, (img, w, h) => {
-    scaleX = v.width / w;
-    scaleY = (fieldH / h) * (interlaced ? 2 : 1); // 분석 px → 프레임 줄
-    // 필드의 프레임 줄 위치: 위 필드 = 짝수 줄(0), 아래 필드 = 홀수 줄(1). tff면 첫 필드가 위
-    const off = interlaced ? ((n % 2 === 0) === tff ? 0 : 1) : 0;
-    if (prev) {
-      const vs = blockVectors(prev, img, w, h);
-      const rough = fitSimilarity(vs, scaleY / scaleX);
-      const fit = rough && refineSimilarity(prev, img, w, h, rough, scaleX, scaleY);
-      const ay = scaleY / scaleX, sc = fit && Math.exp(fit.lscale);
-      const ca = fit && Math.cos(fit.rot) * sc, sa = fit && Math.sin(fit.rot) * sc;
-      const matched = fit ? vs.filter((v) => {
-        const y = v.y * ay;
-        return Math.hypot(ca * v.x - sa * y + fit.tx - (v.x + v.vx),
-          sa * v.x + ca * y + fit.ty * ay - (v.y + v.vy) * ay) <= 2;
-      }).length : 0;
-      if (matched < Math.max(6, vs.length * 0.3)) { // 장면 전환·분석 불가 → 끊음
-        let d = 0;
-        for (let i = 0; i < img.length; i += 7) d += Math.abs(img[i] - prev[i]);
-        cutKind[motion.length] = d / Math.ceil(img.length / 7) > 20 ? 'scene' : 'fail';
-        motion.push([0, 0, 0, 0, 1]);
-      }
-      else {
-        // 인터레이스: 같은 장면도 위→아래 필드로 바뀌면 줄 위치가 1줄 다르므로 겉보기 이동에 (off 차이)를 더해 실제 이동으로
-        motion.push([fit.tx * scaleX, fit.ty * scaleY + (off - prevOff), fit.rot, fit.lscale, 0]);
-      }
-    } else motion.push([0, 0, 0, 0, 1]);
-    prev = img;
-    prevOff = off;
-    n++;
-    if (totalFrames) onProgress?.(Math.min(0.99, n / (totalFrames * (interlaced ? 2 : 1))));
-  }, signal);
-  const r = (x) => Math.round(x * 1000) / 1000;
+  for (const x of results.flat()) {
+    if (x.cut) cutKind[motion.length] = x.cut;
+    motion.push(x.m);
+  }
   return { version: STAB_ANALYSIS_VERSION, units: interlaced ? 'field' : 'frame', interlaced, width: v.width, height: v.height, fps_num: v.fps_num, fps_den: v.fps_den, cut_kind: cutKind, motion: motion.map((m) => [r(m[0]), r(m[1]), Math.round(m[2] * 1e6) / 1e6, Math.round(m[3] * 1e6) / 1e6, m[4]]) };
 }
 

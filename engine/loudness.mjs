@@ -96,15 +96,16 @@ export function measureLoudness(channels, sr) {
 }
 
 // 원음과 결과를 함께: 처리하지 않은 채널(같은 표본 배열)은 한 번만 잰다(D-132). 값은 measureLoudness 두 번과 같다
-export function measureLoudnessPair(a, b, sr) {
-  const ma = loudnessMeter(a.length, sr), mb = loudnessMeter(b.length, sr);
+// truePeak = false: 통합 라우드니스만 필요할 때 시간이 가장 많이 드는 트루 피크를 재지 않는다(true_peak_dbtp = null, D-133)
+export function measureLoudnessPair(a, b, sr, { truePeak = true } = {}) {
+  const ma = loudnessMeter(a.length, sr, { truePeak }), mb = loudnessMeter(b.length, sr, { truePeak });
   const same = (x, y) => x && y && x.buffer === y.buffer && x.byteOffset === y.byteOffset && x.length === y.length;
   a.forEach((x, c) => { const own = ma.add(c, x); if (b[c]) mb.add(c, b[c], same(x, b[c]) ? own : null); });
   return [ma.result(), mb.result()];
 }
 
 // 채널을 하나씩 넣는 측정기(긴 파일 렌더는 채널을 하나씩 처리한다, D-049). add(c, x)는 채널 번호 순서대로. measureLoudness와 같은 계산
-export function loudnessMeter(nChannels, sr) {
+export function loudnessMeter(nChannels, sr, { truePeak: withTp = true } = {}) {
   const w = channelWeights(nChannels);
   const pre = kPrefilter(sr), rlb = kRlb(sr);
   const step = Math.round(sr * 0.1); // 100ms
@@ -126,7 +127,7 @@ export function loudnessMeter(nChannels, sr) {
     for (let i = 0; i < n; i++) { const v = Math.abs(x[i]); if (v > peak) peak = v; }
     own.peak = peak;
     if (!peak) return; // 소리가 없는 채널(카드의 빈 채널): 모든 값이 0
-    own.tp = truePeak(x);
+    if (withTp) own.tp = truePeak(x);
     if (!weighted) return;
     // K-가중 = 앞단 필터 → RLB 필터. 인과 바이쿼드 두 단을 샘플 하나씩 이어서 계산한다(배열 전체를 두 번 만든 예전과 같은 값 —
     // 긴 파일에서 Float64 전체 길이 배열 두 개를 만들지 않는다, D-049)
@@ -144,7 +145,7 @@ export function loudnessMeter(nChannels, sr) {
       own.sub[b] = s;
     }
   };
-  return { add, result: () => loudnessResult(n, nSub, sub, step, sr, samplePeak, tp) };
+  return { add, result: () => loudnessResult(n, nSub, sub, step, sr, samplePeak, withTp ? tp : 0) };
 }
 
 function loudnessResult(n, nSub, sub, step, sr, samplePeak, tp) {

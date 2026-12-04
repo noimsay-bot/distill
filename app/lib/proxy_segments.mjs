@@ -175,7 +175,30 @@ export function holdSegs({ first = false, maxMs = 15000 } = {}) {
   timer.unref();
   return release;
 }
+// 지금 보는 구간이 재생보다 넉넉히 앞서 만들어졌을 때만 보정음에 CPU를 양보하고, 여유가 줄면 바로 되돌린다(D-133).
+// 예전(D-132)에는 0.9초 뒤 무조건 낮추고 4초에 되돌렸는데, 그동안 영상이 실시간의 약 0.9배로만 나와 옮긴 자리에서 화면이 0.5~2초 멈췄다
+const LEAD_YIELD = 1.5, LEAD_KEEP = 0.9; // 초
+function yieldWhenAhead(p, j) {
+  let t0 = 0, low = false, buf = '';
+  p.stdout.on('data', (d) => {
+    buf = (buf + d).slice(-400);
+    const frames = Number([...buf.matchAll(/frame=\s*(\d+)\s/g)].at(-1)?.[1]) || 0;
+    if (!frames) return;
+    t0 ||= Date.now();
+    const lead = (frames * j.info.fps[1]) / j.info.fps[0] - (Date.now() - t0) / 1000;
+    if (low ? lead < LEAD_KEEP : lead > LEAD_YIELD) {
+      low = !low;
+      if (low) lowerPriority(p); else try { os.setPriority(p.pid, os.constants.priority.PRIORITY_NORMAL); } catch {}
+    }
+  });
+}
 const active = []; // 도는 작업
+// 화면이 지금 무언가를 기다리는가(보는 구간, 옮긴 자리의 첫 보정음) — 오래 걸리는 뒤쪽 작업(흔들림 분석, D-133)이 그동안 쉰다
+export const screenBusy = () => firsts > 0 || active.some((j) => j.prio === 0);
+// 타임라인 썸네일·파형처럼 급하지 않은 조각을 시작하기 전에 기다린다(낮은 우선순위라도 같은 코어를 나눠 써 보정음이 늦었다, D-133)
+export async function screenQuiet(maxMs = 20000) {
+  for (const t = Date.now(); screenBusy() && Date.now() - t < maxMs;) await new Promise((r) => setTimeout(r, 200));
+}
 const stop = (j) => { if (!j.preempted) { j.preempted = true; j.proc.kill(); } };
 function pump(ffmpeg) {
   lastTool = ffmpeg;
@@ -192,14 +215,10 @@ function pump(ffmpeg) {
     // 시도마다 다른 이름 — 멈춘 ffmpeg의 파일과 다시 시작한 것의 파일이 섞이지 않게(D-130)
     j.part = `${j.base}.part.${++attempt}`;
     const tv = `${j.part}.v.mp4`, ta = `${j.part}.a.mp4`;
-    const p = spawn(ffmpeg, segArgs(j.shot, j.info, j.i, tv, ta, j.from, paced(j)), { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    const pace = paced(j);
+    const p = spawn(ffmpeg, [...(pace ? ['-progress', 'pipe:1', '-stats_period', '0.15'] : []), ...segArgs(j.shot, j.info, j.i, tv, ta, j.from, pace)], { windowsHide: true, stdio: ['ignore', pace ? 'pipe' : 'ignore', 'pipe'] });
     if (j.prio > 0) lowerPriority(p);
-    else if (paced(j)) {
-      // 첫 조각이 나온 뒤에는 보정음에 양보한다. 다만 렌더 등으로 CPU가 꽉 차면 낮은 우선순위는 거의 돌지 못하므로, 4초 안에 끝나지 않으면 되돌린다(지금 보는 구간)
-      const live = () => p.exitCode == null && p.signalCode == null && p.pid;
-      setTimeout(() => { if (live()) lowerPriority(p); }, 900).unref();
-      setTimeout(() => { if (live() && j.prio === 0) try { os.setPriority(p.pid, os.constants.priority.PRIORITY_NORMAL); } catch {} }, 4000).unref();
-    }
+    else if (pace) yieldWhenAhead(p, j);
     j.proc = p;
     active.push(j);
     let err = '';

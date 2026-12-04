@@ -91,6 +91,7 @@ export const wasmSadAvailable = !!inst;
 
 // 판(Float32 값)들을 16배 Int16으로 메모리에 놓는다. 하나라도 16배가 정수가 아니거나 Int16을 넘으면 null(예전 JS로)
 // 반환 { sad, offsets: Map(판 → 바이트 위치) }
+// { a, raw: true }: a가 이미 작은 정수(Uint8, 4개 합 Uint16)면 16배 하지 않고 그대로 옮긴다 — 합도 1배 단위로 나온다
 export function wasmPlanes(planes) {
   if (!inst) return null;
   // 0~31: sad8 결과 칸. 판마다 앞뒤 1KB 여백 — sad8이 탐색 창 가장자리에서 판 밖(버릴 후보)을 읽어도 메모리 안
@@ -103,6 +104,7 @@ export function wasmPlanes(planes) {
   const buf = memory.buffer;
   for (let i = 0; i < planes.length; i++) {
     const src = planes[i].a, dst = new Int16Array(buf, offs[i], src.length);
+    if (planes[i].raw) { dst.set(src); continue; }
     for (let k = 0; k < src.length; k++) {
       const v = src[k] * 16;
       if (!(v >= 0 && v <= 32767) || v !== Math.floor(v)) return null;

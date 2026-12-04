@@ -743,7 +743,7 @@ let pvTimer = null;
 // 예전에는 작업 구간 10초에 묶여 재생 중에는 그 밖으로 옮길 수 없었고, 옮기면 작업 구간(I~O)이 함께 바뀌었다
 const ROLL_FIRST = 5, ROLL_SEC = 10, ROLL_AHEAD = 6, ROLL_XF = 0.03; // 초: 옮긴 자리의 첫 창 · 이어지는 창 · 남은 시간이 이보다 짧으면 다음 창을 만든다 · 두 창을 겹쳐 넘기는 길이(창마다 따로 처리해 이음새 값이 조금 다르다 — 같은 시각의 같은 소리끼리 교차)
 let roll = false, nextWin = null, nextReady = null, nextBusy = false, nextSeq = 0, winSeq = 0, winBusy = false, prepSec = 2; // winBusy: 지금 들을 창을 만드는 중(그동안 다음 창은 부탁하지 않는다), prepSec: 최근 준비에 걸린 시간
-const rollFirst = () => Math.max(ROLL_FIRST, Math.min(8, prepSec + 2)); // 컴퓨터가 바쁘면 첫 창을 길게 — 준비되는 동안 재생이 창을 지나쳐 버리지 않게
+const rollFirst = () => Math.max(ROLL_FIRST, Math.min(6, prepSec + 2.5)); // 컴퓨터가 바쁘면 첫 창을 길게 — 첫 창과 바로 뒤 창을 차례로 준비하는 동안 재생이 첫 창을 지나쳐 버리지 않게
 const audioOn = () => !!S.project && !!source()?.metadata.has_audio && !!audioFilter()?.enabled && selectedChannels().length > 0;
 const pvRange = () => (roll ? { start: T.t, duration: Math.max(0.5, Math.min(rollFirst(), duration() - T.t)) } : { start: T.in, duration: Math.max(0.5, T.out - T.in) });
 function dropNext() { nextSeq++; for (const n of nextWin?.nodes || []) { try { n.s.stop(); } catch {} }
@@ -751,26 +751,36 @@ function dropNext() { nextSeq++; for (const n of nextWin?.nodes || []) { try { n
   nextWin = null; nextReady = null; nextBusy = false;
 }
 // 다음 창을 미리 만들어 둔다(둘째 작업자). 장치 시각에 거는 일은 rollTick이 한다
-function requestNext(from) {
+// after: 지금 만드는 첫 창 바로 뒤에 이어 만든다. 첫 창이 끝나기 전에 되어야 하므로 짧게(그 뒤부터는 긴 창)
+function requestNext(from, after = false) {
   if (!(duration() - from > 0.2)) return;
   const my = nextSeq;
   nextBusy = true;
-  loadWin({ start: from, duration: Math.min(ROLL_SEC, duration() - from) }, false, true, true).then((w) => { if (my === nextSeq) { nextBusy = false; nextReady = w; } }, () => { if (my === nextSeq) nextBusy = false; });
+  loadWin({ start: from, duration: Math.min(after ? ROLL_FIRST : ROLL_SEC, duration() - from), ...(after && { after: winSeq }) }, false, true, true).then((w) => { if (my === nextSeq) { nextBusy = false; nextReady = w; } }, () => { if (my === nextSeq) nextBusy = false; });
 }
 function schedulePreview() { clearTimeout(pvTimer); dropNext(); winBusy = true; pvTimer = setTimeout(() => makePreview(true, pvRange(), true), 500); }
 function clearPreview() { stop(); roll = false; buffers = null; S.preview = null; specCache = {}; offset = 0; sel = null; drawAll(); $('playBtn').disabled = !S.project; $('pvWarn').innerHTML = ''; status($('pvStatus'), ''); }
 // 미리듣기 한 구간을 만들어 받는다. 화면 상태는 바꾸지 않는다(apply·swap은 부른 쪽이)
 // quick: 잡음 샘플이 30초보다 멀면 사이를 건너뛰고 그 부분만 붙여 처리한다(준비 시간이 위치와 상관없이 같다). '미리듣기' 버튼은 예전처럼 120초까지 이어서 처리
 async function loadWin(range, now = false, quick = true, next = false) {
-  const pv = (await api('/api/restore/preview', { ...range, now, quick, next })).preview;
+  // 음량 맞춤 값은 쓸 때만 잰다(다음 창은 첫 창의 값을 그대로 쓴다). 표본은 같은 응답에 온다(D-133, restore_api.mjs sendPcm)
+  const body = { ...range, now, quick, next, inline: true, seq: winSeq, measure: !quick || (!next && $('listenMatch').checked && 'match') };
+  const res = await fetch('/api/restore/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) { const j = await res.json(), e = new Error(j.error || res.statusText); e.code = j.code; throw e; }
+  const raw = await res.arrayBuffer(), n = new DataView(raw).getUint32(0, true), { preview: pv, planes } = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, n)));
   if (!ctx || ctx.sampleRate !== pv.sample_rate) { ctx?.close(); ctx = new AudioContext({ sampleRate: pv.sample_rate }); }
-  // 받는 양을 줄인다: 원음·복구음만(효과가 꺼져 있으면 복구음 = 원음이라 원음만). 제거 성분 = 원음 − 복구음(서버와 같은 계산)
-  const get = async (k) => ctx.decodeAudioData(await (await fetch(`/api/restore/audio/${k}?t=${pv.made_at}${next ? '&next' : ''}`)).arrayBuffer());
-  const [orig, processed] = await Promise.all([get('orig'), pv.active ? get('processed') : null]);
-  const proc = processed || orig;
-  const removed = ctx.createBuffer(orig.numberOfChannels, orig.length, orig.sampleRate);
-  if (processed) for (let c = 0; c < orig.numberOfChannels; c++) { const a = orig.getChannelData(c), b = proc.getChannelData(c), r = removed.getChannelData(c); for (let i = 0; i < r.length; i++) r[i] = a[i] - b[i]; }
-  return { pv, buffers: { orig, processed: proc, removed } };
+  // 원음과, 복구음 가운데 원음과 다른 채널만 온다. 제거 성분 = 원음 − 복구음(서버와 같은 계산)
+  const at = (i) => new Float32Array(raw, 4 + n + i * pv.samples * 4, pv.samples);
+  const make = () => ctx.createBuffer(pv.channels, pv.samples, pv.sample_rate);
+  const orig = make(), processed = planes.some((p) => p.kind === 'processed') ? make() : orig, removed = make();
+  planes.forEach((p, i) => { if (p.kind === 'orig') { orig.copyToChannel(at(i), p.channel); if (processed !== orig) processed.copyToChannel(at(i), p.channel); } });
+  planes.forEach((p, i) => {
+    if (p.kind !== 'processed') return;
+    const b = at(i), a = orig.getChannelData(p.channel), r = removed.getChannelData(p.channel);
+    processed.copyToChannel(b, p.channel);
+    for (let k = 0; k < r.length; k++) r[k] = a[k] - b[k];
+  });
+  return { pv, buffers: { orig, processed, removed } };
 }
 function showWin({ pv, buffers: b }) {
   S.preview = pv; buffers = b; specCache = {};
@@ -782,7 +792,7 @@ async function makePreview(keepPos = false, range = pvRange(), now = false, quic
   dropNext();
   const my = ++winSeq, t0 = performance.now();
   winBusy = true;
-  if (roll) requestNext(range.start + range.duration - ROLL_XF);
+  if (roll) requestNext(range.start + range.duration - ROLL_XF, true);
   status($('pvStatus'), '미리듣기 처리 중…');
   $('previewBtn').disabled = true;
   try {
@@ -893,7 +903,7 @@ function abGain(k) {
   return k === 'processed' && $('listenMatch').checked && Number.isFinite(d) ? 10 ** (Math.max(-30, Math.min(30, d)) / 20) : 1;
 }
 function renderListenMatch() { const d = S.preview?.listen_match_db; $('listenMatchDb').textContent = Number.isFinite(d) && $('listenMatch').checked ? ` (복구음 ${d >= 0 ? '+' : ''}${d}dB)` : ''; }
-$('listenMatch').onchange = () => { renderListenMatch(); if (nodes) for (const n of nodes) n.g.gain.setValueAtTime(n.k === abKind ? abGain(n.k) : 0, ctx.currentTime); };
+$('listenMatch').onchange = () => { if ($('listenMatch').checked && S.preview && S.preview.listen_match_db == null) schedulePreview(); renderListenMatch(); if (nodes) for (const n of nodes) n.g.gain.setValueAtTime(n.k === abKind ? abGain(n.k) : 0, ctx.currentTime); };
 renderOpened();
 // 모니터를 누르면 그쪽 소리로 전환: 원본 플레이어 = A 원본, 복구 레코더 = B 복구(재생 중이면 같은 위치에서 바로 바뀜)
 $('pPlayer').addEventListener('pointerdown', () => setAb('orig'));
@@ -1085,7 +1095,7 @@ function drawRec(fresh = false) {
   const c = $('recVideo');
   if (srcVideo.readyState < 2) return;
   const usePv = heavyFx(), stab = !usePv && effectsOn();
-  if (stab && stabLive?.corr && fresh !== true && !srcVideo.paused && srcVideo.requestVideoFrameCallback) return; // 재생 중에는 새 프레임이 나올 때만
+  if (!usePv && (!stab || stabLive?.corr) && fresh !== true && !srcVideo.paused && srcVideo.requestVideoFrameCallback) return; // 재생 중에는 새 프레임이 나올 때만(화면 갱신마다 다시 그리지 않는다)
   // 보정 영상을 저해상도 카메라 프록시(예: 640×360)에 다시 줄이지 않는다.
   // 서버가 이미 표시 크기로 만든 영상을 그 크기 그대로 받고, 화면 맞춤은 CSS에서 한 번만 한다.
   const image = usePv && pvVideo.readyState >= 2 ? pvVideo : srcVideo;
@@ -1206,7 +1216,7 @@ function startVideo() {
   if (!hasVideo() || !S.preview) return;
   prepareVideo();
   const t = S.preview.start + position();
-  if (Math.abs(srcVideo.currentTime - t) > 0.05) srcVideo.currentTime = t;
+  if (Math.abs(srcVideo.currentTime - t) > 0.05 && !window.segComing?.(srcVideo, t)) srcVideo.currentTime = t;
   srcVideo.muted = true;
   liveVideo(true);
   srcVideo.play().catch(() => {});
@@ -1218,7 +1228,8 @@ function syncVideo() {
   // 작은 어긋남은 되감지 않고 재생 속도(±10%)로 서서히 맞춘다. 4K 영상은 위치를 옮기면 키프레임부터 다시 풀어 잠깐 멈추기 때문.
   const drift = srcVideo.currentTime - target;
   if (srcVideo.readyState >= 2 && !srcVideo.seeking) {
-    if (Math.abs(drift) > 0.5) { srcVideo.currentTime = target; srcVideo.playbackRate = 1; }
+    // 뒤처졌는데 그 자리 영상이 아직 만들어지는 중이면 옮기지 않고 빠르게 이어 재생한다 — 오면 그때 맞춘다(D-133)
+    if (Math.abs(drift) > 0.5 && !window.segComing?.(srcVideo, target)) { srcVideo.currentTime = target; srcVideo.playbackRate = 1; }
     else srcVideo.playbackRate = Math.abs(drift) < 0.03 ? 1 : Math.min(1.1, Math.max(0.9, 1 - drift * 2));
   }
   drawRec();

@@ -12,7 +12,7 @@
 //   POST /api/restore/mask     {id, type, keyframes} | {id, remove:true}  마스크 설정(face1 = 인물 노출, wb1/wb2 = WB 영역)
 //   POST /api/restore/neutral  {frame, x, y}      회색 지점 → 화이트밸런스 값 제안
 //   POST /api/restore/preview  {start, duration}  미리듣기 3종 생성 + 파형
-//   GET  /api/restore/audio/(orig|processed|removed)
+//   GET  /api/restore/audio/(orig|processed|removed)  — preview를 inline으로 부르면 파일 없이 응답에 표본이 함께 온다(sendPcm)
 //   GET  /api/restore/video                       원본 영상 재생용(브라우저가 못 여는 형식이면 표시 전용 H.264 프록시)
 //   POST /api/restore/frame    {frame}            프레임 1장 원본/보정 미리보기(지속 작업자·캐시, D-085)
 //   POST /api/restore/pv-build {start_frame, end_frame, max_width}  재생용 보정 미리보기 영상(작업 구간, 렌더와 같은 영상 효과 체인, D-094)
@@ -45,7 +45,7 @@ import { addSource, createProject, loadProject, saveProject, validateProject } f
 import { renderProjectIsolated, reusableRender } from '../../engine/render.mjs';
 import { DFN_VERSION, verifyDeepFilter } from '../../engine/separation.mjs';
 import { EngineError, requireTool } from '../../engine/tools.mjs';
-import { holdSegs } from './proxy_segments.mjs';
+import { holdSegs, screenBusy, screenQuiet } from './proxy_segments.mjs';
 import { hashGate, originSha, sha256WithProgress, shotWorkingSource, warmP2Audio } from './restore_source.mjs';
 import { autoAudio, autoDenoise, autoExposure, autoWb } from '../../engine/auto.mjs';
 import { autoDefects } from '../../engine/substitute.mjs';
@@ -57,7 +57,7 @@ import { validateDenoiseParams } from '../../engine/denoise.mjs';
 import { validateWbParams } from '../../engine/whitebalance.mjs';
 import { STAB_ANALYSIS_VERSION, analyzeShake, planStabilization, suggestStab, validateStabParams } from '../../engine/stabilize.mjs';
 import { decodeFrame, displaySize, frameInterlace } from '../../engine/video_render.mjs';
-import { autoFaceMask, detectHeads, faceDetectorAvailable } from '../../engine/face.mjs';
+import { autoFaceMask, detectHeads, faceDetectorAvailable, headTap } from '../../engine/face.mjs';
 import { isStabV2, maskTopFn, planStabilizationV2 } from '../../engine/stabilize_v2.mjs';
 import { magicWand } from '../../engine/wand.mjs';
 import { browserPlayable, serveProxy } from './browser_proxy.mjs';
@@ -97,6 +97,19 @@ function readJson(req) {
       }
     });
   });
+}
+// 미리듣기 결과와 표본을 한 응답으로(D-133): [JSON 길이 u32 LE][JSON, 4바이트 단위로 빈칸 채움][채널별 float32 — orig 전부, processed는 원음과 다른 채널만]
+// 설명의 planes = [{ kind, channel }…] 순서대로, 길이는 모두 samples
+function sendPcm(res, { pcm, ...preview }) {
+  const list = ['orig', 'processed'].flatMap((kind) => pcm[kind].map((x, channel) => ({ kind, channel, x })).filter((p) => p.x));
+  let head = Buffer.from(JSON.stringify({ preview, planes: list.map(({ kind, channel }) => ({ kind, channel })) }));
+  head = Buffer.concat([head, Buffer.alloc((4 - (head.length % 4)) % 4, 0x20)]);
+  const len = Buffer.alloc(4);
+  len.writeUInt32LE(head.length);
+  const body = [len, head, ...list.map((p) => Buffer.from(p.x.buffer, p.x.byteOffset, p.x.byteLength))];
+  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': body.reduce((n, b) => n + b.length, 0), 'Cache-Control': 'no-store' });
+  for (const b of body) res.write(b);
+  res.end();
 }
 function sendJson(res, code, body) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -163,7 +176,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
   const audioPv = createAudioPreviewClient();
   // 이어 듣기의 다음 창은 둘째 작업자에서 — 지금 들을 창과 동시에 만들고, 옮겼을 때 다음 창 처리가 새 자리를 막지 않는다(D-131)
   const audioNext = createAudioPreviewClient({ budgetBytes: 128 * 1048576 });
-  let audioMain = Promise.resolve();
+  let audioMain = Promise.resolve(), nextAsked = 0, mainAsked = null;
   let frameImages = null, frameScopes = {}, frameKey = null, lastFrameTimings = null; // frameKey: 마지막 프레임의 작업자 결과 키(스코프 대상 확인)
   let frameTiming = null;
   const requireProject = () => {
@@ -180,7 +193,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
   const overviews = new Map(); // srcKey → Promise(개요)
   function overviewOf(proj, info) {
     const k = srcKey(proj.sources[0]);
-    if (!overviews.has(k)) overviews.set(k, buildOverview(proj.sources[0], info, srcDir(overviewDir, proj), { turn: () => hashGate.turn() }).catch((e) => { overviews.delete(k); throw e; }));
+    if (!overviews.has(k)) overviews.set(k, buildOverview(proj.sources[0], info, srcDir(overviewDir, proj), { turn: async () => { await hashGate.turn(); await screenQuiet(); } }).catch((e) => { overviews.delete(k); throw e; }));
     return overviews.get(k).then((o) => { if (o.thumbs.every((t) => fs.existsSync(t.file))) return o; overviews.delete(k); return overviewOf(proj, info); });
   }
   // 파일을 빠르게 바꾸면 이전 파일의 미리보기가 아직 쓰는 중일 수 있다(Windows EPERM) — 지우기는 최선만, 결과는 다음 생성이 덮어쓴다
@@ -236,7 +249,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     st.frame = null;
     frameImages = null; frameScopes = {}; frameKey = null;
     audioPv.cancel();
-    audioNext.cancel();
+    audioNext.cancel(); nextAsked++;
     st.previewNext = null;
     resetPv();
     framePv.reset().catch(() => {}); // 이전 파일의 진행 중 미리보기·디코더(ffmpeg)를 끊는다(캐시는 상한 안에서 그대로 — 원본 식별 키가 달라 섞이지 않음)
@@ -415,27 +428,48 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     st.stabAbort = ac;
     st.stabJob = job;
     (async () => {
+      let tap = null, hashError = null;
+      const stop = new AbortController(); // 취소되거나 원본 확인이 통과하지 않으면 분석을 멈춘다
+      ac.signal.addEventListener('abort', () => stop.abort(), { once: true });
+      // 화면이 기다리는 동안은 쉬되, 계속 바쁘면 5초마다 1초는 돈다
+      let busyFrom = 0;
+      const hold = () => {
+        if (!screenBusy()) { busyFrom = 0; return null; }
+        busyFrom ||= Date.now();
+        const t = Date.now() - busyFrom;
+        if (t > 6000) busyFrom = 0;
+        return t > 5000 ? null : new Promise((r) => setTimeout(r, 100));
+      };
       try {
-        await ensureHashed(proj); // 분석 결과에 원본 SHA-256을 적는다 — 확인이 끝난 뒤에
-        if (ac.signal.aborted || st.project !== proj) return;
+        // 원본 SHA-256 확인과 함께 돈다(D-133 — 예전에는 확인이 끝나야 시작했다). 확인이 앞서 읽은 부분은 디스크를 다시 읽지 않는다.
+        // 결과를 적는 것은 확인이 통과한 뒤다
+        const hashed = ensureHashed(proj);
+        hashed.catch((e) => { hashError = e; stop.abort(); });
         const il = await frameInterlace(src.path);
+        if (ac.signal.aborted || st.project !== proj) return;
         if (il.interlaced && /yuv420/.test(v.pix_fmt) && v.height % 4 !== 0) throw new EngineError('STAB_PIXEL_FORMAT', '인터레이스 4:2:0 영상은 높이가 4의 배수일 때만 흔들림 보정을 지원합니다.', 3); // D-059
-        const a = await analyzeShake(src.path, v, { interlaced: il.interlaced, tff: il.top_field_first, signal: ac.signal,
-          totalFrames: proj.clips[0].out_frame_exclusive, onProgress: (x) => (job.progress = 0.8 * x) });
+        const totalFrames = proj.clips[0].out_frame_exclusive;
+        if (faceDetectorAvailable()) tap = headTap(v, { totalFrames });
+        const a = await analyzeShake(src.path, v, { interlaced: il.interlaced, tff: il.top_field_first, signal: stop.signal, tap: tap?.args, background: true, hold,
+          totalFrames, onProgress: (x) => (job.progress = 0.8 * x) });
         if (ac.signal.aborted || st.project !== proj) return;
         // 헤드룸 보호(D-077): 얼굴 위치(모든 사람)도 함께 찾아 둔다. Windows가 아니거나 실패하면 heads 없음 → 계획은 '확인 불가'로 보수적으로
-        if (faceDetectorAvailable()) {
-          try { a.heads = await detectHeads(src.path, v, { totalFrames: proj.clips[0].out_frame_exclusive, signal: ac.signal, onProgress: (x) => (job.progress = 0.8 + 0.2 * x) }); }
-          catch (e) { if (ac.signal.aborted) throw e; a.heads_error = e.message; }
+        if (tap) {
+          try { a.heads = await detectHeads(src.path, v, { totalFrames, tap, signal: stop.signal, onProgress: (x) => (job.progress = 0.8 + 0.2 * x) }); }
+          catch (e) { if (stop.signal.aborted) throw e; a.heads_error = e.message; }
         }
+        await hashed; // 분석 결과에 원본 SHA-256을 적는다 — 확인이 끝난 뒤에
         if (ac.signal.aborted || st.project !== proj) return;
         a.source_sha256 = src.sha256;
         const filter = proj.clips[0].filters.find((x) => x.id === 'stabilize');
         filter.params.analysis = a;
         st.dirty = true;
         job.finished = true; job.ok = true; job.progress = 1;
-      } catch (e) {
+      } catch (x) {
+        const e = hashError || x;
         job.finished = true; job.ok = false; job.error = { code: ac.signal.aborted ? 'CANCELLED' : (e.code || 'STAB_ANALYSIS_FAILED'), message: ac.signal.aborted ? '분석을 취소했습니다.' : e.message };
+      } finally {
+        tap?.close();
       }
     })();
     return job;
@@ -815,24 +849,31 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         res.once('close', holdSegs({ first: !!body.now })); // 보정음이 먼저 — 먼 재생 구간 미리 만들기는 쉰다(D-132)
         const af = proj.clips[0].filters.find((f) => f.id === 'audio_restore');
         const whole = isAudioActive(af) && needsFullContext(af.params || {}); // 클립 전체를 처리해 잘라 쓰는 설정: 한 번 한 처리를 다시 쓰므로 끊지 않고 같은 작업자를 쓴다
-        const opts = { start: Number(body.start) || 0, duration: Number(body.duration) || 10, ...(body.quick && { spanMax: 30 }) };
+        const opts = { start: Number(body.start) || 0, duration: Number(body.duration) || 10, ...(body.quick && { spanMax: 30 }), ...([false, 'match'].includes(body.measure) && { measure: body.measure }), inline: !!body.inline };
+        // 응답에 실은 표본은 서버에 남기지 않는다
+        const keep = ({ pcm, ...r }) => ({ ...r, made_at: Date.now() });
         if (body.next) {
           // 다음 창: 지금 듣는 미리듣기(st.preview)는 그대로 두고 따로 둔다
-          if (whole) await audioMain;
-          else audioNext.cancel();
+          const my = ++nextAsked;
+          if (!whole) audioNext.cancel();
+          // 옮긴 자리의 첫 창이 끝나면 바로 이어서(D-133). 함께 만들면 첫 보정음은 빨라지지 않으면서 CPU가 꽉 차 재생 중인 영상이 멈췄다
+          for (const t = Date.now(); body.after && mainAsked !== body.after && Date.now() - t < 1000;) await new Promise((r) => setTimeout(r, 10)); // 첫 창 요청과 거의 함께 온다 — 먼저 도착해도 그 뒤에 서게
+          if (whole || body.after) await audioMain;
+          if (my !== nextAsked) throw new EngineError('SUPERSEDED', '더 새 요청이 있어 이전 다음 창은 만들지 않았습니다.', 2);
           const r = await (whole ? audioPv : audioNext).preview(proj, { ...opts, outDir: path.join(srcDir(previewDir, proj), 'next') });
           stillActive(proj);
-          st.previewNext = { ...r, made_at: Date.now() };
-          return { preview: { ...st.previewNext, files: undefined } };
+          st.previewNext = keep(r);
+          return r.pcm ? { ...st.previewNext, pcm: r.pcm } : { preview: { ...st.previewNext, files: undefined } };
         }
         st.preview = null; // 미리듣기만 새로 — 타임라인 개요·프레임은 그대로 둔다
         if (body.now && !whole) audioPv.cancel(); // 화면이 다른 곳으로 옮김: 예전 자리의 미리듣기를 기다리지 않는다(D-131)
         const job = audioPv.preview(proj, { ...opts, outDir: srcDir(previewDir, proj) });
         audioMain = job.catch(() => {});
+        mainAsked = body.seq;
         const r = await job;
         stillActive(proj);
-        st.preview = { ...r, made_at: Date.now() };
-        return view();
+        st.preview = keep(r);
+        return r.pcm ? { ...st.preview, pcm: r.pcm } : view();
       }
       case '/api/restore/render': {
         const proj = requireProject();
@@ -945,7 +986,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     const audio = p.match(/^\/api\/restore\/audio\/(orig|processed|removed)$/);
     if (audio) {
       const pv = url.searchParams.has('next') ? st.previewNext : st.preview;
-      if (!pv) sendJson(res, 404, { error: '미리듣기를 먼저 만드세요.', code: 'NO_PREVIEW' });
+      if (!pv?.files) sendJson(res, 404, { error: '미리듣기를 먼저 만드세요.', code: 'NO_PREVIEW' });
       else sendWav(req, res, pv.files[audio[1]]);
       return true;
     }
@@ -974,7 +1015,8 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     try {
       const out = await route(p, req, res);
       if (st.dirty) ws.dirty = true; // 열린 파일의 설정이 바뀌면 작업 목록도 저장 안 됨
-      if (out === undefined) sendJson(res, 404, { error: 'not found' });
+      if (out?.pcm) sendPcm(res, out);
+      else if (out === undefined) sendJson(res, 404, { error: 'not found' });
       else sendJson(res, 200, out?.workspace && (!FULL_VIEW.has(p) || url.searchParams.has('light')) ? { ...out, project: slimProject(out.project), preview: undefined, overview: undefined } : out);
     } catch (e) {
       sendJson(res, 400, { error: e.message, code: e.code || 'INTERNAL', detail: e.detail });

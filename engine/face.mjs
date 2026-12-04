@@ -111,11 +111,13 @@ export function detectionGamma(img) {
   return img.map((v) => lut[v]);
 }
 
+const headDims = (v) => ({ w: DW, h: Math.max(16, Math.round((v.height * DW) / v.width / 4) * 4) });
+const headVf = (v, step) => `select='not(mod(n\\,${step}))',scale=${DW}:${headDims(v).h}:flags=area,format=gray`;
+
 // 원본을 줄인 회색 프레임을 step 간격으로 읽는다(프레임 번호 = 디코드 순서, 마스크 키프레임과 같은 번호)
 function grayFrames(file, v, step, maxFrames, onFrame, signal) {
   return new Promise((resolve, reject) => {
-    const dh = Math.max(16, Math.round((v.height * DW) / v.width / 4) * 4);
-    const vf = `select='not(mod(n\\,${step}))',scale=${DW}:${dh}:flags=area,format=gray`;
+    const dh = headDims(v).h, vf = headVf(v, step);
     const args = ['-v', 'error', '-nostdin', '-i', file, '-map', `0:${v.index}`, '-vf', vf, '-fps_mode', 'passthrough', '-frames:v', String(maxFrames), '-f', 'rawvideo', 'pipe:1'];
     const p = spawn(requireTool('ffmpeg'), args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], signal });
     const size = DW * dh;
@@ -136,17 +138,35 @@ function grayFrames(file, v, step, maxFrames, onFrame, signal) {
 
 // 흔들림 헤드룸 보호용(D-077): 클립 전체에서 얼굴 상자만 찾는다(모든 사람, 신원 판별 없음). 반환 { detector, step, samples: [{ n, boxes: [[x, y, w, h] 0~1] }] }
 // 검출하지 못한 표본은 boxes = [] — 흔들림 계획은 이것을 '인물 없음'이 아니라 '확인 불가'로 다룬다
-export async function detectHeads(file, v, { totalFrames = 0, signal, onProgress } = {}) {
-  const fps = v.fps_num && v.fps_den ? v.fps_num / v.fps_den : 30;
-  const MAX = 900, step = Math.max(1, Math.round(fps / 6), totalFrames ? Math.ceil(totalFrames / MAX) : 1);
+const HEAD_MAX = 900;
+const headStep = (v, totalFrames) => Math.max(1, Math.round((v.fps_num && v.fps_den ? v.fps_num / v.fps_den : 30) / 6), totalFrames ? Math.ceil(totalFrames / HEAD_MAX) : 1);
+// 흔들림 분석의 디코드에서 얼굴 찾기용 화면도 함께 뽑는다(D-133 — 원본을 처음부터 끝까지 한 번 더 풀지 않는다).
+// args를 analyzeShake의 tap으로 넘기고, 끝나면 detectHeads에 tap으로 준다. 화면 내용은 따로 뽑은 것과 같다. 다 쓰면 close()
+export function headTap(v, { totalFrames = 0 } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nrs-head-')), file = path.join(dir, 'tap.gray'), step = headStep(v, totalFrames);
+  return {
+    file, step, ...headDims(v),
+    args: ['-map', `0:${v.index}`, '-vf', headVf(v, step), '-fps_mode', 'passthrough', '-frames:v', String(HEAD_MAX), '-f', 'rawvideo', file],
+    close: () => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {} },
+  };
+}
+export async function detectHeads(file, v, { totalFrames = 0, signal, onProgress, tap = null } = {}) {
+  const step = tap?.step ?? headStep(v, totalFrames);
   const samples = [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nrs-head-'));
   try {
     const raw = path.join(dir, 'frames.gray');
     const fd = fs.openSync(raw, 'w');
     let dims;
+    const put = (n, img) => { samples.push({ n, boxes: [] }); fs.writeSync(fd, detectionGamma(img)); };
     try {
-      dims = await grayFrames(file, v, step, MAX, (n, img) => { samples.push({ n, boxes: [] }); fs.writeSync(fd, detectionGamma(img)); }, signal);
+      if (tap) {
+        dims = { w: tap.w, h: tap.h };
+        const src = await fs.promises.open(tap.file, 'r'), img = new Uint8Array(tap.w * tap.h);
+        try {
+          for (let k = 0; (await src.read(img, 0, img.length, k * img.length)).bytesRead === img.length; k++) { signal?.throwIfAborted(); put(k * step, img); }
+        } finally { await src.close(); }
+      } else dims = await grayFrames(file, v, step, HEAD_MAX, put, signal);
     } finally { fs.closeSync(fd); }
     const r = await detectFacesFile(raw, samples.length, dims.w, dims.h, { signal, onProgress });
     r.forEach((boxes, i) => (samples[i].boxes = boxes.map((b) => [b.x / dims.w, b.y / dims.h, b.w / dims.w, b.h / dims.h].map((x) => Math.round(x * 1e4) / 1e4))));

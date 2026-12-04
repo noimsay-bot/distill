@@ -13,6 +13,7 @@
   const KEEP_BEHIND = 30, KEEP_AHEAD = 90, MAX_SPAN = 150; // 초
   const AHEAD = 2;
   const STEP = 15, NEAR = 45; // 프레임: 부분 구간 시작 단위, 받는 중인 것을 그대로 기다릴 거리
+  const NEXT_SEC = 2.5; // 초: 재생 중 구간 끝이 이보다 가까우면 바로 뒤 구간을 흘려받기 시작한다(D-133 — 2초로는 막 옮긴 자리에서 CPU가 바쁠 때 1초쯤 늦었다)
   const TAIL = 0.35; // 초: 구간 끝이 이보다 가까우면 바로 뒤 구간도 — 브라우저는 뒤 프레임이 몇 개 더 와야 화면을 낸다(부분 구간은 뒤 프레임이 들어 있다)
   const SNAP = 0.1; // 초: 받은 범위 바로 앞으로 옮기면 크롬은 기다리지 않고 범위의 첫 프레임(다른 프레임)을 보인다
   const players = new WeakMap();
@@ -32,7 +33,7 @@
 
   class SegPlayer {
     constructor(video, url, m) {
-      Object.assign(this, { video, url, m, dead: false, have: { v: new Set(), a: new Set() }, part: { v: new Map(), a: new Map() }, touched: { v: new Set(), a: new Set() }, streams: new Map(), aborts: new Map(), queued: new Set(), inflight: new Map(), ops: [], busy: { v: false, a: false }, focus: -1 });
+      Object.assign(this, { video, url, m, dead: false, have: { v: new Set(), a: new Set() }, part: { v: new Map(), a: new Map() }, touched: { v: new Set(), a: new Set() }, cover: { v: new Map(), a: new Map() }, lost: 0, streams: new Map(), aborts: new Map(), queued: new Set(), inflight: new Map(), ops: [], busy: { v: false, a: false }, focus: -1 });
       this.segSec = (m.seg_frames * m.fps_den) / m.fps_num;
       this.ms = new MediaSource();
       this.objUrl = URL.createObjectURL(this.ms);
@@ -133,11 +134,33 @@
     }
     left(i) { return this.t0(i) + this.segSec - this.video.currentTime; }
     buffered(kind, t) { const b = (kind === 'v' ? this.sbv : this.sba)?.buffered; for (let n = 0; n < (b?.length || 0); n++) if (b.start(n) <= t && t < b.end(n)) return true; return false; }
+    // 구간 i가 실제 버퍼에 들어 있는 길이(초)
+    covered(kind, i) {
+      const b = (kind === 'v' ? this.sbv : this.sba)?.buffered, t0 = this.t0(i), t1 = this.t0(i + 1);
+      let s = 0;
+      for (let n = 0; n < (b?.length || 0); n++) s += Math.max(0, Math.min(t1, b.end(n)) - Math.max(t0, b.start(n)));
+      return s;
+    }
+    // 크롬은 버퍼가 차면(영상 150MB — 표시 영상 약 45초) 붙이는 중에 먼 부분을 알리지 않고 지운다. 받았다는 기록만 남으면 그 자리로 돌아갔을 때
+    // 다시 받지 않아 화면이 끝없이 기다린다(D-133) — 붙였을 때보다 줄어든 구간은 받지 않은 것으로 되돌린다
+    checkLost() {
+      for (const kind of this.sba ? ['v', 'a'] : ['v']) for (const [i, was] of [...this.cover[kind]]) {
+        if (this.queued.has(`${kind}${i}`) || this.covered(kind, i) > was - 0.1) continue;
+        this.cover[kind].delete(i); this.have[kind].delete(i); this.part[kind].delete(i);
+        this.lost++;
+      }
+    }
+    // 흘려받는 중인 구간이 지금 어디까지 왔는지(구간 안 프레임)
+    reached(st) {
+      const sb = st.kind === 'v' ? this.sbv : this.sba, b = sb?.buffered, t = this.at(st.i, st.from);
+      for (let n = 0; n < (b?.length || 0); n++) if (b.start(n) <= t + 0.1 && t < b.end(n)) return Math.max(st.from, this.need(st.i, b.end(n)));
+      return st.from;
+    }
     // 옮긴 뒤(D-130): 보지 않게 된 구간의 요청을 끊는다. 같은 구간이어도 보려는 프레임 앞부터가 아니거나 한참 뒤면 그 위치부터 다시 받는다
     dropStale(i, need) {
       for (const [k, st] of [...this.streams]) {
         if (st.i === i + 1 && !st.from && (!this.video.paused || this.left(i) < TAIL)) continue; // 이어 보일 바로 뒤 구간
-        if (st.i === i && (st.from < need || !st.from) && (need - st.from <= NEAR || !this.m.frames || this.buffered(st.kind, this.video.currentTime))) continue;
+        if (st.i === i && (st.from < need || !st.from) && (need - this.reached(st) <= NEAR || !this.m.frames || this.buffered(st.kind, this.video.currentTime))) continue;
         st.cancel();
         this.queued.delete(k);
         const q = this.ops.findIndex((o) => o.st === st);
@@ -227,6 +250,7 @@
           }
           if (from) this.part[op.kind].set(op.i, Math.min(from, this.part[op.kind].get(op.i) ?? from));
           else { this.have[op.kind].add(op.i); this.part[op.kind].delete(op.i); }
+          this.cover[op.kind].set(op.i, this.covered(op.kind, op.i));
           this.queued.delete(`${op.kind}${op.i}`);
           await this.evict(kind, false);
           this.maybeEnd();
@@ -268,6 +292,7 @@
         await this.remove(sb, this.t0(i), i + 1 < this.m.segs ? this.t0(i + 1) : this.m.duration + 1);
         this.have[kind].delete(i);
         this.part[kind].delete(i);
+        this.cover[kind].delete(i);
         this.touched[kind].delete(i);
       }
     }
@@ -280,6 +305,7 @@
     }
     tick() {
       if (this.dead || !this.sbv) return;
+      this.checkLost();
       const v = this.video, i = (this.focus = this.segAt(v.currentTime)), need = this.need(i, v.currentTime);
       if (v.seeking) {
         this.dropStale(i, need);
@@ -289,12 +315,12 @@
         for (let n = 0; n < b.length; n++) if (t < b.start(n) && b.start(n) - t < SNAP) this.snapped = t;
       }
       this.want(i, need);
-      // 구간 끝 가까이 또는 재생 중이면 다음 구간들. 재생 중 남은 것이 2초가 안 되면 바로 뒤 구간은 지금 구간과 함께 만든다
+      // 구간 끝 가까이 또는 재생 중이면 다음 구간들. 재생 중 남은 것이 NEXT_SEC가 안 되면 바로 뒤 구간은 지금 구간과 함께 만든다
       const left = this.left(i);
       // 지금 위치가 이미 보이면 뒤 구간도 만드는 중에 흘려받는다(미리 받던 것은 다 될 때까지 붙일 수 없다)
       if (left < TAIL && this.have.v.has(i)) this.want(i + 1, 0);
-      else if (!v.paused && left < 2 && this.buffered('v', v.currentTime) && (!this.m.audio || this.buffered('a', v.currentTime))) this.want(i + 1, 0);
-      if (!v.paused || left < 1.5) for (let n = 1; n <= AHEAD; n++) this.want(i + n, null, n); // 남은 것이 2초가 안 되면 위에서 흘려받는다. 지금 위치가 아직 보이지 않으면 뒤 구간은 서버에서 기다린다(함께 만들면 첫 화면이 2배 늦다, D-132)
+      else if (!v.paused && left < NEXT_SEC && this.buffered('v', v.currentTime) && (!this.m.audio || this.buffered('a', v.currentTime))) this.want(i + 1, 0);
+      if (!v.paused || left < 1.5) for (let n = 1; n <= AHEAD; n++) this.want(i + n, null, n); // 남은 것이 NEXT_SEC가 안 되면 위에서 흘려받는다. 지금 위치가 아직 보이지 않으면 뒤 구간은 서버에서 기다린다(함께 만들면 첫 화면이 2배 늦다, D-132)
     }
     fail(e) {
       if (this.dead) return;
@@ -335,5 +361,13 @@
     video.removeAttribute('src');
     video.load();
   };
-  window.segPlayerState = (video) => { const p = players.get(video); return p && { segs: p.m.segs, v: [...p.have.v].sort((a, b) => a - b), a: [...p.have.a].sort((a, b) => a - b), part: { v: [...p.part.v], a: [...p.part.a] }, pending: p.ops.length, inflight: [...p.inflight.keys()] }; };
+  // 재생 중 화면이 소리보다 뒤처졌을 때: 소리 위치 t가 아직 오지 않았고 곧 이어 올 자리면 true — 옮기지 말고 이어 재생해야 한다(D-133).
+  // 옮기면 만들던 것을 버리고 그 자리부터 다시 만들어 화면이 몇 초 멈췄다
+  window.segComing = (video, t) => {
+    const p = players.get(video);
+    if (!p || video.paused || !p.sbv) return false;
+    const d = t - video.currentTime;
+    return d > 0 && d < 4 && !p.buffered('v', t);
+  };
+  window.segPlayerState = (video) => { const p = players.get(video); return p && { segs: p.m.segs, v: [...p.have.v].sort((a, b) => a - b), a: [...p.have.a].sort((a, b) => a - b), part: { v: [...p.part.v], a: [...p.part.a] }, pending: p.ops.length, inflight: [...p.inflight.keys()], lost: p.lost }; };
 })();

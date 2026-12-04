@@ -50,7 +50,10 @@ export function writeWavF32(file, channels, sampleRate) {
 // io(D-087, 선택 — 지속 미리듣기 작업자): { decode(file, opts) = 캐시한 decodePcm, process(key, compute) = 같은 입력·같은 설정의 처리 결과 재사용 }.
 // spanMax(초): 잡음 샘플까지 이어서 처리할 최대 길이. 화면이 스스로 만드는 미리듣기는 짧게 잡아 어디로 옮겨도 준비 시간이 같게 한다(D-131)
 // 없으면 예전처럼 매번 디코드·처리한다. 처리 계산(processAudio)과 자르는 위치는 어느 쪽이든 같다
-export async function previewAudio(project, { start = 0, duration = 10, outDir, signal, io = null, spanMax = PREVIEW_SPAN_MAX } = {}) {
+// inline(D-133): WAV 파일을 쓰지 않고 표본을 결과의 pcm { orig, processed }에 담는다(채널별 Float32Array, 원음과 같은 채널은 processed가 null).
+// 화면이 이어 듣는 창은 옮길 때마다 새로 만드는데, 새 파일을 쓰고 다시 여는 사이에 1~2초씩 기다리는 일이 있었다(백신 검사·브라우저 연결 수)
+// measure(D-133): true = 라우드니스 전부, 'match' = 듣기 음량 맞춤 값(listen_match_db)만, false = 재지 않음(이어지는 창은 첫 창의 값을 쓴다)
+export async function previewAudio(project, { start = 0, duration = 10, outDir, signal, io = null, spanMax = PREVIEW_SPAN_MAX, measure = true, inline = false } = {}) {
   const timing = {}; // 단계별 시간(ms) — 느릴 때 어디서 기다리는지
   let lap = performance.now();
   const mark = (k) => { const n = performance.now(); timing[k] = Math.round(n - lap); lap = n; };
@@ -146,17 +149,22 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
   if (!(a1 > a0)) throw new EngineError('NO_AUDIO_IN_RANGE', '미리듣기 구간에 디코드된 음성 표본이 없습니다.', 2);
   const removed = removedComponent(pcm.channels, res.channels);
 
-  fs.mkdirSync(outDir, { recursive: true });
-  const files = { orig: path.join(outDir, 'orig.wav'), processed: path.join(outDir, 'processed.wav'), removed: path.join(outDir, 'removed.wav') };
-  writeWavF32(files.orig, pcm.channels, pcm.sampleRate);
-  writeWavF32(files.processed, res.channels, pcm.sampleRate);
-  writeWavF32(files.removed, removed, pcm.sampleRate);
+  let files = null, out = null;
+  if (inline) {
+    out = { orig: pcm.channels.map((x) => x.slice()), processed: res.channels.map((x, c) => (x.buffer === pcm.channels[c].buffer && x.byteOffset === pcm.channels[c].byteOffset ? null : x.slice())) };
+  } else {
+    fs.mkdirSync(outDir, { recursive: true });
+    files = { orig: path.join(outDir, 'orig.wav'), processed: path.join(outDir, 'processed.wav'), removed: path.join(outDir, 'removed.wav') };
+    writeWavF32(files.orig, pcm.channels, pcm.sampleRate);
+    writeWavF32(files.processed, res.channels, pcm.sampleRate);
+    writeWavF32(files.removed, removed, pcm.sampleRate);
+  }
 
   mark('write');
   const BUCKETS = 1200;
-  const [lOrig, lProc] = measureLoudnessPair(pcm.channels, res.channels, pcm.sampleRate);
-  const loudness = { orig: lOrig, processed: lProc };
-  const lo = loudness.orig.integrated_lufs, lp = loudness.processed.integrated_lufs;
+  const [orig, processed] = measure ? measureLoudnessPair(pcm.channels, res.channels, pcm.sampleRate, { truePeak: measure !== 'match' }) : [];
+  const loudness = measure && measure !== 'match' ? { orig, processed } : null;
+  const lo = orig?.integrated_lufs, lp = processed?.integrated_lufs;
   mark('measure');
   return {
     timing,
@@ -184,6 +192,7 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
     peaks: { orig: waveformPeaks(pcm.channels[0], BUCKETS), processed: waveformPeaks(res.channels[0], BUCKETS), removed: waveformPeaks(removed[0], BUCKETS) },
     channel_peaks: pcm.channels.map((x, c) => ({ orig: waveformPeaks(x, BUCKETS), processed: waveformPeaks(res.channels[c], BUCKETS), removed: waveformPeaks(removed[c], BUCKETS) })),
     files,
+    ...(out && { pcm: out }),
   };
 }
 
