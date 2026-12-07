@@ -1,5 +1,14 @@
 # 테스트 보고서 (TEST_REPORT)
 
+## 세션 2026-12-07 (D-136) — 편집 타임라인 EDIUS 단축키
+- 새 시험 `tests/seq_ops.test.mjs` 7개(SEQ-1~7): 편집점 이동, 자르기·합치기, In~Out 지우기, 끼워 넣기·덮어쓰기(끝에서 잇기 포함), N·M 트림, , . 트림 한도, Z 구간. 결과를 프레임 하나하나(샷·샷 프레임)로 비교.
+- 전체 `npm test`: 364개 중 362 통과, 2 실패(P2-6, 흔들림 API — 서버 시간 시험, 이번에 바꾸지 않은 곳). 그 두 파일(`p2_direct`, `restore_api`)만 다시 돌리니 21/21 통과.
+- 실제 화면(localhost:4310, 키 이벤트를 보내서 확인):
+  - 확인함: A·S 편집점 이동(누르는 즉시 재생 헤드·시간코드가 따라옴), Home·End, Shift+→, C, Ctrl+Delete, N, M, I·O·D, Shift+Z, X, V·Shift+Page Down·Shift+Alt+V, . 트림 한도 알림, Alt+Page Down 고르기, Ctrl+C·Ctrl+V(끝에서 잇기), Insert 뒤 덮어쓰기 붙여 넣기, Backspace 알림, Tab, F 매치 프레임, Ctrl+1·Ctrl+U·Ctrl+0, Ctrl+↑, Ctrl+Z·Ctrl+Y, ⌨ 단축키 창(69줄).
+  - 재생(시험 영상 test-media/PHONE/IMG_0001.MOV, 소리 끄고): L 재생, 다시 L 2배, K 멈춤, / 편집점 앞뒤 재생 시작 확인. J 거꾸로 재생은 3초에 약 90프레임 뒤로.
+  - 확인하지 못함: Ctrl+Space 반복이 끝에서 처음으로 돌아가는 것 — 시험 중 창이 가려져 브라우저가 화면 갱신(requestAnimationFrame)을 멈췄다. 같은 끝 판정을 쓰는 / 재생은 화면이 보일 때 시작을 확인했다.
+  - 시험 뒤 되돌림: 타임라인(비어 있었음)·I/O·마커·줄 높이 저장값, 설정의 불러온 폴더 목록(시험 폴더 항목 뺌, 서버 다시 시작).
+
 ## 세션 2026-12-07 (D-135) — 불러오기는 편집, 복구는 지정한 클립만
 - 바꾼 것은 화면 코드뿐(`app/public/restore.js`, `bin.js`, `seq.js`, `index.html`). `node --check` 통과.
 - 전체 시험 `npm test`: 357개 중 354 통과, 3 실패(P2-7, SEG-9, 흔들림 API). 모두 서버·엔진 시간 관련 시험이며 이번에 바꾸지 않은 곳이다. 앱 서버와 브라우저가 함께 돌던 때였다. 그 3개 파일(`p2_direct`, `proxy_segments`, `restore_api`)만 다시 돌리니 31/31 통과.

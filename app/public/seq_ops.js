@@ -1,0 +1,110 @@
+// 편집 타임라인 계산(화면 전용, 순수 함수) — EDIUS 단축키(D-136)가 쓰는 편집점 이동·자르기·구간 지우기·끼워 넣기·덮어쓰기·트림.
+// 타임라인 = 빈틈 없이 이어 붙인 클립 배열(리플). 클립 { id, name, in, out, ... }은 샷 프레임, out 포함.
+// 시각 t는 타임라인 프레임. 구간 [a, b)는 b를 뺀다. 함수는 받은 배열을 바꾸지 않고 새 배열을 돌려준다.
+// newId: 새 클립 번호를 주는 함수. maxOut(c): 그 클립이 늘릴 수 있는 마지막 샷 프레임, minIn(c): 처음 샷 프레임.
+window.SeqOps = (() => {
+  const len = (c) => c.out - c.in + 1;
+  const total = (clips) => clips.reduce((s, c) => s + len(c), 0);
+  const startOf = (clips, i) => clips.slice(0, i).reduce((s, c) => s + len(c), 0);
+  function at(clips, t) {
+    let s = 0;
+    for (let i = 0; i < clips.length; i++) {
+      const L = len(clips[i]);
+      if (t < s + L) return { i, clip: clips[i], local: t - s, start: s };
+      s += L;
+    }
+    return null;
+  }
+  // 편집점 = 클립 경계(처음 0과 끝 total 포함)
+  function editPoints(clips) {
+    const p = [0];
+    for (const c of clips) p.push(p[p.length - 1] + len(c));
+    return clips.length ? p : [];
+  }
+  const prevEdit = (clips, t) => { const p = editPoints(clips).filter((x) => x < t); return p.length ? p[p.length - 1] : null; };
+  const nextEdit = (clips, t) => editPoints(clips).find((x) => x > t) ?? null;
+  const nearestEdit = (clips, t) => editPoints(clips).reduce((b, x) => (b == null || Math.abs(x - t) < Math.abs(b - t) ? x : b), null);
+  const copy = (clips) => clips.map((c) => ({ ...c }));
+  // t에서 자른다(t가 클립 가운데일 때만). 반환: 새 배열
+  function splitAt(clips, t, newId) {
+    const h = at(clips, t);
+    if (!h || h.local === 0) return copy(clips);
+    const out = copy(clips), c = out[h.i];
+    const b = { ...c, id: newId(), in: c.in + h.local };
+    c.out = c.in + h.local - 1;
+    out.splice(h.i + 1, 0, b);
+    return out;
+  }
+  // t 자리의 클립 번호(t에서 자른 뒤): 그 앞에 끼워 넣을 자리
+  const indexAt = (clips, t) => { const h = at(clips, t); return h ? h.i + (h.local > 0 ? 1 : 0) : clips.length; };
+  // [a, b) 프레임을 지우고 뒤를 당긴다(리플)
+  function removeRange(clips, a, b, newId) {
+    a = Math.max(0, a); b = Math.min(total(clips), b);
+    if (b <= a) return copy(clips);
+    let out = splitAt(splitAt(clips, a, newId), b, newId);
+    let s = 0;
+    out = out.filter((c) => { const keep = s < a || s >= b; s += len(c); return keep; });
+    return out;
+  }
+  // t에 끼워 넣는다(가운데면 잘라서). items의 클립은 새 번호를 받는다
+  function insertAt(clips, t, items, newId) {
+    const out = splitAt(clips, Math.min(t, total(clips)), newId);
+    const i = indexAt(out, Math.min(t, total(out)));
+    out.splice(i, 0, ...items.map((c) => ({ ...c, id: newId() })));
+    return out;
+  }
+  // t부터 items 길이만큼을 덮어쓴다(타임라인 끝을 넘으면 그만큼 길어진다)
+  function overwriteAt(clips, t, items, newId) {
+    const L = items.reduce((s, c) => s + len(c), 0);
+    return insertAt(removeRange(clips, t, t + L, newId), t, items, newId);
+  }
+  // 커서 자리의 클립 앞부분을 커서까지 잘라 낸다(N): 커서 프레임이 새 처음
+  function trimInTo(clips, t) {
+    const h = at(clips, t);
+    if (!h || h.local === 0) return null;
+    const out = copy(clips);
+    out[h.i].in += h.local;
+    return { clips: out, t: h.start };
+  }
+  // 커서 자리의 클립 뒷부분을 커서부터 잘라 낸다(M): 커서 앞 프레임이 새 끝
+  function trimOutTo(clips, t) {
+    const h = at(clips, t);
+    if (!h || h.local === 0) return null;
+    const out = copy(clips);
+    out[h.i].out = out[h.i].in + h.local - 1;
+    return { clips: out, t: h.start + h.local };
+  }
+  // 편집점 t를 d프레임 옮긴다(, . 트림): t 앞 클립의 끝을, t가 0이면 첫 클립의 처음을. 리플(뒤가 따라 움직임)
+  //   +는 편집점을 오른쪽으로: 끝이면 늘어나고, 처음이면 앞이 잘린다
+  function trimEdit(clips, t, d, { minIn = () => 0, maxOut = (c) => c.out } = {}) {
+    const p = editPoints(clips);
+    if (!p.includes(t) || !d) return null;
+    const out = copy(clips);
+    if (t === 0) {
+      const c = out[0];
+      const v = Math.max(minIn(c), Math.min(c.out, c.in + d));
+      if (v === c.in) return null;
+      c.in = v;
+      return { clips: out, t: 0 };
+    }
+    const i = p.indexOf(t) - 1, c = out[i];
+    const v = Math.max(c.in, Math.min(maxOut(c), c.out + d));
+    if (v === c.out) return null;
+    c.out = v;
+    return { clips: out, t: startOf(out, i) + len(c) };
+  }
+  // 편집점 t의 앞뒤가 이어지는 같은 미디어면 하나로 합친다(Ctrl+Delete: 자른 자리 없애기)
+  function joinAt(clips, t, sameMedia = (a, b) => a.name === b.name && JSON.stringify(a.restored || null) === JSON.stringify(b.restored || null)) {
+    const p = editPoints(clips), k = p.indexOf(t);
+    if (k <= 0 || k >= clips.length) return null;
+    const a = clips[k - 1], b = clips[k];
+    if (!sameMedia(a, b) || b.in !== a.out + 1) return null;
+    const out = copy(clips);
+    out[k - 1].out = b.out;
+    out.splice(k, 1);
+    return out;
+  }
+  // 클립 i의 타임라인 구간 [시작, 끝 프레임](끝 포함 — I/O와 같은 규칙)
+  const clipSpan = (clips, i) => { const s = startOf(clips, i); return [s, s + len(clips[i]) - 1]; };
+  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan };
+})();

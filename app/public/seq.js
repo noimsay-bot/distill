@@ -31,8 +31,16 @@
   };
 
   // ---------------------------------------------------------------- 시퀀스 상태 + 되돌리기
-  const Q = { clips: store.get('nrs.seq', []), sel: null, t: 0, undo: [], redo: [], zoom: 1, scroll: 0, src: null, srcIn: null, srcOut: null, mon: 'tl', playing: false };
+  // tIn/tOut = 타임라인 I/O(끝 포함, D-136), markers = 시퀀스 마커(타임라인 프레임), board = 복사한 클립, ovr = 덮어쓰기 모드,
+  // rate = 앞으로 재생 배속(L), rev = 거꾸로 재생(J), range = 구간 재생 { a, b, loop }, prevView = 바로 전 시간 축(Ctrl+U)
+  const IO0 = store.get('nrs.seqio', {});
+  const Q = { clips: store.get('nrs.seq', []), sel: null, t: 0, undo: [], redo: [], zoom: 1, scroll: 0, maxZoom: 20000, src: null, srcIn: null, srcOut: null, mon: 'tl', playing: false,
+    tIn: IO0.in ?? null, tOut: IO0.out ?? null, markers: store.get('nrs.seqmarks', []), board: null, ovr: false, rate: 1, rev: null, range: null, prevView: null };
+  const saveIO = () => store.set('nrs.seqio', { in: Q.tIn, out: Q.tOut });
+  const saveMarks = () => store.set('nrs.seqmarks', Q.markers);
   let nextId = Math.max(0, ...Q.clips.map((c) => c.id || 0)) + 1;
+  const newId = () => nextId++;
+  const O = window.SeqOps;
   // 오디오 트랙(채널) 상태: mute = 음소거(출력에 무음으로, 재생도 끔), off = 비활성(출력 배치에서 빼고 같은 역할 채널로 대신)
   const T = store.get('nrs.tracks', null) || { mute: [false, false, false, false], off: [false, false, false, false] };
   const saveTracks = () => { store.set('nrs.tracks', T); applyMonitorGains(); draw(); };
@@ -60,7 +68,7 @@
   }
   function changed() {
     store.set('nrs.seq', Q.clips);
-    Q.t = Math.min(Q.t, Math.max(0, total() - 1));
+    Q.t = Math.min(Q.t, total()); // 끝(마지막 프레임 다음)까지 — 거기서 E·붙여 넣기는 뒤에 잇는다(D-136)
     $('seqInfo').textContent = `${Q.clips.length}개 · ${tc(total())}`;
     $('exportBtn').disabled = !Q.clips.length;
     window.binOnTimeline?.();
@@ -184,10 +192,11 @@
     video.currentTime = Math.max(0, frame / FPS + 0.001);
   }
   async function showTimelineFrame() {
-    const h = at(Q.t);
+    const h = at(Q.t) || at(Q.t - 1); // 끝 자리면 마지막 프레임을 보인다
     $('monEmpty').style.display = h ? 'none' : '';
     $('monTc').textContent = tc(Q.t);
     $('monName').textContent = h ? `${h.i + 1}. ${h.clip.label} · ${tc(h.clip.in + h.local)}` : '';
+    draw(); // 재생 헤드·시간코드는 바로(영상 찾기를 기다리지 않음 — A·S·화살표를 연달아 눌러도 따라온다)
     if (h) await seekVideo(media(h.clip), h.clip.in + h.local - off(h.clip));
     draw();
   }
@@ -272,7 +281,18 @@
     const n = Q.clips[h.i + 1];
     if (n && !joins(h.clip, n)) prepare(n);
   }
+  const applyRate = () => { for (const v of [...vids, srcVid]) v.playbackRate = Q.rate; };
+  // 구간 재생(/, Ctrl+/, Ctrl+Space)이 끝 프레임에 닿으면: 반복이면 처음부터 다시, 아니면 멈춘다
+  function rangeEnd(f) {
+    const r = Q.range;
+    if (!r || f < r.b) return false;
+    stopPlay();
+    if (r.loop) playRange(r.a, r.b, true);
+    else if (Q.mon === 'tl') { Q.t = r.b; showTimelineFrame(); }
+    return true;
+  }
   async function startPlay() {
+    applyRate();
     if (Q.mon === 'src') {
       if (!Q.src) return;
       Q.playing = true;
@@ -283,6 +303,7 @@
         if (!Q.playing) return;
         Q.srcPos = srcFrame();
         showSourcePos(Q.srcPos);
+        if (rangeEnd(Q.srcPos)) return;
         raf = requestAnimationFrame(loop);
       };
       loop();
@@ -329,7 +350,7 @@
         switching = true;
         cancelAnimationFrame(raf);
         const cur = h.clip, next = Q.clips[h.i + 1];
-        if (!next) { switching = false; Q.t = total() - 1; stopPlay(); showTimelineFrame(); return; }
+        if (!next) { switching = false; if (Q.range?.loop) { rangeEnd(Infinity); return; } Q.t = total(); stopPlay(); showTimelineFrame(); return; }
         h = { i: h.i + 1, clip: next, local: 0, start: startOf(h.i + 1) };
         if (!joins(cur, next) || video.ended) {
           const p = prepare(next);
@@ -348,6 +369,7 @@
         $('monTc').textContent = tc(Q.t);
         $('monName').textContent = `${h.i + 1}. ${h.clip.label} · ${tc(Math.round(f))}`;
         draw();
+        if (rangeEnd(Q.t)) return;
       }
       raf = requestAnimationFrame(loop);
     };
@@ -358,6 +380,11 @@
     playGen++;
     prep = null;
     cancelAnimationFrame(raf);
+    cancelAnimationFrame(revRaf);
+    Q.rev = null;
+    Q.range = null;
+    Q.rate = 1;
+    applyRate();
     vids.forEach((v) => v.pause());
     if (!srcVid.paused) Q.srcPos = Math.round(srcVid.currentTime * FPS);
     srcVid.pause();
@@ -367,7 +394,50 @@
   const togglePlay = (m) => { if (Q.mon !== m) setMon(m, { show: false }); Q.playing ? stopPlay() : startPlay(); };
   $('monPlay').onclick = () => togglePlay('tl');
   $('srcPlay').onclick = () => togglePlay('src');
-  const stepTl = (d) => { stopPlay(); Q.t = Math.max(0, Math.min(total() - 1, Q.t + d)); showTimelineFrame(); };
+  const stepTl = (d) => { stopPlay(); Q.t = Math.max(0, Math.min(total(), Q.t + d)); reveal(); showTimelineFrame(); };
+  // 구간 [a, b) 재생. 소스는 그 자리로 찾아간 뒤 재생한다
+  function playRange(a, b, loop = false) {
+    stopPlay();
+    if (b <= a) return;
+    if (Q.mon === 'tl') { Q.t = a; Q.range = { a, b, loop }; reveal(); startPlay(); }
+    else if (Q.src) seekSource(a).then(() => { Q.range = { a, b, loop }; startPlay(); });
+  }
+  // 거꾸로 재생(J): 다시 누르면 두 배씩(8배까지). 프레임을 차례로 찾아 보인다(브라우저 영상은 거꾸로 재생하지 못함)
+  let revRaf = 0;
+  function reverse() {
+    if (Q.rev) { Q.rev.rate = Math.min(8, Q.rev.rate * 2); return; }
+    const m = Q.mon;
+    if (m === 'tl' ? !Q.clips.length : !Q.src) return;
+    let pos = m === 'tl' ? Q.t : srcFrame();
+    stopPlay();
+    Q.rev = { rate: 1 };
+    const gen = playGen;
+    let last = performance.now(), busy = false;
+    const tick = (now) => {
+      if (!Q.rev || gen !== playGen) return;
+      pos = Math.max(0, pos - ((now - last) / 1000) * FPS * Q.rev.rate);
+      last = now;
+      if (!busy) {
+        busy = true;
+        const f = Math.round(pos);
+        (m === 'tl' ? ((Q.t = f), reveal(), showTimelineFrame()) : seekSource(f)).finally(() => { busy = false; });
+      }
+      if (pos <= 0) { Q.rev = null; return; }
+      revRaf = requestAnimationFrame(tick);
+    };
+    revRaf = requestAnimationFrame(tick);
+  }
+  // 앞으로 재생(L): 재생 중에 다시 누르면 두 배씩(8배까지)
+  function forward() {
+    if (Q.rev) stopPlay();
+    if (Q.playing) { Q.rate = Math.min(8, Q.rate * 2); applyRate(); return; }
+    startPlay();
+  }
+  // 커서가 보이는 범위 밖이면 보이게 옮긴다
+  function reveal() {
+    const span = TimelineView.span(viewTotal(), Q.zoom);
+    if (Q.t < Q.scroll || Q.t > Q.scroll + span * 0.98) Q.scroll = Math.max(0, Q.t - span * 0.2);
+  }
   const stepSrc = (d) => { stopPlay(); seekSource(srcFrame() + d); };
   const onTl = (fn) => () => { if (Q.mon !== 'tl') setMon('tl', { show: false }); fn(); };
   $('monPrev').onclick = onTl(() => stepTl(-1));
@@ -378,7 +448,8 @@
   $('srcNext').onclick = () => { if (Q.mon !== 'src') setMon('src', { show: false }); stepSrc(1); };
 
   // ---------------------------------------------------------------- 타임라인 그리기
-  const RULER = 22, VH = 56;
+  const RULER = 22;
+  let VH = store.get('nrs.seqvh', 56); // 영상 줄 높이(Ctrl+↑/↓)
   // 음성 줄: 최소 4개(P2 CH1~CH4), 타임라인 클립 중 채널이 더 많은 파일이 있으면 그만큼(D-127 — 파일의 모든 음성 채널)
   const nAudio = () => Math.max(4, ...Q.clips.map((c) => shotOf(c.name)?.channels?.length || 0));
   const chOf = (cl) => shotOf(cl.name)?.channels?.length ?? 4; // 이 클립이 가진 채널 수
@@ -469,6 +540,21 @@
         g.restore();
       }
     });
+    // 타임라인 I/O(눈금자에 띠, 끝 포함)와 시퀀스 마커(D-136)
+    if (Q.tIn != null || Q.tOut != null) {
+      const a = xOf(Q.tIn ?? 0, W), b = xOf((Q.tOut ?? total() - 1) + 1, W);
+      g.fillStyle = 'rgba(88,149,236,.35)'; g.fillRect(a, RULER - 8, Math.max(1, b - a), 8);
+      g.fillStyle = 'rgba(88,149,236,.10)'; g.fillRect(a, RULER, Math.max(1, b - a), H - RULER);
+      g.fillStyle = '#5895ec';
+      if (Q.tIn != null) g.fillRect(Math.round(a), RULER - 10, 2, H - RULER + 10);
+      if (Q.tOut != null) g.fillRect(Math.round(b) - 2, RULER - 10, 2, H - RULER + 10);
+    }
+    g.fillStyle = '#f0c040';
+    for (const m of Q.markers) {
+      const x = Math.round(xOf(m, W)) + 0.5;
+      if (x < -6 || x > W + 6) continue;
+      g.beginPath(); g.moveTo(x - 5, 0); g.lineTo(x + 5, 0); g.lineTo(x, 8); g.closePath(); g.fill();
+    }
     // 삽입 표시
     if (dropAt != null) {
       const x = xOf(startOf(dropAt), W);
@@ -591,7 +677,7 @@
     if (e.shiftKey) Q.scroll = Math.max(0, Q.scroll + (e.deltaY / ppf(W)) * 0.5);
     else {
       const t = tOf(e.clientX - r.left, W);
-      Q.zoom = Math.max(1, Math.min(200, Q.zoom * (e.deltaY < 0 ? 1.25 : 0.8)));
+      Q.zoom = Math.max(1, Math.min(Q.maxZoom, Q.zoom * (e.deltaY < 0 ? 1.25 : 0.8)));
       Q.scroll = Math.max(0, t - (e.clientX - r.left) / ppf(W));
       if (Q.zoom === 1) Q.scroll = 0;
     }
@@ -673,23 +759,293 @@
     window.openShotForRestore(name);
   };
 
-  // ---------------------------------------------------------------- 키보드 (편집 모드, EDIUS식: C 자르기)
+  // ---------------------------------------------------------------- 키보드: EDIUS 기본 단축키(D-136)
+  // 근거: Grass Valley EDIUS 매뉴얼 부록 "Default Keyboard Shortcuts"(Edit·Delete·Select·Move·View·Play·Marker·Mode 표).
+  // 이 타임라인은 영상 한 줄 + 클립 사이 빈틈 없음(늘 리플)이라, 빈틈을 남기는 동작(Delete, D)도 뒤를 당긴다.
+  // 키는 e.code(자판 위치)로 본다 — 한글 입력 상태에서도 A·S·C가 그대로 듣는다.
+  let msgTimer = 0;
+  const msg = (text) => { const el = $('seqMsg'); el.textContent = text; clearTimeout(msgTimer); msgTimer = setTimeout(() => (el.textContent = ''), 4000); };
+  const lim = {
+    minIn: (c) => c.restored?.range?.in ?? 0,
+    maxOut: (c) => (c.restored?.range ? c.restored.range.out : c.frames || shotOf(c.name)?.frames || c.out + 1) - 1,
+  };
+  // 클립 배열을 바꾸는 편집: 되돌리기 한 번. fn이 null을 돌려주면 아무것도 하지 않는다
+  function edit(label, fn) {
+    const r = fn(Q.clips);
+    if (!r) return false;
+    commit(label);
+    Q.clips = r;
+    if (!Q.clips.some((c) => c.id === Q.sel)) Q.sel = null;
+    changed();
+    return true;
+  }
+  const clampT = (t) => Math.max(0, Math.min(total(), Math.round(t)));
+  function goTl(t) { if (Q.mon !== 'tl') setMon('tl', { show: false }); stopPlay(); Q.t = clampT(t); reveal(); showTimelineFrame(); }
+  const goSrc = (f) => { if (!Q.src) return; stopPlay(); seekSource(f); };
+  const goCur = (f) => (Q.mon === 'tl' ? goTl(f) : goSrc(f));
+  const curPos = () => (Q.mon === 'tl' ? Q.t : srcFrame());
+  const selIndex = () => Q.clips.findIndex((c) => c.id === Q.sel);
+  const SEC = Math.round(FPS);
+  // 소스 모니터의 I~O를 타임라인에 놓을 클립으로
+  function srcItems() {
+    const s = Q.src;
+    if (!s) { msg('소스 모니터에 클립이 없습니다. 파일 서랍에서 클립을 고르세요.'); return null; }
+    return [{ name: s.name, kind: window.binKindOf?.(s) || 'sketch', in: Q.srcIn, out: Q.srcOut, label: s.label, frames: s.frames }];
+  }
+  // 타임라인 In(있으면) 또는 커서에 끼워 넣기/덮어쓰기 — 놓은 클립을 고르고 커서는 그 끝으로(EDIUS와 같게)
+  function place(items, over) {
+    if (!items?.length) return;
+    const at0 = Math.min(Q.tIn ?? Q.t, total()), L = items.reduce((s, c) => s + O.len(c), 0);
+    if (!edit(over ? 'overwrite' : 'insert', (cl) => (over ? O.overwriteAt(cl, at0, items, newId) : O.insertAt(cl, at0, items, newId)))) return;
+    Q.sel = O.at(Q.clips, at0)?.clip.id ?? null;
+    if (Q.tIn != null) { Q.tIn = Q.tOut = null; saveIO(); }
+    goTl(at0 + L);
+    msg(`${over ? '덮어썼습니다' : '끼워 넣었습니다'}: ${tc(L)}`);
+  }
+  function copySel(cut) {
+    const i = selIndex();
+    if (i < 0) return msg('타임라인에서 클립을 고르세요.');
+    Q.board = [{ ...Q.clips[i] }];
+    if (cut) deleteSel();
+    msg(cut ? '잘라 냈습니다(붙여 넣기: Ctrl+V).' : '복사했습니다(붙여 넣기: Ctrl+V).');
+  }
+  function setIO(which) {
+    if (Q.mon === 'src') return $(which === 'in' ? 'srcIn' : 'srcOut').click();
+    const t = Math.min(Q.t, total() - 1);
+    if (which === 'in') { Q.tIn = t; if (Q.tOut != null && Q.tOut < t) Q.tOut = null; }
+    else { Q.tOut = t; if (Q.tIn != null && Q.tIn > t) Q.tIn = null; }
+    saveIO(); draw();
+  }
+  function clearIO(which) {
+    if (Q.mon === 'src') {
+      if (!Q.src) return;
+      if (which !== 'out') Q.srcIn = 0;
+      if (which !== 'in') Q.srcOut = Q.src.frames - 1;
+      return showSourceInfo();
+    }
+    if (which !== 'out') Q.tIn = null;
+    if (which !== 'in') Q.tOut = null;
+    saveIO(); draw();
+  }
+  function goIO(which) {
+    if (Q.mon === 'src') return goSrc(which === 'in' ? Q.srcIn : Q.srcOut);
+    const t = which === 'in' ? Q.tIn : Q.tOut;
+    if (t == null) return msg(which === 'in' ? 'In 점이 없습니다(I).' : 'Out 점이 없습니다(O).');
+    goTl(t);
+  }
+  // Z = 고른 클립, Shift+Z = 커서 자리 클립의 처음~끝을 I/O로
+  function ioToClip(i) {
+    if (Q.mon === 'src') { clearIO('both'); return; }
+    if (i < 0 || !Q.clips[i]) return msg('클립이 없습니다.');
+    [Q.tIn, Q.tOut] = O.clipSpan(Q.clips, i);
+    saveIO(); draw();
+  }
+  const needIO = () => { if (Q.tIn == null || Q.tOut == null) { msg('타임라인 In(I)과 Out(O)을 먼저 정하세요.'); return false; } return true; };
+  function deleteIO() {
+    if (!needIO()) return;
+    const a = Q.tIn, b = Q.tOut + 1;
+    if (edit('delete-io', (cl) => O.removeRange(cl, a, b, newId))) { Q.tIn = Q.tOut = null; saveIO(); goTl(a); msg(`In~Out ${tc(b - a)}을 지웠습니다.`); }
+  }
+  function cutIO() {
+    if (!needIO()) return;
+    edit('cut-io', (cl) => O.splitAt(O.splitAt(cl, Q.tIn, newId), Q.tOut + 1, newId));
+  }
+  function trimTo(side) {
+    const r = side === 'in' ? O.trimInTo(Q.clips, Q.t) : O.trimOutTo(Q.clips, Q.t);
+    if (!r) return msg('커서가 클립 처음에 있으면 자를 것이 없습니다.');
+    edit('trim', () => r.clips);
+    goTl(r.t);
+  }
+  function trimBy(d) {
+    if (!O.editPoints(Q.clips).includes(Q.t)) return msg('편집점에 커서를 두세요(A·S로 이동).');
+    const r = O.trimEdit(Q.clips, Q.t, d, lim);
+    if (!r) return msg('더 늘리거나 줄일 수 없습니다(원본 길이·복구 구간 끝).');
+    edit('trim', () => r.clips);
+    goTl(r.t);
+  }
+  function joinCut() {
+    const i = selIndex(), alt = i >= 0 ? O.startOf(Q.clips, i) + O.len(Q.clips[i]) : null;
+    const r = O.joinAt(Q.clips, Q.t) || (alt != null && O.joinAt(Q.clips, alt));
+    if (!r) return msg('없앨 자른 자리가 없습니다(같은 클립이 이어지는 편집점에 커서를 두세요).');
+    edit('join', () => r);
+    msg('자른 자리를 없앴습니다.');
+  }
+  function editJump(dir) {
+    if (Q.mon !== 'tl') setMon('tl', { show: false });
+    const t = dir < 0 ? O.prevEdit(Q.clips, Q.t) : O.nextEdit(Q.clips, Q.t);
+    if (t != null) goTl(t);
+  }
+  function markerJump(dir) {
+    const ms = [...Q.markers].sort((a, b) => a - b);
+    const t = dir < 0 ? ms.filter((m) => m < Q.t).pop() : ms.find((m) => m > Q.t);
+    if (t == null) return msg('그쪽에 마커가 없습니다.');
+    goTl(t);
+  }
+  function toggleMarker() {
+    const i = Q.markers.indexOf(Q.t);
+    if (i >= 0) Q.markers.splice(i, 1); else Q.markers.push(Q.t);
+    saveMarks(); draw();
+    msg(i >= 0 ? '마커를 지웠습니다.' : `마커 ${tc(Q.t)}`);
+  }
+  function selectStep(dir) {
+    if (!Q.clips.length) return;
+    let i = selIndex();
+    if (i < 0) i = O.at(Q.clips, Math.min(Q.t, total() - 1))?.i ?? 0;
+    else i = Math.max(0, Math.min(Q.clips.length - 1, i + dir));
+    Q.sel = Q.clips[i].id;
+    draw();
+  }
+  // 소스 ↔ 타임라인 같은 프레임 찾기
+  async function matchToSource(clip, f) {
+    const shot = shotOf(clip.name);
+    if (!shot) return msg('이 클립의 원본이 지금 빈에 없습니다.');
+    stopPlay();
+    Q.src = shot; Q.srcIn = clip.in; Q.srcOut = clip.out; Q.srcPos = f;
+    setMon('src', { show: false });
+    await showSource();
+    await seekSource(f);
+  }
+  function matchFrame() {
+    const h = O.at(Q.clips, Math.min(Q.t, total() - 1));
+    if (h) matchToSource(h.clip, h.clip.in + h.local);
+  }
+  function matchToTimeline() {
+    if (!Q.src) return;
+    const f = srcFrame();
+    let s = 0;
+    for (const c of Q.clips) {
+      if (c.name === Q.src.name && f >= c.in && f <= c.out) return goTl(s + f - c.in);
+      s += O.len(c);
+    }
+    msg('타임라인에 이 프레임이 없습니다.');
+  }
+  // 시간 축: Ctrl+1~9 = 눈금 한 칸이 1프레임·5프레임·1초·5초·15초·1분·5분·15분·1시간(화면에 약 10칸)
+  const SCALES = [1, 5, FPS, 5 * FPS, 15 * FPS, 60 * FPS, 300 * FPS, 900 * FPS, 3600 * FPS];
+  const keepView = () => { Q.prevView = { zoom: Q.zoom, scroll: Q.scroll }; };
+  function setSpan(span) {
+    keepView();
+    Q.zoom = Math.max(1, Math.min(Q.maxZoom, viewTotal() / Math.max(1, span)));
+    Q.scroll = Math.max(0, Q.t - TimelineView.span(viewTotal(), Q.zoom) / 2);
+    draw();
+  }
+  const cursorFrac = () => Math.max(0, Math.min(1, xOf(Q.t, box.clientWidth) / Math.max(1, box.clientWidth)));
+  function zoomBy(f) { keepView(); TimelineView.zoomAt(Q, viewTotal(), Q.zoom * f, cursorFrac()); draw(); }
+  function pageScroll(dir) { Q.scroll = Math.max(0, Q.scroll + dir * TimelineView.span(viewTotal(), Q.zoom) * 0.8); draw(); }
+  function trackHeight(d) { VH = Math.max(32, Math.min(160, VH + d)); store.set('nrs.seqvh', VH); draw(); }
+  const playToggle = () => (Q.playing || Q.rev ? stopPlay() : startPlay());
+  const aroundEdit = () => { const e = Q.mon === 'tl' ? O.nearestEdit(Q.clips, Q.t) ?? 0 : srcFrame(); playRange(Math.max(0, e - 2 * SEC), e + 2 * SEC); };
+  const aroundCursor = () => { const c = curPos(); playRange(Math.max(0, c - 2 * SEC), c + 2 * SEC); };
+  function loopPlay() {
+    if (Q.mon === 'src') return Q.src && playRange(Q.srcIn, Q.srcOut + 1, true);
+    playRange(Q.tIn ?? 0, Q.tOut != null ? Q.tOut + 1 : total(), true);
+  }
+  // [키 목록, 설명, 동작] — 단축키 창(⌨)도 이 표로 만든다
+  const KEYMAP = [
+    ['재생', [
+      [['Space', 'Enter', 'Shift+Space', 'Shift+Enter'], '재생 / 정지', playToggle],
+      [['KeyL'], '앞으로 재생(누를 때마다 2·4·8배)', forward],
+      [['KeyJ'], '거꾸로 재생(누를 때마다 2·4·8배)', reverse],
+      [['KeyK', 'Ctrl+KeyK', 'Shift+ArrowDown'], '멈춤', () => stopPlay()],
+      [['Ctrl+Space'], '반복 재생(I~O, 없으면 전체)', loopPlay],
+      [['Slash'], '편집점 앞뒤 2초 재생', aroundEdit],
+      [['Ctrl+Slash'], '커서 앞뒤 2초 재생', aroundCursor],
+    ]],
+    ['이동', [
+      [['ArrowLeft', 'Ctrl+KeyJ'], '1프레임 뒤로', () => goCur(curPos() - 1)],
+      [['ArrowRight', 'Ctrl+KeyL'], '1프레임 앞으로', () => goCur(curPos() + 1)],
+      [['Shift+ArrowLeft'], '10프레임 뒤로', () => goCur(curPos() - 10)],
+      [['Shift+ArrowRight'], '10프레임 앞으로', () => goCur(curPos() + 10)],
+      [['KeyA', 'Ctrl+ArrowLeft', 'PageUp'], '이전 편집점(클립 경계)', () => editJump(-1)],
+      [['KeyS', 'Ctrl+ArrowRight', 'PageDown'], '다음 편집점(클립 경계)', () => editJump(1)],
+      [['Home'], '처음으로', () => goCur(0)],
+      [['End'], '끝으로', () => goCur(Q.mon === 'tl' ? total() : (Q.src?.frames || 1) - 1)],
+      [['KeyQ', 'Shift+KeyI'], 'In 점으로', () => goIO('in')],
+      [['KeyW', 'Shift+KeyO'], 'Out 점으로', () => goIO('out')],
+      [['Shift+PageUp'], '이전 마커로', () => markerJump(-1)],
+      [['Shift+PageDown'], '다음 마커로', () => markerJump(1)],
+    ]],
+    ['In / Out · 마커', [
+      [['KeyI'], 'In 점 정하기(소스·타임라인 중 고른 모니터)', () => setIO('in')],
+      [['KeyO'], 'Out 점 정하기', () => setIO('out')],
+      [['Alt+KeyI'], 'In 점 지우기', () => clearIO('in')],
+      [['Alt+KeyO'], 'Out 점 지우기', () => clearIO('out')],
+      [['KeyX'], 'In·Out 모두 지우기', () => clearIO('both')],
+      [['KeyZ'], '고른 클립에 In·Out 맞추기', () => ioToClip(selIndex())],
+      [['Shift+KeyZ'], '커서 자리 클립에 In·Out 맞추기', () => ioToClip(O.at(Q.clips, Math.min(Q.t, total() - 1))?.i ?? -1)],
+      [['KeyV'], '마커 넣기 / 지우기', toggleMarker],
+      [['Shift+Alt+KeyV'], '마커 모두 지우기', () => { Q.markers = []; saveMarks(); draw(); }],
+    ]],
+    ['편집', [
+      [['KeyC', 'Shift+KeyC'], '커서에서 자르기', cutAtPlayhead],
+      [['Alt+KeyC', 'Shift+Alt+KeyC'], 'In·Out 자리에서 자르기', cutIO],
+      [['Ctrl+Delete'], '자른 자리 없애기(이어지는 같은 클립 합치기)', joinCut],
+      [['Delete', 'Alt+Delete'], '고른 클립 지우기(뒤를 당김)', deleteSel],
+      [['KeyD', 'Alt+KeyD'], 'In~Out 지우기(뒤를 당김)', deleteIO],
+      [['Backspace'], '빈틈 지우기(이 타임라인엔 빈틈이 없음)', () => msg('이 타임라인은 클립 사이에 빈틈이 없습니다(지우면 늘 뒤를 당깁니다).')],
+      [['KeyN', 'Alt+KeyN'], '앞을 커서까지 잘라 내기(트림 In)', () => trimTo('in')],
+      [['KeyM', 'Alt+KeyM'], '뒤를 커서부터 잘라 내기(트림 Out)', () => trimTo('out')],
+      [['Comma'], '편집점 1프레임 왼쪽으로(트림)', () => trimBy(-1)],
+      [['Period'], '편집점 1프레임 오른쪽으로(트림)', () => trimBy(1)],
+      [['Shift+Comma'], '편집점 10프레임 왼쪽으로', () => trimBy(-10)],
+      [['Shift+Period'], '편집점 10프레임 오른쪽으로', () => trimBy(10)],
+      [['BracketLeft'], '소스 I~O를 커서에 끼워 넣기', () => place(srcItems(), false)],
+      [['BracketRight'], '소스 I~O를 커서에 덮어쓰기', () => place(srcItems(), true)],
+      [['KeyE'], '소스 I~O를 타임라인에 넣기(끼워 넣기/덮어쓰기 모드대로)', () => place(srcItems(), Q.ovr)],
+      [['Insert'], '끼워 넣기 ↔ 덮어쓰기 모드', () => { Q.ovr = !Q.ovr; showEditMode(); msg(Q.ovr ? '덮어쓰기 모드' : '끼워 넣기 모드'); }],
+      [['Ctrl+KeyC', 'Ctrl+Insert'], '고른 클립 복사', () => copySel(false)],
+      [['Ctrl+KeyX', 'Shift+Delete', 'Alt+KeyX'], '고른 클립 잘라 내기(뒤를 당김)', () => copySel(true)],
+      [['Ctrl+KeyV', 'Shift+Insert'], '커서에 붙여 넣기(모드대로)', () => (Q.board ? place(Q.board, Q.ovr) : msg('복사한 클립이 없습니다.'))],
+      [['Shift+BracketLeft'], '복사한 클립을 커서에 끼워 넣기', () => (Q.board ? place(Q.board, false) : msg('복사한 클립이 없습니다.'))],
+      [['Shift+BracketRight'], '복사한 클립을 커서에 덮어쓰기', () => (Q.board ? place(Q.board, true) : msg('복사한 클립이 없습니다.'))],
+      [['Alt+PageUp'], '앞 클립 고르기', () => selectStep(-1)],
+      [['Alt+PageDown'], '뒤 클립 고르기', () => selectStep(1)],
+      [['Ctrl+KeyZ'], '되돌리기', undo],
+      [['Ctrl+KeyY', 'Ctrl+Shift+KeyZ'], '다시 실행', redo],
+    ]],
+    ['화면', [
+      [['Tab'], '소스 ↔ 타임라인 모니터', () => setMon(Q.mon === 'tl' ? 'src' : 'tl')],
+      [['Ctrl+Alt+KeyP'], '소스 모니터로', () => setMon('src')],
+      [['Ctrl+Alt+KeyR'], '타임라인 모니터로', () => setMon('tl')],
+      [['KeyF'], '같은 프레임을 소스 모니터에(매치 프레임)', matchFrame],
+      [['Ctrl+KeyF'], '소스 프레임을 타임라인에서 찾기', matchToTimeline],
+      [['Shift+KeyY'], '고른 클립을 소스 모니터에', () => { const i = selIndex(); if (i >= 0) matchToSource(Q.clips[i], Q.clips[i].in); else msg('타임라인에서 클립을 고르세요.'); }],
+      [['KeyB'], '파일 서랍 열기 / 닫기', () => $('drawerBtn').click()],
+      [['Ctrl+Digit0'], '시간 축 전체 보기', () => { keepView(); Q.zoom = 1; Q.scroll = 0; draw(); }],
+      [['Ctrl+NumpadAdd', 'Ctrl+Equal', 'Ctrl+Shift+Equal'], '시간 축 확대', () => zoomBy(1.5)],
+      [['Ctrl+NumpadSubtract', 'Ctrl+Minus'], '시간 축 축소', () => zoomBy(1 / 1.5)],
+      [SCALES.map((_, i) => `Ctrl+Digit${i + 1}`), '시간 축 눈금: 1프레임·5프레임·1초·5초·15초·1분·5분·15분·1시간', null],
+      [['Ctrl+KeyU'], '시간 축 되돌리기', () => { if (Q.prevView) { const p = Q.prevView; keepView(); Object.assign(Q, p); draw(); } }],
+      [['Ctrl+PageUp'], '시간 축 왼쪽으로', () => pageScroll(-1)],
+      [['Ctrl+PageDown'], '시간 축 오른쪽으로', () => pageScroll(1)],
+      [['Ctrl+ArrowUp'], '영상 줄 높이 크게', () => trackHeight(12)],
+      [['Ctrl+ArrowDown'], '영상 줄 높이 작게', () => trackHeight(-12)],
+    ]],
+  ];
+  const ACTIONS = new Map();
+  for (const [, rows] of KEYMAP) for (const [keys, , fn] of rows) if (fn) for (const k of keys) ACTIONS.set(k, fn);
+  SCALES.forEach((u, i) => ACTIONS.set(`Ctrl+Digit${i + 1}`, () => setSpan(u * 10)));
+  const comboOf = (e) => `${e.ctrlKey || e.metaKey ? 'Ctrl+' : ''}${e.shiftKey ? 'Shift+' : ''}${e.altKey ? 'Alt+' : ''}${e.code}`;
+  window.seqKeyCombo = comboOf;  function showEditMode() { $('seqEditMode').textContent = Q.ovr ? '덮어쓰기' : '끼워 넣기'; $('seqEditMode').classList.toggle('ovr', Q.ovr); }
+  showEditMode();
+  $('seqEditMode').onclick = () => ACTIONS.get('Insert')();
+  // 단축키 창: 표 그대로 보인다
+  const KEYNAME = { Space: 'Space', Enter: 'Enter', Comma: ',', Period: '.', Slash: '/', BracketLeft: '[', BracketRight: ']', Equal: '=', Minus: '-', NumpadAdd: 'Num +', NumpadSubtract: 'Num −',
+    ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', PageUp: 'Page Up', PageDown: 'Page Down', Delete: 'Delete', Backspace: 'Backspace', Insert: 'Insert', Home: 'Home', End: 'End', Tab: 'Tab' };
+  const keyLabel = (k) => k.split('+').map((p) => KEYNAME[p] || p.replace(/^Key|^Digit/, '')).join(' + ');
+  $('seqKeysBtn').onclick = () => {
+    $('seqKeysBody').innerHTML = KEYMAP.map(([title, rows]) => `<div class="sect">${title}</div><div class="kv keys">${rows.map(([keys, d]) => `<div>${keys.length > 4 ? 'Ctrl + 1 ~ 9' : keys.map((k) => `<kbd>${esc(keyLabel(k))}</kbd>`).join(' ')}</div><div>${esc(d)}</div>`).join('')}</div>`).join('');
+    $('seqKeysDlg').showModal();
+  };
   document.addEventListener('keydown', (e) => {
-    if (window.getMode?.() !== 'edit') return;
+    if (window.getMode?.() !== 'edit' || document.querySelector('dialog[open]')) return;
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
-    const k = e.key.toLowerCase();
-    if (e.ctrlKey && k === 'z') { e.preventDefault(); undo(); }
-    else if (e.ctrlKey && k === 'y') { e.preventDefault(); redo(); }
-    else if (e.code === 'Space') { e.preventDefault(); Q.playing ? stopPlay() : startPlay(); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); Q.mon === 'tl' ? stepTl(e.shiftKey ? -10 : -1) : stepSrc(-1); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); Q.mon === 'tl' ? stepTl(e.shiftKey ? 10 : 1) : stepSrc(1); }
-    else if (e.key === 'Home') Q.mon === 'tl' ? stepTl(-1e9) : stepSrc(-1e9);
-    else if (e.key === 'End') Q.mon === 'tl' ? stepTl(1e9) : stepSrc(1e9);
-    else if (k === 'c') cutAtPlayhead();
-    else if (e.key === 'Delete' || e.key === 'Backspace') deleteSel();
-    else if (k === 'i' && Q.mon === 'src') $('srcIn').click();
-    else if (k === 'o' && Q.mon === 'src') $('srcOut').click();
-    else if (e.key === 'Enter' && !e.shiftKey && Q.mon === 'src') $('srcAdd').click();
+    const fn = ACTIONS.get(comboOf(e));
+    if (!fn) return;
+    e.preventDefault();
+    if (e.repeat && (e.code === 'Space' || e.code === 'Enter')) return;
+    // 포커스된 버튼이 Space·Enter에 한 번 더 눌리지 않게
+    if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
+    fn();
   });
 
   addEventListener('resize', draw);

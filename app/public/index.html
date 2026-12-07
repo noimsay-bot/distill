@@ -29,6 +29,10 @@ html, body { height: 100%; overflow: hidden; }
 .dot.bad { background: var(--danger); }
 .exitdlg { background: var(--panel-bg); color: var(--text); border: 1px solid var(--separator); border-radius: 10px; padding: 16px 18px; max-width: 440px; }
 .exitdlg::backdrop { background: rgba(0,0,0,.55); }
+.keysdlg { max-width: 640px; max-height: 80vh; overflow: auto; }
+.keysdlg .kv.keys { grid-template-columns: 210px 1fr; }
+.keysdlg kbd { display: inline-block; padding: 0 5px; margin: 1px 2px 1px 0; border: 1px solid var(--separator); border-radius: 4px; font: 12px Consolas, monospace; background: rgba(255,255,255,.05); }
+#seqEditMode.ovr { color: #f0c040; border-color: #f0c040; }
 
 /* ---- 작업 화면: 파일 서랍(왼쪽, 접힘) | 모니터 | 복구 카드, 아래 타임라인 ---- */
 .ws { display: grid; grid-template-columns: 0 minmax(0, 1fr) 340px; grid-template-rows: minmax(160px, 1fr) minmax(190px, 36%); grid-template-areas: "drawer mon side" "drawer bot bot"; gap: 6px; padding: 6px; min-height: 0; min-width: 0; }
@@ -255,6 +259,11 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
       <div class="hint">저장하면 다음에 실행할 때 이어서 할 수 있습니다. 저장하지 않으면 불러온 파일과 설정이 모두 초기화됩니다(원본 파일은 그대로).</div>
       <div class="row" style="margin-top:10px;justify-content:flex-end"><button class="btn primary" id="exitSave">저장하고 종료</button><button class="btn" id="exitDiscard">저장 안 하고 종료</button><button class="btn" id="exitCancel">취소</button></div>
       <div class="status" id="exitStatus"></div>
+    </dialog>
+    <dialog id="seqKeysDlg" class="exitdlg keysdlg">
+      <div class="row" style="justify-content:space-between"><b>편집 단축키 (EDIUS 기본 배치)</b><button class="btn small" onclick="this.closest('dialog').close()">닫기</button></div>
+      <div class="hint">편집 화면에서 듣습니다. 이 타임라인은 클립 사이에 빈틈이 없어 지우면 늘 뒤를 당깁니다. 한글 입력 상태에서도 됩니다.</div>
+      <div id="seqKeysBody"></div>
     </dialog>
   </header>
 
@@ -529,6 +538,8 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           <span class="tsep only-edit"></span>
           <button class="tbtn only-edit" id="seqUndo" title="되돌리기 (Ctrl+Z)">↶ 되돌리기</button>
           <button class="tbtn only-edit" id="seqRedo" title="다시 실행 (Ctrl+Y)">↷ 다시</button>
+          <button class="tbtn only-edit" id="seqEditMode" title="소스·복사한 클립을 넣는 방식: 끼워 넣기(뒤를 밂) / 덮어쓰기 (Insert 키)">끼워 넣기</button>
+          <button class="tbtn only-edit" id="seqKeysBtn" title="EDIUS 단축키 목록">⌨ 단축키</button>
           <span class="tsep only-edit"></span>
           <button class="tbtn only-edit primary" id="seqRestore" title="선택 클립을 복구 화면에서 열기">✦ 복구 열기</button>
           <button class="tbtn only-edit" id="seqOrig" title="선택 클립을 복구 결과 대신 원본으로 되돌리기(복구 결과 파일은 지우지 않음)" disabled>⟲ 원본으로</button>
@@ -540,6 +551,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           <button class="tbtn only-restore" id="rtPrev" title="이전 프레임 (←)">◀</button>
           <button class="tbtn only-restore" id="rtPlay" title="재생/정지 (Space)">▶ 재생</button>
           <button class="tbtn only-restore" id="rtNext" title="다음 프레임 (→)">▶</button>
+          <span class="small only-edit" id="seqMsg" style="margin-left:8px;color:#f0c040"></span>
           <span class="grow"></span>
           <span class="bigtc only-edit" id="seqTc" style="font-size:13px">00:00:00:00</span>
           <span class="small muted only-edit" id="seqInfo">0개 · 00:00:00:00</span>
@@ -661,6 +673,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
 <script src="/static/timeline_view.js"></script>
 <script src="/static/seg_player.js"></script>
 <script src="/static/restore.js"></script>
+<script src="/static/seq_ops.js"></script>
 <script src="/static/seq.js"></script>
 <script src="/static/bin.js"></script>
 <script src="/static/layout.js"></script>
