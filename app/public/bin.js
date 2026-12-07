@@ -213,25 +213,19 @@
   window.binEnsure = (keys) => binEnsure(keys);
   // 화면 순서대로
   const pickedInOrder = () => TR.view ? TR.view.clips.filter((c) => TR.picked.has(c.key)).map((c) => c.key) : [];
-  // 고른 클립 보내기: 편집 모드 = 타임라인(끝 또는 index 자리), 복구 모드 = 복구 작업 목록에 넣고 연다
-  const restoring = () => window.getMode?.() === 'restore';
+  // 고른 클립 보내기: 어느 화면에서든 편집 타임라인(끝 또는 index 자리)으로 — 복구는 타임라인에서 클립을 지정해서만 연다(D-135)
   async function deliver(shots, index) {
     if (!shots.length) return;
-    if (restoring()) {
-      status($('treeStatus'), `복구로 여는 중… (${shots.length}개)`);
-      await window.restoreOpenShots(shots.map((s) => s.name));
-      status($('treeStatus'), `복구로 열었습니다(${shots.length}개 — 파일 탭의 복구 목록).`, 'ok');
-    } else {
-      window.seqAddClips?.(shots, index);
-      status($('treeStatus'), `타임라인에 ${shots.length}개를 내렸습니다.`, 'ok');
-    }
+    if (window.getMode?.() === 'restore') window.setMode('edit');
+    window.seqAddClips?.(shots, index);
+    status($('treeStatus'), `타임라인에 ${shots.length}개를 내렸습니다.`, 'ok');
     markClips();
   }
   window.binDeliver = deliver;
   async function sendToTimeline(keys = pickedInOrder(), index) {
     if (!keys.length) return;
     try {
-      status($('treeStatus'), restoring() ? '복구 목록에 넣는 중…' : '타임라인에 내리는 중…');
+      status($('treeStatus'), '타임라인에 내리는 중…');
       await deliver(await binEnsure(keys), index);
     } catch (e) { status($('treeStatus'), e.message, 'err'); }
   }
@@ -308,23 +302,7 @@
   });
   // 타임라인이 바뀌면(내리기·지우기) 미리보기의 '타임라인에 있음' 표시를 다시 그린다
   window.binOnTimeline = () => markClips();
-  // 복구 모드: 원본 플레이어·복구 레코더·복구 타임라인에 끌어 놓으면 복구 목록에 넣고 연다
-  for (const id of ['pPlayer', 'pRecorder', 'pTimeline']) {
-    const el = $(id);
-    const ok = (e) => restoring() && (e.dataTransfer.types.includes('text/shotkeys') || e.dataTransfer.types.includes('text/shot'));
-    el.addEventListener('dragover', (e) => { if (!ok(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; el.classList.add('drop'); });
-    el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop'); });
-    el.addEventListener('drop', async (e) => {
-      if (!ok(e)) return;
-      e.preventDefault();
-      el.classList.remove('drop');
-      const keys = e.dataTransfer.getData('text/shotkeys');
-      try {
-        if (keys) await sendToTimeline(JSON.parse(keys));
-        else { const s = B.card?.shots.find((x) => x.name === e.dataTransfer.getData('text/shot')); if (s) await deliver([s]); }
-      } catch (er) { status($('treeStatus'), er.message, 'err'); }
-    });
-  }
+  // 복구 화면에 끌어 놓아 복구로 여는 길은 없앴다(D-135) — 복구는 편집 타임라인의 클립을 지정해서만 연다
   // 파일…: Windows 파일 선택창에서 영상을 골라(여러 개) 빈에 넣고 타임라인 끝에 고른 순서대로 얹는다
   const addFiles = async (paths) => {
     if (!B.card) B.override = {};

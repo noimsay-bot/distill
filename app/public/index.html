@@ -259,9 +259,9 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
   </header>
 
   <main class="ws" id="ws">
-    <!-- 파일 서랍: 폴더 트리 → 그 폴더의 클립(편집: 고르면 소스 모니터, 더블클릭·끌기 = 타임라인 / 복구: 더블클릭 = 복구로 열기) -->
+    <!-- 파일 서랍: 폴더 트리 → 그 폴더의 클립(고르면 소스 모니터, 더블클릭·끌기 = 편집 타임라인. 복구는 타임라인 클립에서 "✦ 복구 열기") -->
     <section class="fc-panel" id="pBin">
-      <div class="fc-tabs" id="binTabs"><button data-b="bin" class="on">폴더</button><button data-b="proj">불러온 파일</button>
+      <div class="fc-tabs" id="binTabs"><button data-b="bin" class="on">폴더</button><button data-b="proj">복구 작업</button>
         <div class="tools"><span class="small muted" id="binCount"></span><button class="btn small" id="drawerClose" title="서랍 닫기">✕</button></div>
       </div>
       <div class="fc-body" id="binBody" style="display:flex;flex-direction:column">
@@ -279,8 +279,8 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           </div>
         </div>
         <div id="projTab" style="display:none">
-          <div class="row" style="margin-top:4px"><button class="btn primary" id="newBtn" title="복구할 파일을 여러 개 한 번에 고를 수 있습니다(Ctrl/Shift+클릭). 불러올 때마다 목록에 쌓입니다.">복구할 파일 불러오기…</button></div>
-          <div class="sect">불러온 파일 <span class="faint small" id="workCount"></span></div>
+          <div class="row" style="margin-top:4px"><button class="btn" id="newBtn" title="영상 파일을 골라(여러 개 가능) 편집 타임라인 끝에 얹습니다. 복구는 타임라인에서 클립을 고르고 '✦ 복구 열기'.">파일 불러오기(타임라인으로)…</button></div>
+          <div class="sect">복구 작업 목록 <span class="faint small" id="workCount"></span></div>
           <div id="openedList" class="opened"></div>
           <div class="status" id="projStatus"></div>
         </div>

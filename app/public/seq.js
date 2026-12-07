@@ -232,7 +232,7 @@
     changed();
   };
   window.onBinOpen = (shot) => {
-    if (window.getMode?.() === 'restore') return window.openShotForRestore(shot.name);
+    if (window.getMode?.() === 'restore') window.setMode('edit'); // 불러오기는 편집으로(D-135)
     addClip(shot);
   };
   async function showSource() {

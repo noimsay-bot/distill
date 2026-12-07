@@ -99,7 +99,7 @@ window.setMode = (m) => {
   if (mode === 'export') setXTarget(window.Layout?.tab('xtarget') === 'restore' && S.project ? 'restore' : lastContent === 'restore' && S.project ? 'restore' : 'timeline');
   if (mode === 'restore') setTab(window.Layout?.tab('fx') || 'audio');
   if (mode === 'restore') schedulePv(); // 보정 미리보기 영상(D-094)
-  if (mode === 'restore' && !S.project) status($('fxStatus'), '복구할 클립을 여세요: 편집 타임라인에서 클립을 고르고 "✦ 복구 열기", 또는 📂 파일 → "불러온 파일" → "복구할 파일 불러오기…".', 'err');
+  if (mode === 'restore' && !S.project) status($('fxStatus'), '복구할 클립을 여세요: 편집 타임라인에서 클립을 고르고 "✦ 복구 열기".', 'err');
   window.Layout?.apply();
   window.dispatchEvent(new CustomEvent('modechange', { detail: mode }));
   requestAnimationFrame(() => { specCache = {}; drawAll(); drawTimeline(); showView(); window.dispatchEvent(new Event('resize')); });
@@ -218,11 +218,6 @@ window.openShotForRestore = (name) => guarded($('anStatus'), async () => {
   window.setMode('restore');
   await afterOpen();
 });
-// 빈에서 여러 개를 복구로 보낼 때(복구 모드의 Shift+Enter·끌어 놓기·파일…): 차례로 복구 목록에 넣고, 마지막에 첫 번째 것을 연다
-window.restoreOpenShots = async (names) => {
-  for (const n of names) await window.openShotForRestore(n);
-  if (names.length > 1) await window.openShotForRestore(names[0]);
-};
 
 // ---------------------------------------------------------------- 미디어 정보
 function metaHtml(info, src) {
@@ -325,19 +320,13 @@ async function loadFrameTimes() {
   const { source_sha256, source_key, frame_times } = await api('/api/restore/timestamps', {});
   if ((source_key || source_sha256) === srcKey()) frameTimes = frame_times;
 }
-// 파일 불러오기: 여러 개를 한 번에 골라 작업 목록에 더한다(누적). 처음 더한 파일을 연다.
+// 파일 불러오기는 언제나 편집 타임라인으로 — 복구는 타임라인에서 클립을 골라 "✦ 복구 열기"로만 연다(D-135)
 $('newBtn').onclick = () => guarded($('projStatus'), async () => {
   const picked = (await api('/api/file-dialog', { kind: 'media', multiple: true })).paths || [];
-  // P2 카드의 영상 파일(CONTENTS의 VIDEO 폴더)은 소리가 다른 파일에 있다 — 카드 클립으로 열어 채널별 음성까지 쓴다(D-132)
-  const inCard = (p) => /[\\/]CONTENTS[\\/]VIDEO[\\/][^\\/]+\.MXF$/i.test(p);
-  const card = picked.filter(inCard), paths = picked.filter((p) => !inCard(p));
-  if (card.length) await window.restoreOpenShots((await window.binAddFiles(card)).map((s) => s.name));
-  if (!paths.length) return;
-  status($('projStatus'), `${paths.length}개 불러오는 중… (원본마다 SHA-256 기록)`);
-  const v = await api('/api/restore/add', { paths });
-  await opened(v);
-  const fails = v.failed.map((x) => `${x.path.split('\\').pop()}: ${x.message}`).join(' · ');
-  status($('projStatus'), fails ? `일부를 불러오지 못했습니다 — ${fails}` : '불러왔습니다. 원본은 읽기만 하며 수정하지 않습니다.', fails ? 'err' : 'ok');
+  if (!picked.length) return;
+  status($('projStatus'), `${picked.length}개를 타임라인에 내리는 중…`);
+  await window.binDeliver(await window.binAddFiles(picked));
+  status($('projStatus'), `타임라인에 ${picked.length}개를 내렸습니다. 복구할 클립은 타임라인에서 고르고 "✦ 복구 열기".`, 'ok');
 });
 // 목록에서 고르면 그 파일로 전환(설정은 파일마다 따로 유지)
 $('openedList').onclick = (e) => {
@@ -360,7 +349,6 @@ function removeItem(i) {
     const wasActive = i === S.workspace.active;
     const v = await api('/api/restore/remove', { index: i });
     if (wasActive) await opened(v); else apply(v);
-    if (!v.workspace.items.length) window.setMode('restore');
     status($('projStatus'), '목록에서 뺐습니다. 원본과 렌더 결과 파일은 그대로입니다.', 'ok');
   });
 }
@@ -2058,8 +2046,7 @@ if (window.ResizeObserver) { const ro = new ResizeObserver(refreshFrameSize); ro
 $('outPath').value = saved.out || '';
 window.setMode('edit');
 api('/api/restore/state').then(async (v) => {
-  apply(v);
-  if (v.workspace?.items.length) window.setMode('restore');
+  apply(v); // 복구 작업이 남아 있어도 첫 화면은 편집(D-135) — 복구는 "✦ 복구"를 눌러 이어 한다
   if (v.job && !v.job.finished) pollJob();
   // 새로고침·이어하기도 파일을 연 것과 같게: 첫 화면, 개요(서버에 있으면 바로), 미리듣기 준비
   if (v.project && v.info) await afterOpen();
