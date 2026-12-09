@@ -12,8 +12,8 @@ import { analyzeShot, RULES } from './lib/analyzer.mjs';
 import { writeZoneCube, zoneParams } from './lib/hdr.mjs';
 import { attachCachedFileAudio, findP2Contents, Library, prefetchFiles, prefetchProbes, prepareFileAudio } from './lib/library.mjs';
 import { defaultContentsDir } from './lib/p2.mjs';
-import { serveProxy, warmProxy } from './lib/browser_proxy.mjs';
-import { setSegFill } from './lib/proxy_segments.mjs';
+import { avcIntraFullFile, browserPlayable, serveProxy, warmProxy } from './lib/browser_proxy.mjs';
+import { screenQuiet, setSegFill } from './lib/proxy_segments.mjs';
 import { pickLocalFile, pickLocalFiles } from './lib/file_dialog.mjs';
 import { listDir, listRoots } from './lib/folder_tree.mjs';
 import { DATA_DIR, FFMPEG, FFPROBE, MELT, SETTINGS_FILE, SHOTCUT, SHOTCUT_DIR } from './lib/paths.mjs';
@@ -24,6 +24,7 @@ import { linkRestored, restoredPreview, restoredShot, shotsForSource } from './l
 import { DEFAULT_PRESET, checkSupported, describePreset, ffmpegCaps, finalizeArgs, finalizeMxf, presetArgs, validatePreset, verifyExport } from './lib/export_preset.mjs';
 import { sha256File } from '../engine/hash.mjs';
 import { applyChannelState, basePlan, writeShotMlt } from './lib/shotxml.mjs';
+import { emptyCandidates } from './lib/channel_presence.mjs';
 import * as voice from './lib/voice.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -164,7 +165,24 @@ setSegFill(true);
 const WARM_MAX = 6;
 function warmShots(shots) {
   const tools = { ffmpeg: FFMPEG, ffprobe: FFPROBE };
-  (async () => { for (const s of shots.slice(0, WARM_MAX)) await warmProxy(s, path.join(DATA_DIR, 'preview'), tools); })();
+  (async () => {
+    for (const s of shots.slice(0, WARM_MAX)) await warmProxy(s, path.join(DATA_DIR, 'preview'), tools);
+    // 나머지 클립도 '바로 재생되는 프록시인가' 검사(ffprobe, 파일 머리만 읽음)를 미리(D-137) — 카드 클립은 불러올 때 ffprobe를 돌리지 않아
+    // 클립마다 처음 재생할 때 0.1~1초를 기다렸다. 화면이 무언가를 기다리는 동안은 쉰다
+    for (const s of shots) {
+      if (!s.proxy || !fs.existsSync(s.proxy)) continue;
+      await screenQuiet(5000);
+      await browserPlayable(FFPROBE, s.proxy).catch(() => {});
+    }
+  })();
+}
+// 편집 모니터가 보일 것(D-137). orig = 원본 화질: P2 카드 클립(영상 파일 하나)은 카메라 프록시(640×360, 2초마다 키프레임) 대신
+// 원본 AVC-Intra를 옮겨 담아(다시 압축 없음) 보이고 CH1·CH2 음성 파일을 왼쪽·오른쪽으로. 모든 프레임이 키프레임이라 어느 프레임이든 바로 보인다.
+// 카드에 프록시가 없으면 언제나 원본(예전에는 재생되지 않았다). 여러 파일로 나뉜 클립·일반 파일은 그대로
+function monitorShot(shot, orig) {
+  if (!shot || shot.source !== 'p2' || shot.video.length !== 1 || (!orig && shot.proxy && fs.existsSync(shot.proxy))) return shot;
+  const audioInputs = shot.channels.slice(0, 2).map((c) => c.inputs[0]).filter((f) => f && fs.existsSync(f));
+  return { id: `${shot.id}_orig`, proxy: shot.video[0].file, ...(audioInputs.length && { audioInputs }) };
 }
 // only: 소스 브라우저에서 고른 클립(샷 key)만 넣는다 — 그 폴더 바로 안(P2는 카드)에서 찾는다
 async function loadSources(dirs, append, only = null) {
@@ -285,7 +303,8 @@ async function shotForTimeline(shot, kind, opts, front = true) {
     }
     if (!plan.voiceFile && shot.source === 'p2' && !plan.voiceChannels.length && analysis) plan.voiceChannels = voiceChannelsFor(shot, analysis);
   }
-  applyChannelState(shot, plan, opts.channels);
+  applyChannelState(shot, plan, opts.channels, opts.channels ? await emptyCandidates(FFMPEG, shot, plan, opts.channels) : null); // D-139
+  plan.limitedVideo = await Promise.all(shot.video.map((p) => avcIntraFullFile(FFPROBE, p.file).catch(() => false))); // D-138
   return { plan, mltPath: writeShotMlt(shot, plan, shot.mltDir || shotDir(shot)) };
 }
 
@@ -748,7 +767,7 @@ const server = http.createServer(async (req, res) => {
     const proxy = p.match(/^\/api\/proxy\/([A-Za-z0-9]+)$/);
     // 브라우저가 못 여는 형식(ProRes·10bit 4:2:2 등)이면 미리보기용 H.264를 만들어 보낸다(표시 전용)
     if (proxy && state.lib) {
-      const shot = state.lib.shot(proxy[1]);
+      const shot = monitorShot(state.lib.shot(proxy[1]), url.searchParams.get('src') === 'orig');
       res.once('close', hashGate.hold()); // 재생할 것을 만드는 동안 원본 확인·미리 준비는 쉰다(D-132)
       return serveProxy(req, res, shot, path.join(DATA_DIR, 'preview'), { ffmpeg: FFMPEG, ffprobe: FFPROBE });
     }

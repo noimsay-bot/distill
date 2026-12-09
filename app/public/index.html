@@ -33,6 +33,7 @@ html, body { height: 100%; overflow: hidden; }
 .keysdlg .kv.keys { grid-template-columns: 210px 1fr; }
 .keysdlg kbd { display: inline-block; padding: 0 5px; margin: 1px 2px 1px 0; border: 1px solid var(--separator); border-radius: 4px; font: 12px Consolas, monospace; background: rgba(255,255,255,.05); }
 #seqEditMode.ovr { color: #f0c040; border-color: #f0c040; }
+#seqMonQ.on { color: #6fd3a0; border-color: #6fd3a0; }
 
 /* ---- 작업 화면: 파일 서랍(왼쪽, 접힘) | 모니터 | 복구 카드, 아래 타임라인 ---- */
 .ws { display: grid; grid-template-columns: 0 minmax(0, 1fr) 340px; grid-template-rows: minmax(160px, 1fr) minmax(190px, 36%); grid-template-areas: "drawer mon side" "drawer bot bot"; gap: 6px; padding: 6px; min-height: 0; min-width: 0; }
@@ -62,6 +63,7 @@ body.mode-edit[data-mon="src"] #pMonitor, body.mode-edit:not([data-mon="src"]) #
 .viewer img, .viewer video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .viewer img { object-fit: fill; }
 .viewer video { object-fit: contain; background: #000; }
+.viewer canvas.fieldview { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; pointer-events: none; }
 #srcVideo, #recVideo, #pvVideo { display: none; }
 #viewer.playing #srcVideo { display: block; }
 #pviewer.playing #recVideo { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
@@ -96,6 +98,7 @@ body.mode-edit[data-mon="src"] #pMonitor, body.mode-edit:not([data-mon="src"]) #
 .wave .np { position: absolute; top: 0; height: 4px; background: #4ea1ff; pointer-events: none; }
 .wave .bp { position: absolute; bottom: 0; height: 4px; background: var(--render-red); pointer-events: none; }
 .wave .sb { position: absolute; top: 0; bottom: 0; background: rgba(78, 200, 120, .18); border-left: 1px solid #4ec878; border-right: 1px solid #4ec878; pointer-events: none; }
+.wave .bs { position: absolute; top: 0; bottom: 0; background: rgba(240, 150, 60, .22); border-left: 1px solid #f0963c; border-right: 1px solid #f0963c; pointer-events: none; }
 .wave .dk { position: absolute; top: 0; bottom: 0; background: rgba(160, 160, 160, .22); pointer-events: none; }
 .wave .kf { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed #f5c542; pointer-events: none; }
 .wave .kf span { position: absolute; top: 5px; left: 2px; font-size: 10px; color: #f5c542; background: rgba(0,0,0,.55); padding: 0 2px; }
@@ -126,6 +129,33 @@ body.mode-edit[data-mon="src"] #pMonitor, body.mode-edit:not([data-mon="src"]) #
 .autobtn:hover { background: #6fe0d6; }
 .autobtn:disabled { opacity: .5; cursor: default; }
 .autobtn .ico { font-size: 15px; }
+/* D-141: 복구 화면 위쪽 = 채널 고르기 · 자동 복구 · 큰 옵션. 나머지는 '세부 설정' 하나에 접는다 */
+.autobtn.big { font-size: 16px; padding: 13px 12px; margin-top: 10px; }
+.autobtn.big .ico { font-size: 18px; }
+.chpick-h { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 6px 0 6px; font-size: 13px; }
+.chbig { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 6px; }
+.chbig button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 8px; border: 2px solid var(--field-border); background: var(--control-well); color: var(--text); cursor: pointer; }
+.chbig button b { font-size: 17px; letter-spacing: .5px; }
+.chbig button span { font-size: 10px; color: var(--text-faint); }
+.chbig button.on { border-color: #4fd1c5; background: rgba(79,209,197,.16); }
+.chbig button.rest span { color: #4fd1c5; }
+.bigopts { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 6px; }
+.bigsw { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; background: #142033; border: 1px solid var(--separator); cursor: pointer; font-size: 14px; }
+.bigsw input { width: 20px; height: 20px; }
+.bigsw .hint { display: block; font-size: 11px; margin-top: 1px; }
+.bigopt { padding: 9px 10px 10px; border-radius: 8px; background: #142033; border: 1px solid var(--separator); }
+.bo-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 14px; margin-bottom: 6px; }
+.bo-v { font-size: 18px; font-weight: 800; color: #4fd1c5; font-variant-numeric: tabular-nums; }
+.bo-v.hint { font-size: 11px; font-weight: 400; color: var(--text-faint); }
+.bigopt input[type=range] { width: 100%; height: 22px; }
+.bo-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-faint); }
+.bo-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.bigopt select { width: 100%; font-size: 13px; padding: 4px; }
+.advall { margin-top: 10px; border-top: 1px solid var(--separator); }
+.advall > summary { cursor: pointer; padding: 9px 2px; font-size: 13px; font-weight: 700; color: var(--text-dim); list-style: none; user-select: none; }
+.advall > summary::-webkit-details-marker { display: none; }
+.advall > summary::before { content: "▸ "; }
+.advall[open] > summary::before { content: "▾ "; }
 .autonote { font-size: 11px; color: #cdeeea; background: rgba(79,209,197,.10); border: 1px solid rgba(79,209,197,.35); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; display: none; }
 .autonote.on { display: block; }
 .step2 { font-size: 11px; color: var(--text-faint); margin: 4px 0 2px; }
@@ -411,15 +441,26 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
         <div class="fc-body">
         <div class="legacy" id="legacyFx"></div>
         <div class="vt on" data-tab="audio">
-          <button class="autobtn" data-auto="audio"><span class="ico">✦</span>자동 복구 (음성)</button>
+          <div class="chpick"><div class="chpick-h"><b>① 채널 고르기</b><span class="hint">고른 채널만 들립니다 — 나머지 채널은 소리 꺼짐</span></div>
+            <div class="chbig" id="chBig"></div></div>
+          <button class="autobtn big" data-auto="audio" title="고른 채널 하나를 재서(잡음 바닥·말소리 크기·톤성 잡음·음색) 잡음 줄이기 값을 맞추고, 그 채널에서 갑자기 솟은 잡소리 구간을 찾아 넣습니다. 다른 채널은 건드리지 않습니다."><span class="ico">✦</span><span id="autoAudioLbl">② 자동 복구</span></button>
           <div class="autonote" id="autoNote_audio"></div>
-          <div class="step2">자동 복구 뒤 필요하면 아래에서 세세하게 조정하세요. 접힌 묶음(▸)을 누르면 펼쳐집니다.</div>
+          <div class="bigopts" id="bigOpts">
+            <label class="bigsw"><input type="checkbox" id="chOn" disabled><span><b id="chOnLbl">이 채널 복구</b><span class="hint" id="chOnHint"></span></span></label>
+            <div class="bigopt"><div class="bo-h"><b>잡음 줄이기</b><span class="bo-v" id="boStrengthV">—</span></div>
+              <input type="range" id="boStrength" min="0" max="100" step="1" disabled><div class="bo-scale"><span>약하게</span><span>세게</span></div></div>
+            <div class="bigopt"><div class="bo-h"><b>잡소리 구간 낮추기</b><span class="bo-v" id="boBurstV">—</span></div>
+              <div class="bo-row"><button class="btn" id="boFindBursts" disabled title="이 채널에서 갑자기 솟은 소리(지직거림·쿵·스침)를 다시 찾습니다. 고친 구간·직접 넣은 구간은 남깁니다.">잡소리 다시 찾기</button><button class="btn" id="boBurstList" disabled>목록 보기·듣기</button></div></div>
+            <div class="bigopt"><div class="bo-h"><b>주변 소리 남김</b><span class="bo-v hint" id="ambHint"></span></div>
+              <select id="ambKeep" title="처리로 빼낸 소리(실제로 녹음된 주변 소리)를 이만큼 줄여 다시 섞습니다. 현장감을 조금 남길 때. 소리를 만들지 않습니다."><option value="100">끔 (다 뺌)</option><option value="97">−30 dB (거의 안 들림)</option><option value="94">−24 dB (살짝)</option><option value="87">−18 dB (조금)</option><option value="75">−12 dB (분명히)</option><option value="50">−6 dB (많이)</option><option value="custom" disabled>직접 값</option></select></div>
+          </div>
+          <details class="advall" id="advAudio"><summary>세부 설정 <span class="hint">— 값 하나하나를 직접 고칠 때</span></summary>
           <div class="fx-head"><input type="checkbox" id="aEnabled" disabled><b>음성 복구 사용</b><select id="aAlgo" class="tools" title="감쇠 알고리즘"><option value="nrs-spectral-attenuation-2">v2 (MCRA + log-MMSE)</option><option value="nrs-spectral-attenuation-1">v1 (파워 차감, 예전 프로젝트)</option></select></div>
-          <div class="sect">처리할 채널</div>
+          <div class="sect">처리할 채널 (여러 채널 한 번에)</div>
           <div class="chans" id="aChans"></div>
           <div class="pdesc" style="margin-top:3px">체크한 채널만 잡음을 줄이고, 나머지 채널은 원본 그대로 둡니다. 채널마다 다른 목소리가 들어 있으면 채널마다 따로 설정합니다 — 파형 위 CH 탭으로 채널을 고르면 아래 값이 그 채널 것이 됩니다. 자동 복구도 켠 채널마다 따로 잽니다.</div>
           <div class="small" id="aEditCh" style="margin-top:4px"></div>
-          <div class="sect">잡음 줄이기</div>
+          <div class="sect" data-adv>잡음 줄이기 세부 값</div>
           <div id="aParams"></div>
           <div class="sect" data-adv>학습형 음성 분리 <span class="hint">(연구용 · 검증 전)</span></div>
           <div class="pdesc">로컬에서 DeepFilterNet3를 돌려 말하는 도중 겹친 잡음까지 줄입니다(인터넷 사용 안 함). 기본 '마스크' 방식은 엔진 결과를 보고 원본 소리를 깎기만 합니다(이득 ≤ 1, 원본 위상 그대로 — 소리를 더하지 않음). 일반 잡음 억제이며, <b>주변 사람의 말소리는 잡음이 아니라 말소리로 남습니다</b>(대상 화자 분리는 지원하지 않음). 강하게 하면 작은 말·약한 자음도 함께 줄 수 있으니 '제거 성분'으로 확인하세요.</div>
@@ -427,10 +468,8 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
             <select id="sepMode" title="원본에 쓰는 방법"><option value="mask">마스크 — 원본에서 깎기만 (권장)</option><option value="direct">직접 — 엔진 출력 그대로 (연구)</option></select></div>
           <div id="sepParams"></div>
           <div class="small" id="sepStatus"></div>
-          <div class="param"><label for="ambKeep"><span>주변 소리 남김</span><span class="hint" id="ambHint"></span></label>
-            <div class="pdesc">처리로 빼낸 소리(원본 − 처리 결과 = 실제로 녹음된 주변 소리)를 이만큼 줄여 다시 섞습니다. 다 빼면 목소리가 어색할 수 있어 현장감을 조금 남길 때 씁니다. 원음 혼합(wet)과 같은 값입니다 — 소리를 만들지 않습니다.</div>
-            <div class="row" style="flex-wrap:wrap"><select id="ambKeep"><option value="100">끔 (다 뺌)</option><option value="97">−30 dB (거의 안 들림)</option><option value="94">−24 dB (살짝)</option><option value="87">−18 dB (조금)</option><option value="75">−12 dB (분명히)</option><option value="50">−6 dB (많이)</option><option value="custom" disabled>직접 값</option></select>
-              <button class="btn small" id="voicePreset" title="학습형 분리 80(마스크, 말소리 15dB까지만)을 켜고, 겹친 억제(잡음 감쇠·말 사이 게이트)를 끄고, 울림 줄이기 60·주변 소리 −24dB·말소리 레벨링(목표 −26dBFS)·봉우리 제한 −2dBTP를 겁니다. 출력 이득·하이패스·톤 억제·톤 맞추기 등 다른 값은 그대로.">음성만 강조</button></div></div>
+          <div class="row" style="flex-wrap:wrap;margin-top:4px">
+              <button class="btn small" id="voicePreset" title="학습형 분리 80(마스크, 말소리 15dB까지만)을 켜고, 겹친 억제(잡음 감쇠·말 사이 게이트)를 끄고, 울림 줄이기 60·주변 소리 −24dB·말소리 레벨링(목표 −26dBFS)·봉우리 제한 −2dBTP를 겁니다. 출력 이득·하이패스·톤 억제·톤 맞추기 등 다른 값은 그대로.">음성만 강조</button></div>
           <div class="sect" data-adv>음량 (분리·잡음 감소 뒤, 원음 혼합 앞)</div>
           <div class="pdesc">셋 다 따로 켭니다. 넓은 대역 음량만 바꾸고 소리를 만들지 않습니다. 원음 혼합 0%·바이패스 구간은 원본 그대로입니다.</div>
           <div id="dynParams"></div>
@@ -447,14 +486,14 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
             <button class="btn small" id="addBp" disabled>선택 → 바이패스</button>
           </div>
           <div class="hint" style="margin-top:3px">복구 결과 칸의 "음성 파형"에서 구간을 드래그해 고른 뒤 누르세요.</div>
-          <div class="sect" data-adv>결함 구간 대체 (다른 채널의 실제 녹음으로)</div>
-          <div class="pdesc">핀 마이크(이 채널)가 옷에 스치거나 부딪히거나 무선이 끊긴 곳만, 같은 순간을 녹음한 다른 채널(예: 카메라 마이크)의 소리로 바꿉니다. 시간 차·극성·음색·크기를 이 채널에 맞추고 경계는 짧게 교차 페이드합니다. 구간 밖 표본은 그대로이며 소리를 만들지 않습니다 — 주는 채널에도 없는 소리는 되살리지 못합니다. '결함 구간 찾기'는 제안만 하니 들어 보고 고치세요.</div>
-          <div class="row" style="flex-wrap:wrap">주는 채널 <select id="subFrom" title="대신 쓸 채널"></select>
-            경계 <input type="number" id="subFade" min="2" max="200" step="1" style="width:52px" title="교차 페이드(ms)">ms
-            <button class="btn small" id="findDefects" disabled>결함 구간 찾기</button></div>
-          <div class="small" id="subInfo"></div>
-          <div class="ranges" id="subBox"></div>
-          <div class="row" style="margin-top:4px;flex-wrap:wrap"><button class="btn small" id="addSub" disabled>선택 → 대체</button><button class="btn small" id="clearSub" disabled>대체 모두 지우기</button></div>
+          <div class="sect" data-adv>잡소리 구간 낮추기 (지직거림·건드림·옷 스침)</div>
+          <div class="pdesc">핀(무선) 마이크의 지직거림, 손으로 건드린 소리, 옷 스침처럼 짧게 솟는 잡소리를 <b>고른 구간에서만</b> 낮춥니다. 이 채널의 구간 앞뒤 0.4초 소리를 기준으로 높은 대역(시작 주파수 위)과 250Hz 아래는 주변의 보통 크기까지, '목소리 대역도'를 켜면 목소리 몸통(250Hz~시작 주파수)은 주변 말소리의 큰 쪽보다 솟은 만큼만 줄입니다. 목소리 기본음 아래(70Hz 아래)는 어느 구간이든 바닥 소리까지 낮춥니다. 목록에서 <b>'말 없음'</b>을 켠 구간은 목소리가 없는 순간에만 낮은 소리·목소리 대역도 앞뒤 1초의 바닥 소리(방 소리) 크기까지 낮춥니다(목소리가 있는 순간은 보통대로). 구간 밖은 원본 그대로입니다. 다른 채널을 쓰지 않고, 소리를 메우거나 만들지 않습니다.<br>'잡소리 후보 찾기'는 높은 소리나 낮은 '쿵'이 갑자기 솟은 곳을 찾을 뿐이라 'ㅅ·ㅆ' 같은 말소리도 섞여 나옵니다. 목록의 시각을 눌러 들어 보고, 말소리면 ✕로 지우세요.</div>
+          <div class="row" style="flex-wrap:wrap">최대 <input type="number" id="burstDepth" min="0" max="60" step="1" style="width:52px">dB · 시작 주파수 <select id="burstFrom"><option value="1000">1kHz</option><option value="2000">2kHz</option><option value="3000">3kHz</option><option value="4000">4kHz</option></select>
+            <label title="켜면 250Hz~시작 주파수(목소리 몸통)도 구간 앞뒤 말소리의 큰 쪽보다 솟은 만큼 낮춥니다. 지직거림이 목소리 대역까지 들릴 때. 말하는 도중 구간에서 말소리가 얇아지면 끄세요."><input type="checkbox" id="burstMid"> 목소리 대역도</label>
+            <button class="btn small" id="findBursts" disabled>잡소리 후보 찾기</button> 찾는 기준 <select id="burstRise" title="주변보다 이만큼 넘게 갑자기 솟은 곳을 찾습니다. 낮출수록 작은 잡소리까지 찾지만 말소리 후보도 많아집니다(실제 카드 인터뷰 클립: 30dB 2~26곳, 25dB 4~90곳)."><option value="30">30dB (보통)</option><option value="25">25dB (작은 것까지)</option><option value="20">20dB (아주 작은 것까지)</option><option value="15">15dB (가장 작은 것까지 — 말소리 후보 많음)</option></select></div>
+          <div class="small" id="burstInfo"></div>
+          <div class="ranges" id="burstBox"></div>
+          <div class="row" style="margin-top:4px;flex-wrap:wrap"><button class="btn small" id="addBurst" disabled>선택 → 잡소리 구간</button><button class="btn small" id="clearBurst" disabled>잡소리 구간 모두 지우기</button></div>
           <div class="sect" data-adv>낮출 구간 (기자 목소리 등)</div>
           <div class="pdesc">이 구간의 소리 전체를 지정한 만큼 낮춥니다(30ms 경사). 인터뷰이 말만 중요할 때 카메라 가까운 기자 질문을 줄이는 데 씁니다. '낮출 목소리 찾기'는 크기·음높이로 추정한 제안일 뿐이며, 두 사람 목소리가 비슷하면 맞히지 못합니다.</div>
           <div class="row" style="flex-wrap:wrap">낮추는 양 <input type="number" id="duckDepth" min="0" max="60" step="1" style="width:52px">dB
@@ -477,6 +516,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           <div class="ranges" id="matchBox"></div>
           <div class="row" style="margin-top:4px"><button class="btn small" id="setMatch" disabled>기준 파일…</button><button class="btn small" id="clearMatch" disabled>지우기</button></div>
           <div class="row" style="margin-top:10px"><button class="btn small" id="resetAudio" disabled style="margin-left:auto">음성 값 기본으로</button></div>
+          </details>
           <div class="hint" style="margin-top:8px">잡음 처리는 감쇠만 합니다(이득 ≤ 1, 학습형 분리 '직접' 방식은 예외 — 연구용). 녹음되지 않은 말이나 소리를 만들지 않으며, 잡음에 완전히 묻힌 말은 되살릴 수 없습니다.</div>
         </div>
         <div class="vt" data-tab="stab">
@@ -540,6 +580,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           <button class="tbtn only-edit" id="seqRedo" title="다시 실행 (Ctrl+Y)">↷ 다시</button>
           <button class="tbtn only-edit" id="seqEditMode" title="소스·복사한 클립을 넣는 방식: 끼워 넣기(뒤를 밂) / 덮어쓰기 (Insert 키)">끼워 넣기</button>
           <button class="tbtn only-edit" id="seqKeysBtn" title="EDIUS 단축키 목록">⌨ 단축키</button>
+          <button class="tbtn only-edit" id="seqMonQ" title="모니터 화질: 카메라 프록시(가벼움) / 원본(P2 카드 원본 AVC-Intra를 다시 압축하지 않고 그대로 — 선명하고 어느 프레임이든 바로 보임)">화질: 프록시</button>
           <span class="tsep only-edit"></span>
           <button class="tbtn only-edit primary" id="seqRestore" title="선택 클립을 복구 화면에서 열기">✦ 복구 열기</button>
           <button class="tbtn only-edit" id="seqOrig" title="선택 클립을 복구 결과 대신 원본으로 되돌리기(복구 결과 파일은 지우지 않음)" disabled>⟲ 원본으로</button>
@@ -671,6 +712,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
 <script src="/static/layout_store.js"></script>
 <script src="/static/meter.js"></script>
 <script src="/static/timeline_view.js"></script>
+<script src="/static/field_view.js"></script>
 <script src="/static/seg_player.js"></script>
 <script src="/static/restore.js"></script>
 <script src="/static/seq_ops.js"></script>

@@ -2,7 +2,7 @@
 // 결과는 제안일 뿐이다: 화면에서 사용자가 보고 적용·조정한다(명세 §4 "사용자가 승인하지 않은 자동 보정 금지").
 // 값을 만드는 데 생성형 모델을 쓰지 않는다 — 신호 통계(RMS·분위수·MAD·무채색 평균)만 쓴다.
 import { blockMotion, DENOISE_ALGORITHM_V2 } from './denoise.mjs';
-import { AUDIO_ALGORITHM_V2, TONAL_N, tonalDepthDb, tonalPeaks, separationActive } from './audio.mjs';
+import { AUDIO_ALGORITHM_V2, TONAL_N, channelPresence, tonalDepthDb, tonalPeaks, separationActive } from './audio.mjs';
 import { neutralFromRgb, resolveColor, toLinear, WB_ALGORITHM_V3 } from './whitebalance.mjs';
 import { blockTotal, defaultLook } from './whitebalance_v3.mjs';
 import { EXPOSURE_ALGORITHM_V3, faceCore, maskShapeAt, pixelFormat, planesOf, rasterizeMask, refineSkinMask, resolveTransfer, TRANSFER_CURVES } from './exposure.mjs';
@@ -27,7 +27,12 @@ export async function autoAudio(src, { channels = null, maxSec = 180, current = 
   const end = Math.min(src.metadata.duration || maxSec, maxSec);
   const pcm = await decodePcm(sourceAudioPath(src), { start: 0, end });
   const sr = pcm.sampleRate;
-  const use = (channels?.length ? channels : pcm.channels.map((_, i) => i)).filter((c) => c < pcm.channels.length);
+  const asked = (channels?.length ? channels : pcm.channels.map((_, i) => i)).filter((c) => c < pcm.channels.length);
+  // 녹음된 소리가 없는 채널(D-139): 마이크 없이 프리앰프 잡음(쉬익)만 일정한 채널은 처리하자고 제안하지 않는다. 실제 P2 카드의 CH3(−68.5dBFS)이
+  // '거의 무음' 기준(−70dBFS)을 넘어 강도 85를 제안했었다. 고른 채널이 모두 그렇다면 오류(원본 그대로), 일부면 그 채널만 뺀다
+  const hiss = asked.map((c) => ({ c, ...channelPresence(pcm.channels[c], sr) })).filter((p) => p.reason === 'hiss');
+  const use = asked.filter((c) => !hiss.some((p) => p.c === c));
+  if (asked.length && !use.length) throw new EngineError('NO_INPUT', `녹음된 소리가 없는 채널입니다(마이크 없이 일정한 잡음만 — 크기 변화 ${hiss[0].spread_db}dB, 흰 잡음처럼 평평한 스펙트럼). 처리하지 않고 원본 그대로 둡니다.`, 2);
   const win = Math.round(sr * 0.1);
   const nWin = Math.floor(pcm.channels[0].length / win);
   if (nWin < 15) throw new EngineError('TOO_SHORT', '음성이 너무 짧아(1.5초 미만) 자동으로 잡음을 추정할 수 없습니다.', 2);
@@ -88,7 +93,10 @@ export async function autoAudio(src, { channels = null, maxSec = 180, current = 
     params,
     measured: { noise_floor_dbfs: r1(noiseDb), speech_level_dbfs: r1(speechDb), snr_db: r1(snr), analyzed_sec: r1(end), channels: use.map((c) => c + 1), tonal_peaks: tones.slice(0, 8), ...(tone && { tone }) },
     explain: `가장 조용한 1초(${params.noise_profile.start_sec}~${params.noise_profile.end_sec}초)를 잡음 샘플로 잡았습니다. 잡음 바닥 ${r1(noiseDb)} dBFS, 음성 ${r1(speechDb)} dBFS → 신호 대 잡음비 ${r1(snr)} dB → 감쇠 강도 ${params.strength}.${separated ? ` 음성 분리가 켜져 있어 억제가 겹치지 않게 감쇠 강도를 절반(원래 ${strength})으로 낮추고 게이트·튀는 소리 값은 제안하지 않았습니다.` : ''}${tones.length ? ` 잡음에 일정한 높은 소리(${tones.slice(0, 4).map((t) => `${t.hz}Hz`).join('·')})가 있어 그 주파수만 더 깎습니다(톤성 잡음 억제 80).` : ''}${clarity ? ' 말 사이의 소리와 짧게 튀는 소리를 낮춥니다(게이트 50·튀는 소리 60).' : ''}${eq.length ? ` 말소리가 ${eq.map((b) => (b.gain_db > 0 ? `먹먹해(고역이 평균보다 ${tone.presence_deficit_db}dB 부족) 3kHz +${b.gain_db}dB` : `웅웅거려(저역이 평균보다 ${tone.boom_excess_db}dB 많음) 250Hz ${b.gain_db}dB`)).join(', ')}를 제안합니다.` : tone ? ' 말소리 음색은 평균 범위라 EQ는 넣지 않았습니다.' : ''} 목소리가 씹히면 강도를 낮추세요.`,
-    warnings: snr < 6 ? [{ code: 'LOW_SNR', message: '음성과 잡음 차이가 6dB 미만입니다. 강하게 줄이면 말소리도 함께 깎일 수 있습니다.' }] : [],
+    warnings: [
+      ...(snr < 6 ? [{ code: 'LOW_SNR', message: '음성과 잡음 차이가 6dB 미만입니다. 강하게 줄이면 말소리도 함께 깎일 수 있습니다.' }] : []),
+      ...(hiss.length ? [{ code: 'NO_INPUT_SKIPPED', message: `${hiss.map((p) => `CH${p.c + 1}`).join('·')}은 녹음된 소리가 없어(마이크 없이 일정한 잡음만) 처리할 채널에서 뺐습니다.` }] : []),
+    ],
   };
 }
 

@@ -153,5 +153,9 @@ input[type=checkbox] { accent-color: var(--accent); }
 .param input[type=range] { width: 100%; }
 .enable { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--field-border); border-radius: var(--radius-sm); background: var(--control-well); cursor: pointer; }
 .ranges div { display: flex; align-items: center; gap: 6px; font-size: 11px; margin-top: 3px; }
+/* 좁은 패널: 칸이 찌그러지지 않고 다음 줄로(D-140 4차 말 없음 칸) */
+.ranges div { flex-wrap: wrap; row-gap: 2px; }
+.ranges div > label, .ranges div > .faint { white-space: nowrap; }
+.ranges div input[type=number] { flex: 0 0 auto; }
 .ranges .x { margin-left: auto; cursor: pointer; color: var(--text-faint); background: none; border: 0; }
 .ranges .x:hover { color: var(--danger); }

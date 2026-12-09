@@ -8,6 +8,7 @@
 //   voiceFile: 복구된 음성 WAV(샷 전체 길이) | null,
 //   voiceChannels: [채널 번호] — voiceFile이 없을 때 원본으로 쓸 음성 채널,
 //   ambientChannels: [채널 번호],
+//   limitedVideo: [bool] — 영상 조각마다, 전체 범위 꼬리표를 단 AVC-Intra라 방송 범위로 읽을지(D-138)
 // }
 //
 // MLT 주의(실측): tractor 필터는 mix 이후 적용 → 채널 필터는 producer 안에.
@@ -27,11 +28,13 @@ export function shotXml(shot, plan) {
   out.push(PROFILE_XML);
   const tracks = []; // { id, hideAudio }
 
-  const producer = (pid, file, frames, { video = false, pan = null, gainDb = MIX_COMP_DB, note = '' } = {}) => {
+  const producer = (pid, file, frames, { video = false, pan = null, gainDb = MIX_COMP_DB, note = '', limited = false } = {}) => {
     out.push(`  <producer id="${pid}" in="0" out="${frames - 1}">`);
     out.push(`    <property name="length">${frames}</property>`);
     out.push(`    <property name="resource">${esc(fwd(file))}</property>`);
     out.push('    <property name="mlt_service">avformat</property>');
+    // 전체 범위 꼬리표를 단 AVC-Intra(D-138)는 방송 범위로 읽는다 — 꼬리표대로면 melt가 값을 16~235로 눌러 검정이 뜨고 흰색이 낮아진다
+    if (limited) out.push('    <property name="force_full_range">0</property>');
     if (video) out.push('    <property name="audio_index">-1</property>');
     else out.push('    <property name="video_index">-1</property>');
     if (note) out.push(`    <property name="news:audio">${note}</property>`);
@@ -57,7 +60,7 @@ export function shotXml(shot, plan) {
   playlist(
     'video',
     shot.video.map((p, i) => {
-      producer(`video_${i}`, p.file, p.frames, { video: true });
+      producer(`video_${i}`, p.file, p.frames, { video: true, limited: !!plan.limitedVideo?.[i] });
       return `    <entry producer="video_${i}" in="0" out="${p.frames - 1}"/>`;
     }),
     true,
@@ -120,7 +123,9 @@ export function writeShotMlt(shot, plan, dir) {
 
 // 편집 타임라인의 채널 상태(A1~A4): off = 비활성(배치에서 빼고 같은 역할의 다른 채널로 대신), mute = 음소거(자리는 두고 무음)
 // state = { off: [bool…], mute: [bool…] } — 채널 번호는 0부터
-export function applyChannelState(shot, plan, state) {
+// empty: 녹음된 소리가 없는 채널 번호 Set(channel_presence.mjs emptyCandidates, D-139) — 그런 채널은 대신 넣지 않는다
+// (마이크가 연결되지 않은 CH3의 쉬익 소리가 음성 자리로 나가던 것). 대신할 채널이 없으면 그 자리는 비운다
+export function applyChannelState(shot, plan, state, empty = null) {
   if (!state) return;
   const off = (c) => !!state.off?.[c];
   const roles = shot.channels.map((c) => c.role);
@@ -131,7 +136,7 @@ export function applyChannelState(shot, plan, state) {
   for (const role of ['voice', 'ambient']) {
     const list = role === 'voice' ? plan.voiceChannels : plan.ambientChannels;
     if (had[role] && !list.length) {
-      const alt = roles.findIndex((r, c) => r === role && !off(c));
+      const alt = roles.findIndex((r, c) => r === role && !off(c) && !empty?.has(c));
       if (alt >= 0) list.push(alt);
     }
   }

@@ -13,6 +13,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { avcIntraFullTag } from '../../engine/media_io.mjs';
 import { lowerPriority } from '../../engine/tools.mjs';
 import { recallProbe } from './probe_memo.mjs';
 
@@ -28,6 +29,11 @@ const SEEK_LEAD_SEC = 1; // 입력 찾기는 구간보다 1초 앞에서(그 뒤
 // 음성 여유(AUDIO_MARGIN_SEC)보다는 앞이어야 음성 앞부분이 빠지지 않는다
 const SEEK_LEAD_INTRA_SEC = AUDIO_MARGIN_SEC + 0.1;
 const intraOnly = (v) => /intra/i.test(v.profile || '') || ['prores', 'dnxhd', 'mjpeg', 'dvvideo'].includes(v.codec_name);
+// 옮겨 담기(D-137): 브라우저가 직접 푸는 H.264 인트라(P2 AVC-Intra 50/100 — 10bit 4:2:0·4:2:2)는 풀어서 다시 압축하지 않고 MXF에서 MP4 조각으로
+// 옮겨 담기만 한다(-c:v copy). 모든 프레임이 키프레임이라 어느 프레임에서 잘라도 정확하고, 서버는 읽기만 한다(해독은 브라우저가 한 번 — EDIUS처럼).
+// 브라우저가 실제로 그 형식을 열지 못하면 화면이 &nodirect=1로 다시 요청해 예전처럼 다시 압축한다
+const DIRECT_PIX = new Set(['yuv420p', 'yuv420p10le', 'yuv422p', 'yuv422p10le']);
+export const directOk = (v) => !!v && v.codec_name === 'h264' && /intra/i.test(v.profile || '') && DIRECT_PIX.has(v.pix_fmt);
 const SEG_VERSION = 'seg-v1';
 const MAX_RUNNING = 2;
 const PREFETCH = 3; // 요청한 구간 뒤로 미리 바꿀 구간 수
@@ -51,13 +57,23 @@ const stampOf = (f) => { const st = fs.statSync(f); return `${path.resolve(f)}|$
 
 // 원본 정보(구간 계산용). 경로·크기·수정 시각이 같으면 다시 읽지 않는다. null = 구간 변환 대상 아님(예전 경로)
 const probeCache = new Map();
-export async function probeSegSource(ffprobe, shot) {
-  const k = `${stampOf(shot.proxy)}|${shot.audio ? stampOf(shot.audio) : ''}`;
+// opts.direct = false: 옮겨 담기를 쓰지 않는다(브라우저가 그 형식을 열지 못함, D-137). 결과의 direct = 옮겨 담기 대상
+export async function probeSegSource(ffprobe, shot, { direct = true } = {}) {
+  const base = await probeBase(ffprobe, shot);
+  if (!base) return base;
+  const on = direct && !shot.displayFilter && base.directable;
+  return on === base.direct ? base : { ...base, direct: on };
+}
+// 영상과 따로 읽는 음성 파일들: shot.audioInputs(D-137 — P2 카드의 채널별 음성 MXF, 첫째 = 왼쪽, 둘째 = 오른쪽) 또는 shot.audio 하나
+export const audioFiles = (shot) => (shot.audioInputs?.length ? shot.audioInputs : shot.audio ? [shot.audio] : []);
+async function probeBase(ffprobe, shot) {
+  const af = audioFiles(shot);
+  const k = `${stampOf(shot.proxy)}|${af.map(stampOf).join('|')}`;
   if (probeCache.has(k)) return probeCache.get(k);
   // 파일마다 ffprobe 한 번(D-129 — 예전에는 영상·음성을 따로 두 번, 시작만 각 약 1초). 불러올 때 돌린 결과가 있으면 그것을 쓴다
-  const q = async (f) => recallProbe(f) || run(ffprobe, ['-v', 'error', '-show_entries', 'stream=index,codec_type,codec_name,profile,r_frame_rate,avg_frame_rate,time_base,start_time,start_pts,duration,nb_frames,sample_rate:stream_disposition=attached_pic:format=duration,start_time', '-of', 'json', f]).then((r) => (r.code === 0 ? JSON.parse(r.out || '{}') : null));
+  const q = async (f) => recallProbe(f) || run(ffprobe, ['-v', 'error', '-show_entries', 'stream=index,codec_type,codec_name,profile,pix_fmt,color_range,field_order,r_frame_rate,avg_frame_rate,time_base,start_time,start_pts,duration,nb_frames,sample_rate:stream_disposition=attached_pic:format=duration,start_time', '-of', 'json', f]).then((r) => (r.code === 0 ? JSON.parse(r.out || '{}') : null));
   const first = (j, type) => j?.streams?.find((x) => x.codec_type === type && !x.disposition?.attached_pic);
-  const [vj, aj] = await Promise.all([q(shot.proxy), shot.audio ? q(shot.audio) : null]);
+  const [vj, aj] = await Promise.all([q(shot.proxy), af.length ? q(af[0]) : null]);
   const v = first(vj, 'video');
   let info = null;
   const fps = frac(v?.r_frame_rate), avg = frac(v?.avg_frame_rate), tb = frac(v?.time_base);
@@ -68,10 +84,10 @@ export async function probeSegSource(ffprobe, shot) {
     const s0pts = Number.isFinite(Number(v.start_pts)) ? Number(v.start_pts) : 0;
     const s0 = Number.isFinite(Number(v.start_time)) ? Number(v.start_time) : 0;
     let audio = null;
-    if (shot.audio) {
+    if (af.length) {
       const a = first(aj, 'audio');
-      // 따로 받은 음성은 예전 전체 프록시처럼 그 파일의 시작 = 영상 시작으로 맞춘다
-      if (a) audio = { input: 1, base: Number(a.start_time) || 0, first: 0, sr: Number(a.sample_rate) };
+      // 따로 받은 음성은 예전 전체 프록시처럼 그 파일의 시작 = 영상 시작으로 맞춘다(여러 파일이면 모두 같은 시작 — P2 채널 파일)
+      if (a) audio = { input: 1, files: af.length, base: Number(a.start_time) || 0, first: 0, sr: Number(a.sample_rate) };
     } else {
       const a = first(vj, 'audio');
       // 같은 파일: 같은 시계. first = 첫 음성 표본의 화면 시각(영상보다 늦게 시작하면 > 0)
@@ -79,7 +95,12 @@ export async function probeSegSource(ffprobe, shot) {
     }
     if (frames > 0) {
       const segFrames = Math.max(1, Math.round(SEG_SEC * fps[0] / fps[1]));
-      info = { fps, tb, s0pts, s0, frames, segFrames, segs: Math.ceil(frames / segFrames), audio, lead: intraOnly(v) ? SEEK_LEAD_INTRA_SEC : SEEK_LEAD_SEC, sliceDec: v.codec_name === 'h264' && /intra/i.test(v.profile || '') };
+      // bps = 원본 영상의 초당 바이트(옮겨 담은 구간의 크기 — 화면이 브라우저 버퍼에 몇 초를 둘지 정한다)
+      const bps = Math.round(fs.statSync(shot.proxy).size / Math.max(0.04, (frames * fps[1]) / fps[0]));
+      // limited(D-138) = '전체 범위' 꼬리표를 단 AVC-Intra — 값은 방송 범위라 방송 범위로 보인다. fields = 인터레이스의 먼저 보이는 필드
+      // (옮겨 담은 원본은 브라우저가 두 필드를 겹친 그대로 보여 움직이는 곳에 줄무늬가 생긴다 — 화면이 그 필드만 그린다, field_view.js)
+      const fields = ['tt', 'bt'].includes(v.field_order) ? 'tff' : ['bb', 'tb'].includes(v.field_order) ? 'bff' : null;
+      info = { fps, tb, s0pts, s0, frames, segFrames, segs: Math.ceil(frames / segFrames), audio, lead: intraOnly(v) ? SEEK_LEAD_INTRA_SEC : SEEK_LEAD_SEC, sliceDec: v.codec_name === 'h264' && /intra/i.test(v.profile || ''), directable: directOk(v), direct: false, bps, limited: avcIntraFullTag(v.codec_name, v.profile, v.color_range), fields };
     }
   }
   probeCache.set(k, info);
@@ -91,7 +112,7 @@ export function segManifest(info) {
   const sec = (f) => (f * info.fps[1]) / info.fps[0];
   return {
     mode: 'seg', version: SEG_VERSION, fps_num: info.fps[0], fps_den: info.fps[1], frames: info.frames, seg_frames: info.segFrames, segs: info.segs,
-    part_over: PART_OVER, duration: sec(info.frames),
+    part_over: PART_OVER, duration: sec(info.frames), direct: !!info.direct, bps: info.direct ? info.bps : null, fields: info.direct ? info.fields : null,
     audio: info.audio && { margin: AUDIO_MARGIN_SEC, first: info.audio.first, delay: AAC_DELAY_SAMPLES / 48000 },
   };
 }
@@ -111,34 +132,58 @@ export function segArgs(shot, info, i, vOut, aOut, from = 0, pace = false) {
   const k0 = i * info.segFrames + from, k1 = Math.min(info.frames, (i + 1) * info.segFrames + (from ? PART_OVER : 0));
   const t0 = sec(k0), t1 = sec(k1);
   const ss = Math.max(0, t0 - info.lead);
-  const vf = shot.displayFilter || 'scale=-2:540:flags=fast_bilinear,format=yuv420p';
+  // 꼬리표만 방송 범위로 고친다(D-138 — 값은 그대로, scale이 꼬리표대로 값을 누르지 않게)
+  const vf = shot.displayFilter || `${info.limited ? 'setparams=range=tv,' : ''}scale=-2:540:flags=fast_bilinear,format=yuv420p`;
   const fc = [`[0:v:0]trim=start_pts=${ptsBound(info, k0)}:end_pts=${ptsBound(info, k1)},setpts=PTS-STARTPTS,${vf}[v]`];
   const a = info.audio;
   // MXF는 스트림 정보가 머리글에 있다 — 앞 5MB를 다 풀어 보는 기본 탐색 대신 0.5MB만(D-131, 시작 약 0.15초 빠름)
   const probe = /\.mxf$/i.test(shot.proxy) ? ['-probesize', '500000'] : [];
+  const frag = ['-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-flush_packets', '1', '-f', 'mp4'];
+  // 음성 필터(원본 표본 그대로 구간 앞뒤 여유까지 자르고 48kHz 2채널로). ai = 음성을 읽는 입력 번호
+  const audioChain = (ai) => {
+    const as = Math.max(t0 - AUDIO_MARGIN_SEC, a.first), ae = t1 + AUDIO_MARGIN_SEC;
+    // 원본 파일의 채널이 스트림 여럿에 나뉘었으면(D-127) 모두 이어 채널 번호 순서로 놓고 CH1 → 왼쪽, CH2 → 오른쪽(섞지 않음 — browser_proxy와 같음)
+    const n = a.input === 0 && !shot.audio && shot.monitorStreams > 0 ? shot.monitorStreams : 0;
+    // 채널별 음성 파일 여럿(D-137, P2): 입력 ai, ai+1 … 을 이어 첫째 → 왼쪽, 둘째 → 오른쪽(하나면 양쪽 같게)
+    const m = a.input === 1 ? a.files || 1 : 0;
+    const src = n ? `${Array.from({ length: n }, (_, k) => `[${ai}:a:${k}]`).join('')}${n > 1 ? `amerge=inputs=${n},` : ''}pan=stereo|c0=c0|c1=c1,`
+      : m > 1 ? `${Array.from({ length: m }, (_, k) => `[${ai + k}:a:0]`).join('')}amerge=inputs=${m},pan=stereo|c0=c0|c1=c1,`
+      : shot.audioInputs?.length === 1 ? `[${ai}:a:0]pan=stereo|c0=c0|c1=c0,` : `[${ai}:a:0]`;
+    return `${src}atrim=start=${(a.base + as).toFixed(6)}:end=${(a.base + ae).toFixed(6)},asetpts=PTS-STARTPTS,aresample=48000${shot.audioFilter ? `,${shot.audioFilter}` : ''}[a]`;
+  };
+  const audioOut = ['-map', '[a]', '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-vn', '-frag_duration', '250000', ...frag, aOut];
+  if (info.direct && !shot.displayFilter) {
+    // 옮겨 담기(D-137): 영상은 그 프레임에서 바로 찾아(모든 프레임이 키프레임 — 1/4프레임 뒤를 찾으면 MXF 시각 반올림에도 그 프레임) 프레임 수만큼 복사,
+    // 첫 프레임 시각을 0으로. 음성은 같은 파일이어도 따로 연다(음성은 구간 앞 여유부터 — 영상 찾기 위치와 다르다)
+    const args = ['-v', 'error', '-nostdin', '-y', '-copyts', ...probe, '-ss', (t0 + sec(0.25)).toFixed(6), '-i', shot.proxy];
+    if (a) {
+      for (const f of a.input === 1 ? audioFiles(shot) : [shot.proxy]) args.push(...(/\.mxf$/i.test(f) ? ['-probesize', '500000'] : []), '-ss', ss.toFixed(6), '-i', f);
+      args.push('-filter_complex', audioChain(1));
+    }
+    // 전체 범위 꼬리표를 단 AVC-Intra(D-138)는 SPS의 꼬리표 한 비트와 MP4 색 상자만 방송 범위로(화소 그대로 — framemd5 같음)
+    const lim = info.limited ? [',h264_metadata=video_full_range_flag=0', ['-color_range', 'tv']] : ['', []];
+    args.push('-map', '0:v:0', '-c:v', 'copy', '-frames:v', String(k1 - k0), '-bsf:v', `setts=pts=PTS-STARTPTS:dts=DTS-STARTDTS${lim[0]}`, ...lim[1], '-an', '-write_tmcd', '0', '-frag_duration', '100000', ...frag, vOut);
+    if (a) args.push(...audioOut);
+    return args;
+  }
   // P2 AVC-Intra의 부분 구간(옮긴 뒤 첫 화면, D-132): 프레임을 여러 장 모아 푸는 대신 한 장을 조각으로 나눠 풀고, 음성이 다른 파일이면
   // 영상은 음성 여유만큼 앞에서 풀지 않는다 → 첫 조각 0.53 → 0.40초(나오는 프레임은 같음)
   const quick = from > 0 && info.sliceDec;
   const vss = quick && a?.input !== 0 ? Math.max(0, t0 - 0.05) : ss;
   const args = ['-v', 'error', '-nostdin', '-y', '-copyts', ...(quick ? ['-thread_type', 'slice'] : []), ...(pace ? ['-readrate', '2', '-readrate_initial_burst', '1.2'] : []), ...probe, '-ss', vss.toFixed(6), '-i', shot.proxy];
   if (a) {
-    if (a.input === 1) args.push('-ss', ss.toFixed(6), '-i', shot.audio);
-    const as = Math.max(t0 - AUDIO_MARGIN_SEC, a.first), ae = t1 + AUDIO_MARGIN_SEC;
-    // 원본 파일의 채널이 스트림 여럿에 나뉘었으면(D-127) 모두 이어 채널 번호 순서로 놓고 CH1 → 왼쪽, CH2 → 오른쪽(섞지 않음 — browser_proxy와 같음)
-    const n = a.input === 0 && !shot.audio && shot.monitorStreams > 0 ? shot.monitorStreams : 0;
-    const src = n ? `${Array.from({ length: n }, (_, k) => `[0:a:${k}]`).join('')}${n > 1 ? `amerge=inputs=${n},` : ''}pan=stereo|c0=c0|c1=c1,` : `[${a.input}:a:0]`;
-    fc.push(`${src}atrim=start=${(a.base + as).toFixed(6)}:end=${(a.base + ae).toFixed(6)},asetpts=PTS-STARTPTS,aresample=48000${shot.audioFilter ? `,${shot.audioFilter}` : ''}[a]`);
+    if (a.input === 1) for (const f of audioFiles(shot)) args.push('-ss', ss.toFixed(6), '-i', f);
+    fc.push(audioChain(a.input));
   }
   // 영상 조각은 0.1초(D-131 — 0.5초 키프레임 묶음이 다 차기를 기다리지 않고 첫 화면, 프레임은 같음).
   // -flush_packets 1: 조각마다 바로 파일에 — 만드는 중 흘려보내기(D-108)가 쓴 만큼 읽는다(내용은 같음)
-  const frag = ['-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-flush_packets', '1', '-f', 'mp4'];
   args.push('-filter_complex', fc.join(';'), '-map', '[v]', '-c:v', 'libx264', '-preset', 'ultrafast', '-profile:v', 'high', '-bf', '0',
     '-threads', String(THREADS),
     // 부분 구간은 곧 구간 전체로 바뀌는 임시 파일: 인코더가 뒤 프레임을 모으며 기다리지 않게(크기만 커지고 화질은 낮아지지 않음)
     ...(from ? ['-rc-lookahead', '0'] : []), ...(quick ? ['-x264-params', 'sliced-threads=1:sync-lookahead=0'] : []), '-crf', shot.displayFilter ? '16' : '24', // 원본에서 만드는 비교용(D-132): veryfast·15와 화질이 같고(PSNR 40.3 → 40.5dB) CPU는 약 절반, 파일은 약 1.4배
     ...(shot.displayFilter ? ['-color_range', 'tv'] : []), '-g', String(PART_STEP), '-fps_mode', 'passthrough', '-an', '-write_tmcd', '0', '-frag_duration', '100000', ...frag, vOut);
   // 음성만 있는 파일은 영상 키프레임이 없어 frag_keyframe로는 끝에 한 조각 — 0.25초마다 조각으로(만드는 중 흘려보내기, D-108. 표본·시각은 같음)
-  if (a) args.push('-map', '[a]', '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-vn', '-frag_duration', '250000', ...frag, aOut);
+  if (a) args.push(...audioOut);
   return args;
 }
 
@@ -161,7 +206,7 @@ const segDone = (base, info) => fs.existsSync(`${base}.v.mp4`) && (!info.audio |
 const NEAR_END_SEC = 2.5;
 let holds = 0, firsts = 0, lastFirst = 0, lastTool = null;
 // 보정음을 켜고 듣는 중이면 지금 보는 구간도 첫 1.2초만 최대한 빨리 만들고 나머지는 재생의 2배 속도로 — 남는 코어로 보정음을 먼저 만든다
-const paced = (j) => j.prio === 0 && Date.now() - lastFirst < 60000;
+const paced = (j) => j.prio === 0 && !j.info.direct && Date.now() - lastFirst < 60000; // 옮겨 담기는 CPU를 거의 쓰지 않는다
 const aheadOk = () => !firsts || !here || here.left < NEAR_END_SEC;
 export function holdSegs({ first = false, maxMs = 15000 } = {}) {
   holds++;
@@ -323,11 +368,14 @@ function dropFarPrefetch(dir, i, left) {
 }
 
 // 이 원본 구간 파일 폴더. 원본(또는 따로 받은 음성)이 폴더보다 새로우면 비운다
-export function segDir(shot, cacheDir, outBase) {
-  const dir = `${outBase.replace(/_preview\.mp4$/, '')}_${SEG_VERSION}`;
-  const newest = Math.max(fs.statSync(shot.proxy).mtimeMs, shot.audio ? fs.statSync(shot.audio).mtimeMs : 0);
+// info.direct(D-137)면 옮겨 담은 구간 폴더를 따로 — 다시 압축한 구간과 한 화면 버퍼에 섞이지 않게
+export function segDir(shot, cacheDir, outBase, info = null) {
+  // 방송 범위로 고친 구간(D-138)도 폴더를 따로(예전 꼬리표 그대로 만든 구간을 다시 쓰지 않게)
+  const dir = `${outBase.replace(/_preview\.mp4$/, '')}_${SEG_VERSION}${info?.direct ? '_d' : ''}${info?.limited && !shot.displayFilter ? '_tv' : ''}`;
+  const af = audioFiles(shot);
+  const newest = Math.max(fs.statSync(shot.proxy).mtimeMs, ...af.map((f) => fs.statSync(f).mtimeMs));
   const mark = path.join(dir, 'source.stamp');
-  const stamp = `${stampOf(shot.proxy)}|${shot.audio ? stampOf(shot.audio) : ''}|${shot.displayFilter || ''}|${shot.audioFilter || ''}`;
+  const stamp = `${stampOf(shot.proxy)}|${af.map(stampOf).join('|')}|${shot.displayFilter || ''}|${shot.audioFilter || ''}`;
   let ok = false;
   try { ok = fs.readFileSync(mark, 'utf8') === stamp && fs.statSync(mark).mtimeMs >= newest; } catch {}
   if (!ok) {
@@ -367,7 +415,9 @@ export function openSeg(ffmpeg, shot, info, dir, i, { from = 0, ahead = 0, signa
   if (from && segDone(segBase(dir, i), info)) from = 0;
   if (!ahead) {
     dropFarPrefetch(dir, i, left);
-    if (fillOn) fill = { shot, info, dir, from: i }; // 이 클립의 남은 구간을 한가할 때 이 위치 뒤부터(D-129)
+    // 이 클립의 남은 구간을 한가할 때 이 위치 뒤부터(D-129). 옮겨 담기(D-137)는 구간 하나가 카드 읽기만큼 빨라 미리 다 채우지 않는다
+    // (원본과 같은 크기라 디스크를 많이 쓰고, 카드 리더기를 계속 읽는다)
+    if (fillOn) fill = info.direct ? null : { shot, info, dir, from: i };
   }
   const base = segBase(dir, i, from);
   const p = ensureSeg(ffmpeg, shot, info, dir, i, ahead, from);

@@ -24,9 +24,11 @@
   };
   const shotOf = (name) => window.binShots?.().find((s) => s.name === name);
   // 클립이 재생할 미디어: 복구 결과가 연결되면 그 파일의 프록시(음성만 복구한 결과는 샷 영상 + 복구 음성), 아니면 샷 프록시
+  // monQ(D-137) = 모니터 화질: 'proxy'(카메라 프록시) | 'orig'(P2 원본을 옮겨 담아 그대로 — 서버가 프록시 없는 클립은 언제나 원본)
+  let monQ = store.get('nrs.monq', 'proxy');
   const media = (c) => {
     const k = c.restored?.sha256.slice(0, 16);
-    if (!k) return { key: c.name, url: `/api/proxy/${c.name}` };
+    if (!k) return monQ === 'orig' ? { key: `${c.name}@orig`, url: `/api/proxy/${c.name}?src=orig` } : { key: c.name, url: `/api/proxy/${c.name}` };
     return c.restored.has_video ? { key: 'r' + k, url: `/api/restored-proxy/${k}` } : { key: `r${k}_${c.name}`, url: `/api/restored-proxy/${k}?shot=${encodeURIComponent(c.name)}${c.restored.audio_delay_samples ? `&delay=${c.restored.audio_delay_samples}` : ''}` };
   };
 
@@ -269,14 +271,31 @@
 
   // 재생: 타임라인은 클립 경계에서 다음 클립으로 넘어간다.
   // 같은 샷의 이어지는 구간(자르기만 한 컷)은 그대로 재생을 잇고, 그 밖에는 숨은 영상에 미리 불러 찾아 둔 다음 클립으로 바꾼다
-  let raf = 0, playGen = 0, prep = null; // prep = { clip, v, ready }
+  let raf = 0, playGen = 0, prep = null; // prep = { clip, v, ready, done, pre }
   const joins = (a, b) => media(a).key === media(b).key && b.in === a.out + 1;
   function prepare(clip) {
     if (prep?.clip === clip) return prep;
     const v = other();
-    prep = { clip, v, ready: loadName(media(clip), v, clip.in - off(clip)).then(() => seekTo(v, clip.in - off(clip))) };
+    const p = { clip, v, done: false, pre: 0 };
+    p.ready = loadName(media(clip), v, clip.in - off(clip)).then(() => seekTo(v, clip.in - off(clip))).then(() => { p.done = true; });
+    prep = p;
     return prep;
   }
+  // 클립 경계(D-137): 멈춰 있던 영상은 play() 뒤 첫 프레임이 나오기까지 약 0.1초 걸린다(크롬, 소리를 끈 재생에서 경계마다 3~4프레임 멈춤).
+  // 숨은 다음 클립을 그만큼 먼저(소리는 끄고) 재생해 두고 경계에서 바꿔 보인다. playLag = 실제로 잰 그 시간(경계마다 고침)
+  let playLag = 120;
+  function preStart(p, delay, gen) {
+    setTimeout(() => {
+      if (gen !== playGen || prep !== p || !p.done || p.pre || !Q.playing) return;
+      p.pre = performance.now();
+      // 소리는 음량 0으로 막는다 — muted를 재생 중에 풀면 크롬이 소리 출력을 다시 열며 화면이 0.1~0.2초 멈췄다
+      p.v.dataset.premute = String(p.v.volume);
+      p.v.volume = 0;
+      p.v.play().catch(() => {});
+      if ('requestVideoFrameCallback' in p.v) p.v.requestVideoFrameCallback((now) => { playLag = Math.max(0, Math.min(300, playLag * 0.6 + (now - p.pre) * 0.4)); });
+    }, Math.max(0, delay));
+  }
+  const unmute = (v) => { if (v.dataset.premute) { v.volume = Number(v.dataset.premute) || 1; delete v.dataset.premute; } };
   function prepareAfter(h) {
     const n = Q.clips[h.i + 1];
     if (n && !joins(h.clip, n)) prepare(n);
@@ -327,11 +346,15 @@
     const watchEnd = () => {
       if (!rvfc) return;
       const v = video, mine = h;
-      let lastMt = null;
+      let lastMt = null, pre = false;
       const cb = (now, md) => {
         if (!Q.playing || gen !== playGen || h !== mine || v !== video) return;
         const end = (mine.clip.out + 1 - off(mine.clip)) / FPS, dur = lastMt != null && md.mediaTime > lastMt ? md.mediaTime - lastMt : 1 / FPS;
         lastMt = md.mediaTime;
+        // 경계까지 남은 시간이 다음 클립의 시작 지연(playLag)만큼이 되면 숨은 다음 클립을 먼저 재생(D-137)
+        const msLeft = (end - md.mediaTime) * 1000 + (md.expectedDisplayTime - performance.now());
+        const next = Q.clips[mine.i + 1];
+        if (!pre && next && !joins(mine.clip, next) && msLeft <= playLag + 2000 / FPS) { pre = true; preStart(prepare(next), msLeft - playLag, gen); }
         // 다음 프레임이 클립 끝을 넘으면: 끝 시각(지금 프레임이 화면에 나가는 시각 기준)에 넘긴다
         if (md.mediaTime + dur * 1.5 >= end) {
           const delay = Math.max(0, (end - md.mediaTime) * 1000 + (md.expectedDisplayTime - performance.now()));
@@ -357,7 +380,8 @@
           prep = null;
           await p.ready; // 보통은 이미 끝나 있다
           if (gen !== playGen) { switching = false; return; }
-          showVid(p.v); // 찾아 둔 첫 프레임(in)을 바로 보이고 재생
+          showVid(p.v); // 찾아 둔 첫 프레임(in)을 바로 보이고 재생(먼저 재생해 두었으면 이미 움직이는 중 — 소리만 켠다)
+          unmute(p.v);
           await p.v.play().catch(() => {});
         }
         switching = false;
@@ -385,7 +409,7 @@
     Q.range = null;
     Q.rate = 1;
     applyRate();
-    vids.forEach((v) => v.pause());
+    vids.forEach((v) => { v.pause(); unmute(v); });
     if (!srcVid.paused) Q.srcPos = Math.round(srcVid.currentTime * FPS);
     srcVid.pause();
     $('monPlay').textContent = '▶';
@@ -497,7 +521,7 @@
       const c = r.ch, off = T.off[c], mu = T.mute[c];
       return `<div style="height:${r.h}px;gap:3px" class="${off ? '' : 'on'}" title="오디오 CH${c + 1}">${r.k}
         <button class="trk ${mu ? 'm-on' : ''}" data-mute="${c}" title="음소거: 재생에서 끄고, 출력에는 무음으로 넣습니다(자리는 그대로)">M</button>
-        <button class="trk ${off ? 'o-on' : ''}" data-off="${c}" title="삭제: 이 채널을 재생·출력에서 뺍니다(원본 파일은 그대로, 다시 누르면 되살림). 그 자리는 같은 역할의 다른 채널이 대신합니다(예: CH1을 빼면 CH3이 음성)">✕</button></div>`;
+        <button class="trk ${off ? 'o-on' : ''}" data-off="${c}" title="삭제: 이 채널을 재생·출력에서 뺍니다(원본 파일은 그대로, 다시 누르면 되살림). 그 자리는 같은 역할의 다른 채널이 대신합니다(예: CH1을 빼면 CH3이 음성). 녹음된 소리가 없는 채널(마이크 없이 쉬익 소리만)은 대신 넣지 않고 비웁니다">✕</button></div>`;
     }).join('');
     if (heads !== headsHtml) $('seqHeads').innerHTML = headsHtml = heads;
     $('seqOrig').disabled = !Q.clips.find((x) => x.id === Q.sel)?.restored;
@@ -743,6 +767,10 @@
     } catch { actx = null; }
     applyMonitorGains();
   }
+  // 소리 연결은 첫 클릭·키에서 미리(D-137): 예전에는 처음 재생할 때 만들었는데, 재생 중인 영상의 소리를 Web Audio로 돌리면
+  // 영상이 0.6~0.9초 멈췄다(소리를 켠 측정에서 첫 재생마다). 멈춰 있는 영상에 연결하면 멈춤이 없다. 브라우저는 사용자 조작 뒤에만 소리를 켠다
+  const earlyGraph = () => { ensureGraph(); actx?.resume().catch(() => {}); };
+  for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, earlyGraph, { capture: true, once: true });
   function applyMonitorGains() {
     if (!chGains) return;
     chGains.forEach((g, c) => (g.gain.value = T.mute[c] || T.off[c] ? 0 : 1));
@@ -1025,7 +1053,20 @@
   for (const [, rows] of KEYMAP) for (const [keys, , fn] of rows) if (fn) for (const k of keys) ACTIONS.set(k, fn);
   SCALES.forEach((u, i) => ACTIONS.set(`Ctrl+Digit${i + 1}`, () => setSpan(u * 10)));
   const comboOf = (e) => `${e.ctrlKey || e.metaKey ? 'Ctrl+' : ''}${e.shiftKey ? 'Shift+' : ''}${e.altKey ? 'Alt+' : ''}${e.code}`;
-  window.seqKeyCombo = comboOf;  function showEditMode() { $('seqEditMode').textContent = Q.ovr ? '덮어쓰기' : '끼워 넣기'; $('seqEditMode').classList.toggle('ovr', Q.ovr); }
+  window.seqKeyCombo = comboOf;
+  // 모니터 화질(D-137): 프록시 = 카메라가 만든 저해상도(가벼움) / 원본 = P2 원본 AVC-Intra를 그대로(선명, 모든 프레임 바로)
+  function showMonQ() { const b = $('seqMonQ'); b.textContent = monQ === 'orig' ? '화질: 원본' : '화질: 프록시'; b.classList.toggle('on', monQ === 'orig'); }
+  showMonQ();
+  $('seqMonQ').onclick = () => {
+    monQ = monQ === 'orig' ? 'proxy' : 'orig';
+    store.set('nrs.monq', monQ);
+    stopPlay();
+    prep = null;
+    showMonQ();
+    if (Q.mon === 'tl') showTimelineFrame(); else showSource();
+    msg(monQ === 'orig' ? '모니터: 원본 화질(P2 카드 원본을 다시 압축하지 않고 그대로)' : '모니터: 카메라 프록시(가벼움)');
+  };
+  function showEditMode() { $('seqEditMode').textContent = Q.ovr ? '덮어쓰기' : '끼워 넣기'; $('seqEditMode').classList.toggle('ovr', Q.ovr); }
   showEditMode();
   $('seqEditMode').onclick = () => ACTIONS.get('Insert')();
   // 단축키 창: 표 그대로 보인다

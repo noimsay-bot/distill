@@ -10,10 +10,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { avcIntraFullTag } from '../../engine/media_io.mjs';
 import { lowerPriority } from '../../engine/tools.mjs';
 import { capCacheSoon } from './cache_cap.mjs';
 import { recallProbe } from './probe_memo.mjs';
-import { openSeg, PART_STEP, probeSegSource, segDir, segManifest, segPart, warmSeg } from './proxy_segments.mjs';
+import { audioFiles, openSeg, PART_STEP, probeSegSource, segDir, segManifest, segPart, warmSeg } from './proxy_segments.mjs';
 
 const pending = new Map(); // 출력 경로 → { tmp, job }
 const running = []; // 지금 만드는 ffmpeg(오래된 순)
@@ -43,25 +44,45 @@ export async function browserPlayable(ffprobe, file) {
   return ok;
 }
 
+// 이 영상이 '전체 범위' 꼬리표를 단 AVC-Intra인가(D-138 — 값은 방송 범위라 방송 범위로 읽는다. 내보내기 MLT의 force_full_range=0)
+const rangeCache = new Map();
+export async function avcIntraFullFile(ffprobe, file) {
+  const st = fs.statSync(file), k = `${file}|${st.size}|${st.mtimeMs}`;
+  if (rangeCache.has(k)) return rangeCache.get(k);
+  const known = recallProbe(file)?.streams?.find((x) => x.codec_type === 'video' && !x.disposition?.attached_pic);
+  const s = known && 'color_range' in known ? known : JSON.parse((await run(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,profile,color_range', '-of', 'json', file])).out || '{}').streams?.[0];
+  const yes = !!s && avcIntraFullTag(s.codec_name, s.profile, s.color_range);
+  rangeCache.set(k, yes);
+  return yes;
+}
+// 표시 필터가 없는 원본이 그런 AVC-Intra면 rangeTv — 전체 프록시도 방송 범위로 만들고(꼬리표만 고침) 캐시 이름을 따로
+async function rangeShot(ffprobe, shot) {
+  if (!shot?.proxy || shot.displayFilter || shot.rangeTv || !fs.existsSync(shot.proxy)) return shot;
+  return (await avcIntraFullFile(ffprobe, shot.proxy).catch(() => false)) ? { ...shot, rangeTv: true } : shot;
+}
+
 // 캐시 이름에 원본 경로를 넣는다 — 샷 이름(id)만 쓰면 다른 폴더의 같은 이름 파일(A001 등)이 서로의 미리보기를 썼다
 // shot.audio: 영상 파일 대신 쓸 음성 파일 — 영상에 음성이 없을 때(P2 영상 MXF) 원래 소리, 또는 음성만 복구한 결과(.wav)
 // shot.audioFilter: 그 음성을 미리보기 2채널로 옮기는 ffmpeg 필터(없으면 -ac 2)
 // shot.monitorStreams(D-127): 프록시(= 원본 파일)의 음성 스트림 수 — 여럿이거나 한 스트림에 채널이 3개 이상이면 모든 스트림을 이어
 //   채널 번호 순서로 놓고 CH1 → 왼쪽, CH2 → 오른쪽(섞지 않음). 편집 모니터가 채널마다 끄고 켤 수 있게(P2 카메라 프록시와 같은 배치)
 const pickFilter = (n) => `${Array.from({ length: n }, (_, k) => `[0:a:${k}]`).join('')}${n > 1 ? `amerge=inputs=${n},` : ''}pan=stereo|c0=c0|c1=c1[pa]`;
-const outPath = (shot, cacheDir) => path.join(cacheDir, `${shot.id}_${crypto.createHash('sha1').update(path.resolve(shot.proxy) + (shot.audio ? `|${path.resolve(shot.audio)}` : '') + (shot.audioFilter ? `|${shot.audioFilter}` : '') + (!shot.audio && shot.monitorStreams ? `|pick${shot.monitorStreams}` : '') + (shot.displayFilter ? `|display-v2|${shot.displayFilter}` : '')).digest('hex').slice(0, 10)}_preview.mp4`);
+const audioOk = (shot) => audioFiles(shot).every((f) => fs.existsSync(f));
+const audioNewest = (shot) => Math.max(0, ...audioFiles(shot).map((f) => fs.statSync(f).mtimeMs));
+const outPath = (shot, cacheDir) => path.join(cacheDir, `${shot.id}_${crypto.createHash('sha1').update(path.resolve(shot.proxy) + (shot.audio ? `|${path.resolve(shot.audio)}` : '') + (shot.audioInputs?.length ? `|in:${shot.audioInputs.map((f) => path.resolve(f)).join('|')}` : '') + (shot.audioFilter ? `|${shot.audioFilter}` : '') + (!shot.audio && shot.monitorStreams ? `|pick${shot.monitorStreams}` : '') + (shot.displayFilter ? `|display-v2|${shot.displayFilter}` : '') + (shot.rangeTv ? '|tv' : '')).digest('hex').slice(0, 10)}_preview.mp4`);
 
 // 상태: { file } = 바로 재생할 파일 | { tmp, job } = 만드는 중 | null = 원본 없음
 export async function proxyState(shot, cacheDir, { ffmpeg, ffprobe }) {
   const src = shot.proxy;
   if (!src || !fs.existsSync(src)) return null;
-  if (shot.audio && !fs.existsSync(shot.audio)) return null;
+  if (!audioOk(shot)) return null;
   // 재생되는 영상이라도 다른 음성을 넣어야 하면 영상은 그대로 복사하고 음성만 바꿔 묶는다
   const playable = !shot.displayFilter && await browserPlayable(ffprobe, src);
-  const pick = !shot.audio && shot.monitorStreams > 0;
-  if (playable && !shot.audio && !pick) return { file: src };
+  const ins = shot.audioInputs?.length ? shot.audioInputs : null; // 채널별 음성 파일(D-137)
+  const pick = !shot.audio && !ins && shot.monitorStreams > 0;
+  if (playable && !shot.audio && !ins && !pick) return { file: src };
   const out = outPath(shot, cacheDir);
-  const newest = Math.max(fs.statSync(src).mtimeMs, shot.audio ? fs.statSync(shot.audio).mtimeMs : 0);
+  const newest = Math.max(fs.statSync(src).mtimeMs, audioNewest(shot));
   if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= newest) return { file: out };
   if (pending.has(out)) return pending.get(out);
   fs.mkdirSync(cacheDir, { recursive: true });
@@ -72,7 +93,7 @@ export async function proxyState(shot, cacheDir, { ffmpeg, ffprobe }) {
   const state = { tmp };
   state.job = new Promise((resolve) => {
     // ultrafast + 조각 MP4: 쓰는 동안 앞부분부터 재생 가능. GOP 15 = 0.5초마다 키프레임(이동이 정확하게)
-    const p = spawn(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-i', src, ...(shot.audio ? ['-i', shot.audio, '-map', '0:v:0', '-map', '1:a:0'] : pick ? ['-filter_complex', pickFilter(shot.monitorStreams), '-map', '0:v:0', '-map', '[pa]'] : ['-map', '0:v:0', '-map', '0:a:0?']), ...(playable ? ['-c:v', 'copy'] : ['-vf', shot.displayFilter || 'scale=-2:540:flags=fast_bilinear,format=yuv420p', '-c:v', 'libx264', '-preset', shot.displayFilter ? 'veryfast' : 'ultrafast', '-threads', String(THREADS), '-crf', shot.displayFilter ? '15' : '24', ...(shot.displayFilter ? ['-color_range', 'tv'] : []), '-g', '15', '-fps_mode', 'passthrough']), ...(shot.audioFilter ? ['-af', shot.audioFilter] : []), '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '500000', '-f', 'mp4', tmp], { windowsHide: true, stdio: 'ignore' });
+    const p = spawn(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-i', src, ...(ins ? [...ins.flatMap((f) => ['-i', f]), '-filter_complex', `${ins.map((_, k) => `[${k + 1}:a:0]`).join('')}${ins.length > 1 ? `amerge=inputs=${ins.length},pan=stereo|c0=c0|c1=c1` : 'pan=stereo|c0=c0|c1=c0'}[pa]`, '-map', '0:v:0', '-map', '[pa]'] : shot.audio ? ['-i', shot.audio, '-map', '0:v:0', '-map', '1:a:0'] : pick ? ['-filter_complex', pickFilter(shot.monitorStreams), '-map', '0:v:0', '-map', '[pa]'] : ['-map', '0:v:0', '-map', '0:a:0?']), ...(playable ? ['-c:v', 'copy'] : ['-vf', shot.displayFilter || `${shot.rangeTv ? 'setparams=range=tv,' : ''}scale=-2:540:flags=fast_bilinear,format=yuv420p`, '-c:v', 'libx264', '-preset', shot.displayFilter ? 'veryfast' : 'ultrafast', '-threads', String(THREADS), '-crf', shot.displayFilter ? '15' : '24', ...(shot.displayFilter ? ['-color_range', 'tv'] : []), '-g', '15', '-fps_mode', 'passthrough']), ...(shot.audioFilter ? ['-af', shot.audioFilter] : []), '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '500000', '-f', 'mp4', tmp], { windowsHide: true, stdio: 'ignore' });
     lowerPriority(p); // 백그라운드(D-086): 만드는 동안 보정 미리보기·탐색 디코드가 CPU를 먼저 쓴다
     running.push(p);
     p.on('close', (code) => {
@@ -107,19 +128,23 @@ function sendRange(req, res, file, type = 'video/mp4') {
 // ?seg=v|a&i=N = 구간 N의 영상·음성(&stream=1&from=F = 프레임 F부터, &ahead=n = 미리 받기 — D-130). 바로 재생되는 원본·다 만든 전체 프록시·고정 간격이 아닌 영상은 'file'
 async function serveSeg(req, res, shot, cacheDir, { ffmpeg, ffprobe }, kind) {
   const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
-  if (!shot?.proxy || !fs.existsSync(shot.proxy) || (shot.audio && !fs.existsSync(shot.audio))) return json(404, { error: '재생할 영상을 준비하지 못했습니다.', code: 'NO_VIDEO' });
-  const playable = !shot.displayFilter && await browserPlayable(ffprobe, shot.proxy);
+  if (!shot?.proxy || !fs.existsSync(shot.proxy) || !audioOk(shot)) return json(404, { error: '재생할 영상을 준비하지 못했습니다.', code: 'NO_VIDEO' });
+  const playable = !shot.displayFilter && !shot.audioInputs?.length && await browserPlayable(ffprobe, shot.proxy);
   const out = outPath(shot, cacheDir);
-  const newest = Math.max(fs.statSync(shot.proxy).mtimeMs, shot.audio ? fs.statSync(shot.audio).mtimeMs : 0);
+  const newest = Math.max(fs.statSync(shot.proxy).mtimeMs, audioNewest(shot));
   const full = fs.existsSync(out) && fs.statSync(out).mtimeMs >= newest;
-  const info = playable || full ? null : await probeSegSource(ffprobe, shot);
-  if (kind === 'info') return json(200, info ? segManifest(info) : { mode: 'file' });
   const q = new URL(req.url, 'http://x').searchParams;
+  // &nodirect=1(D-137): 브라우저가 옮겨 담은 형식(10bit·4:2:2 H.264)을 열지 못했다 — 예전처럼 다시 압축한 구간으로
+  let info = playable ? null : await probeSegSource(ffprobe, shot, { direct: q.get('nodirect') !== '1' });
+  // 다 만든 전체 프록시가 있어도 옮겨 담을 수 있는 원본은 옮겨 담는다(D-138) — 예전에는 그 파일(960×540로 다시 압축)이 한 번 생기면
+  // '원본 화질'이 조용히 그 파일로 바뀌었다(재생 안내 요청이 한 번 실패해 화면이 이 주소를 그대로 열면 생긴다)
+  if (info && !info.direct && full) info = null;
+  if (kind === 'info') return json(200, info ? segManifest(info) : { mode: 'file' });
   const i = Number(q.get('i')), stream = q.get('stream') === '1', from = stream ? Number(q.get('from') || 0) : 0;
   if (!info || !Number.isInteger(i) || i < 0 || i >= info.segs || (kind === 'a' && !info.audio)) return json(400, { error: '구간 번호가 맞지 않습니다.', code: 'BAD_SEGMENT' });
   if (!Number.isInteger(from) || from < 0 || from % PART_STEP || i * info.segFrames + from >= Math.min(info.frames, (i + 1) * info.segFrames)) return json(400, { error: '구간 시작 프레임이 맞지 않습니다.', code: 'BAD_SEGMENT' });
   fs.mkdirSync(cacheDir, { recursive: true });
-  const dir = segDir(shot, cacheDir, out);
+  const dir = segDir(shot, cacheDir, out, info);
   capCacheSoon(cacheDir, [dir, out]); // 표시 캐시 디스크 상한(D-114) — 지금 보는 원본 것은 지우지 않음
   const ac = new AbortController();
   res.on('close', () => ac.abort()); // 화면이 다른 곳으로 옮겨 연결을 끊으면 그 구간은 자리를 내준다(D-130)
@@ -173,15 +198,15 @@ async function streamSeg(res, { base, from, done: pending }, kind, type) {
 // 바로 재생되는 원본·다 만든 전체 프록시·구간 대상이 아닌 영상은 할 일 없음. 실패는 조용히 넘긴다(재생 때 다시 시도)
 export async function warmProxy(shot, cacheDir, { ffmpeg, ffprobe }) {
   try {
-    if (!shot?.proxy || !fs.existsSync(shot.proxy) || (shot.audio && !fs.existsSync(shot.audio))) return false;
-    if (!shot.displayFilter && await browserPlayable(ffprobe, shot.proxy)) return false;
+    if (!shot?.proxy || !fs.existsSync(shot.proxy) || !audioOk(shot)) return false;
+    if (!shot.displayFilter && !shot.audioInputs?.length && await browserPlayable(ffprobe, shot.proxy)) return false;
+    shot = await rangeShot(ffprobe, shot);
     const out = outPath(shot, cacheDir);
-    const newest = Math.max(fs.statSync(shot.proxy).mtimeMs, shot.audio ? fs.statSync(shot.audio).mtimeMs : 0);
-    if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= newest) return false;
+    const newest = Math.max(fs.statSync(shot.proxy).mtimeMs, audioNewest(shot));
     const info = await probeSegSource(ffprobe, shot);
-    if (!info) return false;
+    if (!info || (!info.direct && fs.existsSync(out) && fs.statSync(out).mtimeMs >= newest)) return false;
     fs.mkdirSync(cacheDir, { recursive: true });
-    warmSeg(ffmpeg, shot, info, segDir(shot, cacheDir, out));
+    warmSeg(ffmpeg, shot, info, segDir(shot, cacheDir, out, info));
     return true;
   } catch { return false; }
 }
@@ -189,6 +214,7 @@ export async function warmProxy(shot, cacheDir, { ffmpeg, ffprobe }) {
 // HTTP로 보내기: 다 만든 파일이면 Range, 만드는 중이면 지금까지 쓴 부분부터 이어서 흘려보낸다
 export async function serveProxy(req, res, shot, cacheDir, tools) {
   const seg = new URL(req.url, 'http://x').searchParams.get('seg');
+  shot = await rangeShot(tools.ffprobe, shot);
   if (seg === 'info' || seg === 'v' || seg === 'a') return serveSeg(req, res, shot, cacheDir, tools, seg);
   const st = shot && (await proxyState(shot, cacheDir, tools));
   if (!st) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '재생할 영상을 준비하지 못했습니다.', code: 'NO_VIDEO' })); return; }

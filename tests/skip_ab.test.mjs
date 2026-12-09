@@ -84,7 +84,8 @@ test('SK-3 두 단계씩 지나는 FFT = 한 단계씩 하는 FFT(비트까지),
 test('SK-4 처리 중 취소: 작업자를 끝내지 않고 바로 멈추며, 다음 요청은 풀어 둔 원본을 다시 쓴다', async () => {
   const cl = createAudioPreviewClient();
   try {
-    const p = await proj(long, { strength: 40, declick: 50, gate: 40, channels: [0] });
+    // 게이트는 켜지 않는다: 게이트를 켜면 미리듣기가 클립 전체를 처리해 캐시하므로(D-139) 창 처리 중 취소를 시험하지 못한다. 튀는 소리 낮추기도 같은 말소리 판단(voicingTrack)을 쓴다
+    const p = await proj(long, { strength: 40, declick: 50, channels: [0] });
     await cl.preview(p, { start: 60, duration: 1, outDir: path.join(ctx.dir, 'k0') });
     const before = (await cl.stats()).client.worker_restarts;
     const opts = { start: 1, duration: 55 };
@@ -93,6 +94,7 @@ test('SK-4 처리 중 취소: 작업자를 끝내지 않고 바로 멈추며, �
     const t = performance.now();
     cl.cancel();
     const r = await first.then(() => 'done', (e) => e.code);
+    console.log('  SK-4 첫 요청 결과', r);
     if (r !== 'done') { assert.equal(r, 'CANCELLED'); assert.ok(performance.now() - t < 1400, `${performance.now() - t}ms`); }
     const again = await cl.preview(p, { start: 3, duration: 2, outDir: path.join(ctx.dir, 'k2') });
     assert.ok(again.samples > 0);

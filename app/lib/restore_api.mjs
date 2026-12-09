@@ -50,6 +50,7 @@ import { hashGate, originSha, sha256WithProgress, shotWorkingSource, warmP2Audio
 import { autoAudio, autoDenoise, autoExposure, autoWb } from '../../engine/auto.mjs';
 import { autoDefects } from '../../engine/substitute.mjs';
 import { autoSpeakers } from '../../engine/speakers.mjs';
+import { autoBursts } from '../../engine/bursts.mjs';
 import { buildOverview } from '../../engine/overview.mjs';
 import { stabPlan, measureWbReference, suggestColorKey, suggestNeutral } from '../../engine/video_render.mjs';
 import { createFramePreviewClient } from '../../engine/frame_client.mjs';
@@ -73,7 +74,7 @@ async function addFreshSource(proj, file, known) {
 }
 const IMPLEMENTED = new Set(['audio_restore', 'masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
 const VIDEO_FILTERS = new Set(['masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
-const AUDIO_KEYS = ['algorithm', 'strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'eq', 'noise_profile', 'bypass_ranges', 'channels', 'channel_params', 'separation', 'level', 'level_target_db', 'compress', 'limit_db', 'out_gain_db'];
+const AUDIO_KEYS = ['algorithm', 'strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'eq', 'noise_profile', 'bypass_ranges', 'channels', 'channel_params', 'separation', 'level', 'level_target_db', 'compress', 'limit_db', 'out_gain_db', 'burst'];
 const EXPOSURE_KEYS = ['algorithm', 'ev', 'shadows', 'midtones', 'contrast', 'saturation', 'feather', 'expand', 'mix', 'relight', 'skin_mask', 'shading', 'highlight', 'target_pct', 'max_ev', 'assume_transfer', 'region_mode', 'region_frame', 'reference_frame', 'adaptation_sec'];
 const MASK_IDS = new Set(['face1', 'wb1', 'wb2', 'head1']); // head1: 흔들림 헤드룸 보호 영역(D-077)
 // 효과별로 화면에서 바꿀 수 있는 값과 검사
@@ -780,6 +781,8 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         // 결함 구간 대체(D-123)·낮출 목소리(D-124) 제안: 구간만 돌려주고 적용은 화면에서(편집자가 고친 뒤)
         else if (body.tool === 'defects') r = await autoDefects(proj.sources[0], { channel: Number(body.channel), from: Number(body.from_channel) });
         else if (body.tool === 'speakers') r = await autoSpeakers(proj.sources[0], { channel: Number(body.channel) });
+        // 잡소리 구간 후보(D-140): 이 채널만 보고 구간만 돌려준다. 마찰음도 섞여 있어 편집자가 들어 보고 지운다
+        else if (body.tool === 'bursts') r = await autoBursts(proj.sources[0], { channel: Number(body.channel), minRiseDb: Number.isFinite(Number(body.min_rise_db)) ? Math.min(40, Math.max(10, Number(body.min_rise_db))) : 30 });
         else if (body.tool === 'expo') r = await autoExposure(proj, st.info, n, { mask: proj.masks.find((m) => m.id === 'face1') || null, transferParams: fx('masked_exposure').params });
         else if (body.tool === 'dn') r = await autoDenoise(proj, st.info, n, { exposure: fx('masked_exposure'), mask: proj.masks.find((m) => m.id === fx('masked_exposure').mask_id) || null });
         else if (body.tool === 'wb') r = await autoWb(proj, st.info, n, fx('white_balance').params);
@@ -1008,7 +1011,12 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         // 같은 원본·같은 색 범위·같은 크기이므로 D-097의 같은 기준 비교는 그대로다
         const identity = !il.interlaced && !size.scaled && v.color_range !== 'pc' && !v.pix_fmt?.startsWith('yuvj') && await browserPlayable(requireTool('ffprobe'), src.path);
         const displayFilter = identity ? undefined : chainPreviewDisplayFilter(v, il, size);
-        await serveProxy(req, res, { id: `restore_${srcKey(src)}`, proxy: src.path, audio: src.audio?.path, displayFilter }, path.join(workDir, 'restore-video'), { ffmpeg: requireTool('ffmpeg'), ffprobe: requireTool('ffprobe') });
+        // 채널을 섞지 않는다(D-141): CH1 → 왼쪽, CH2 → 오른쪽. 예전에는 -ac 2로 네 채널을 섞어, 보정음이 준비되기 전 처음 재생할 때
+        // 고르지 않은 채널(앞 마이크 등)까지 들렸다. 화면이 지금 고른 채널 한쪽만 듣고, CH3 이상이면 보정음이 준비될 때까지 소리를 끈다
+        const nch = st.info.audio?.[0]?.channels || 0;
+        // 1·2채널은 -ac 2가 섞지 않으므로(그대로·양쪽 복사) 바꾸지 않는다 — 원본 바이트 그대로 보내기(D-100)도 그대로
+        const audioFilter = nch > 2 ? 'pan=stereo|c0=c0|c1=c1' : undefined;
+        await serveProxy(req, res, { id: `restore_${srcKey(src)}`, proxy: src.path, audio: src.audio?.path, displayFilter, audioFilter }, path.join(workDir, 'restore-video'), { ffmpeg: requireTool('ffmpeg'), ffprobe: requireTool('ffprobe') });
       }
       return true;
     }

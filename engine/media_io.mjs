@@ -10,6 +10,10 @@ const ratio = (s) => {
   return { num: a || 0, den: b || 0, value: b ? a / b : 0 };
 };
 const HDR_TRANSFERS = new Set(['smpte2084', 'arib-std-b67']); // PQ, HLG
+// D-138: P2 AVC-Intra(H.264 High 10 Intra·High 4:2:2 Intra)는 SPS에 '전체 범위' 꼬리표(video_full_range_flag=1)가 붙어 있지만 값은 방송 범위다.
+// 실제 카드 12클립: 검정은 64 근처(64 아래 0.4% 이하), 흰색은 940 위로 1019까지(109% 흰색). 카메라가 함께 만든 프록시는 같은 값 비율에
+// 방송 범위 꼬리표, EDIUS 출력도 방송 범위로 읽은 값이다. 꼬리표대로 읽으면 검정이 약 6% 뜨고 흰색이 약 8% 낮아진다(내보내기·복구 표시·원본 모니터)
+export const avcIntraFullTag = (codec, profile, range) => codec === 'h264' && /intra/i.test(profile || '') && range === 'pc';
 const bitDepthOf = (st) => {
   if (st.bits_per_raw_sample && Number(st.bits_per_raw_sample) > 0) return Number(st.bits_per_raw_sample);
   const m = String(st.pix_fmt || '').match(/p(9|10|12|14|16)/);
@@ -308,7 +312,9 @@ async function probeMedia(file, stat) {
         color_space: st.color_space || null,
         color_transfer: transfer,
         color_primaries: st.color_primaries || null,
-        color_range: st.color_range || null,
+        // AVC-Intra의 '전체 범위' 꼬리표는 방송 범위로 읽는다(D-138, avcIntraFullTag). 꼬리표 그대로는 color_range_tag
+        color_range: avcIntraFullTag(st.codec_name, st.profile, st.color_range) ? 'tv' : st.color_range || null,
+        color_range_tag: st.color_range || null,
         hdr: HDR_TRANSFERS.has(transfer),
         nb_frames: st.nb_frames ? Number(st.nb_frames) : null,
         duration: st.duration ? Number(st.duration) : null,
@@ -316,6 +322,7 @@ async function probeMedia(file, stat) {
         timecode: st.tags?.timecode || null,
         rotation: Number(st.tags?.rotate || st.side_data_list?.find((d) => d.rotation != null)?.rotation || 0),
       };
+      if (v.color_range !== v.color_range_tag) warnings.push({ code: 'RANGE_TAG_IGNORED', message: 'AVC-Intra 원본에 전체 범위 꼬리표가 있지만 값은 방송 범위라 방송 범위로 읽습니다(카메라 프록시·EDIUS와 같게).' });
       if (v.vfr) warnings.push({ code: 'VFR', message: '가변 프레임레이트(VFR) 영상입니다. 컷·싱크 처리 시 확인이 필요합니다.' });
       if (v.hdr) warnings.push({ code: 'HDR_UNSUPPORTED', message: `HDR 전송 특성(${transfer})입니다. 색 변환은 지원하지 않으며 임의 SDR 변환을 하지 않습니다.` });
       if (!v.color_transfer || !v.color_primaries) warnings.push({ code: 'COLOR_METADATA_MISSING', message: '색공간 메타데이터가 없습니다. 임의로 Rec.709로 가정하지 않습니다.' });

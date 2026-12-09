@@ -27,14 +27,15 @@ const HOP = 512; // 75% 겹침, sqrt-Hann 분석/합성 창 → 이득 1이면 �
 
 // 채널마다 따로 둘 수 있는 값(channel_params[채널] = 이 키들 중 일부). 없는 키는 공통 값을 쓴다.
 // P2 4채널처럼 채널마다 다른 목소리·잡음이 들어 있을 때 채널별로 강도·잡음 샘플 등을 따로 정한다.
-export const CHANNEL_KEYS = ['strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'eq', 'noise_profile', 'bypass_ranges', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'separation', 'level', 'level_target_db', 'compress', 'limit_db', 'out_gain_db', 'substitute', 'duck'];
+export const CHANNEL_KEYS = ['strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'eq', 'noise_profile', 'bypass_ranges', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'separation', 'level', 'level_target_db', 'compress', 'limit_db', 'out_gain_db', 'substitute', 'duck', 'burst'];
 export const channelParams = (p, ci) => ({ ...p, ...(p.channel_params?.[ci] || {}) });
 const maxStrength = (p) => (p.strength_keyframes?.length ? Math.max(...p.strength_keyframes.map((k) => k.strength)) : p.strength || 0);
 // 학습형 분리를 이 채널에 쓰는가(D-073): 엔진을 고르고 강도 > 0
 export const separationActive = (p) => !!p.separation && p.separation.engine !== 'none' && (p.separation.strength || 0) > 0;
 const dynamicsActive = (p) => (p.level || 0) > 0 || (p.compress || 0) > 0 || p.limit_db != null;
+const burstActive = (p) => !!p.burst && (p.burst.ranges || []).length > 0 && (p.burst.depth_db ?? BURST_DEFAULTS.depth_db) > 0;
 const duckActive = (p) => !!p.duck && (p.duck.ranges || []).length > 0 && (p.duck.depth_db ?? 20) > 0;
-const paramsActive = (p) => (p.wet ?? 100) > 0 && (substituteActive(p) || duckActive(p) || maxStrength(p) > 0 || (p.highpass_hz || 0) > 0 || (p.notch_hz || 0) > 0 || (p.eq || []).some((b) => b.gain_db) || ((p.tonal_suppress || 0) > 0 && !!p.noise_profile && p.algorithm === AUDIO_ALGORITHM_V2) || (p.gate || 0) > 0 || (p.declick || 0) > 0 || (p.dereverb || 0) > 0 || (p.thump || 0) > 0 || (p.match?.amount || 0) > 0 || separationActive(p) || dynamicsActive(p) || (p.out_gain_db || 0) !== 0);
+const paramsActive = (p) => (p.wet ?? 100) > 0 && (substituteActive(p) || duckActive(p) || burstActive(p) || maxStrength(p) > 0 || (p.highpass_hz || 0) > 0 || (p.notch_hz || 0) > 0 || (p.eq || []).some((b) => b.gain_db) || ((p.tonal_suppress || 0) > 0 && !!p.noise_profile && p.algorithm === AUDIO_ALGORITHM_V2) || (p.gate || 0) > 0 || (p.declick || 0) > 0 || (p.dereverb || 0) > 0 || (p.thump || 0) > 0 || (p.match?.amount || 0) > 0 || separationActive(p) || dynamicsActive(p) || (p.out_gain_db || 0) !== 0);
 // 처리하는 채널 중 분리를 쓰는 채널 번호(미리 엔진을 돌려야 하는 채널). 채널 수 n
 export function separationChannels(params, n) {
   const only = Array.isArray(params.channels) ? new Set(params.channels) : null;
@@ -42,7 +43,10 @@ export function separationChannels(params, n) {
 }
 // 미리듣기를 클립 전체 문맥으로 해야 하는가(D-073): 분리(모델 상태가 길게 남음)나 음량 단계(말소리 레벨 추적)를 쓰면
 // 결함 구간 대체(D-123)도: 두 채널의 시간 차·음색을 클립 전체(앞 180초)로 정하므로 미리듣기 = 렌더가 되게
-export const needsFullContext = (params) => [params, ...(params.channel_params || []).filter(Boolean).map((c) => ({ ...params, ...c }))].some((p) => separationActive(p) || dynamicsActive(p) || substituteActive(p));
+// 잡소리 구간 낮추기(D-140)는 구간 앞뒤 0.4초만 보므로 창(앞뒤 2초 문맥)으로 충분하다. 1.5초 넘는 구간만 클립 전체로(창 경계를 넘을 수 있어서)
+// 말 사이 게이트(D-139)도: 말소리 판단 바닥(voicingTrack — 처리하는 소리 전체 에너지의 20% 분위)을 창 하나로 재면 렌더와 다르게 열고 닫힌다
+// (실제 카드 0053HV CH2에서 0.1초 창의 26%가 3dB 넘게, 최대 12.5dB 달랐다). 게이트를 켜면 클립 전체를 처리해 잘라 쓴다 — 렌더 결과는 그대로
+export const needsFullContext = (params) => [params, ...(params.channel_params || []).filter(Boolean).map((c) => ({ ...params, ...c }))].some((p) => separationActive(p) || dynamicsActive(p) || substituteActive(p) || (p.gate || 0) > 0 || (burstActive(p) && p.burst.ranges.some((r) => r.end_sec - r.start_sec > 1.5)));
 // 처리하는 채널(channels, 없으면 전부) 중 하나라도 실제로 바꾸면 켜진 것. 채널 수를 모르면 공통 값과 채널별 값을 모두 본다
 export function isAudioActive(filter) {
   if (!filter?.enabled) return false;
@@ -107,6 +111,16 @@ export function validateAudioParams(p) {
     if (!(Number.isInteger(s.from_channel) && s.from_channel >= 0 && s.from_channel < 64)) bad('substitute.from_channel(대체에 쓸 채널, 0부터)을 지정하세요.');
     rangeList(s.ranges || [], 'substitute.ranges');
     num(s.fade_ms, 2, 200, 'substitute.fade_ms');
+  }
+  if (p.burst != null) {
+    const b = p.burst;
+    if (typeof b !== 'object' || Array.isArray(b)) bad('burst는 { ranges, depth_db, from_hz } 형식이어야 합니다.');
+    rangeList(b.ranges || [], 'burst.ranges');
+    for (const r of b.ranges || []) if (r.end_sec - r.start_sec > 10) bad('burst 구간은 10초까지입니다(잡소리 한 덩어리씩 고르세요).');
+    num(b.depth_db, 0, 60, 'burst.depth_db');
+    num(b.from_hz, 500, 8000, 'burst.from_hz');
+    if (b.mid != null && typeof b.mid !== 'boolean') bad('burst.mid는 참/거짓이어야 합니다.');
+    for (const r of b.ranges || []) if (r.quiet != null && typeof r.quiet !== 'boolean') bad('burst 구간의 quiet(말 없음)는 참/거짓이어야 합니다.');
   }
   if (p.duck != null) {
     const d = p.duck;
@@ -254,6 +268,44 @@ export function makeFft(n) {
     for (; half < n; half <<= 2) pair(re, im, half, S);
     if (inverse) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
   };
+}
+
+// 채널에 녹음된 소리가 있는지(D-139): 마이크가 연결되지 않은 입력은 프리앰프 잡음(쉬익)만 일정하게 들어 있다.
+// 실제 카드(P2, CH3 입력 없음): 100ms RMS 95% 분위 −68.5dBFS로 예전 기준(−70dBFS)을 넘지만, 크기 변화(p95 − p50) 0.2~0.6dB이고
+// 스펙트럼이 흰 잡음처럼 평평하다(평탄도 약 0.9). 실제 녹음은 짧고 일정한 현장음이라도 크기 변화가 1dB 안팎까지 작아질 수 있어
+// 크기 변화만으로는 가르지 않고, 평평한 스펙트럼(쉬익)일 때만 '입력 없음'으로 본다. 일정한 험(전원 50·60Hz)만 든 채널은 평탄도가
+// 0에 가까워 입력 없음으로 보지 않는다(소리는 있다 — 들어 보고 사람이 정한다). 측정만 하고 소리는 바꾸지 않는다.
+export const NO_INPUT = { maxP95Db: -70, maxSpreadDb: 1.5, minFlatness: 0.5 };
+export function channelPresence(x, sr) {
+  const W = Math.max(1, Math.round(0.1 * sr)), r = [];
+  for (let i = 0; i + W <= x.length; i += W) { let s = 0; for (let j = i; j < i + W; j++) s += x[j] * x[j]; r.push(10 * Math.log10(s / W + 1e-20)); }
+  if (!r.length) return { p95_db: -200, p50_db: -200, spread_db: 0, flatness: null, empty: true, reason: 'too_short' };
+  r.sort((a, b) => a - b);
+  const q = (f) => r[Math.floor(f * (r.length - 1))];
+  const p95 = q(0.95), p50 = q(0.5), spread = p95 - p50;
+  // 평균 파워 스펙트럼(2048점, 신호 전체에서 고르게 최대 64창)의 평탄도 = 기하 평균 ÷ 산술 평균(100Hz ~ 0.9 × 나이퀴스트, 직류 제외)
+  const N = 2048, fft = makeFft(N), P = new Float64Array(N / 2);
+  const frames = Math.max(0, Math.floor((x.length - N) / N) + 1), step = Math.max(1, Math.floor(frames / 64));
+  let n = 0;
+  const re = new Float64Array(N), im = new Float64Array(N);
+  for (let f = 0; f < frames; f += step) {
+    const o = f * N;
+    for (let i = 0; i < N; i++) { re[i] = x[o + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N)); im[i] = 0; }
+    fft(re, im);
+    for (let k = 0; k < N / 2; k++) P[k] += re[k] * re[k] + im[k] * im[k];
+    n++;
+  }
+  let flatness = null;
+  if (n) {
+    const k0 = Math.max(1, Math.ceil((100 * N) / sr)), k1 = Math.floor(0.45 * N);
+    let lg = 0, ar = 0;
+    for (let k = k0; k <= k1; k++) { lg += Math.log(P[k] + 1e-30); ar += P[k]; }
+    const cnt = k1 - k0 + 1;
+    flatness = Math.exp(lg / cnt) / (ar / cnt + 1e-30);
+  }
+  const quiet = p95 < NO_INPUT.maxP95Db, hiss = spread < NO_INPUT.maxSpreadDb && flatness != null && flatness > NO_INPUT.minFlatness;
+  const r1 = (v) => Math.round(v * 10) / 10;
+  return { p95_db: r1(p95), p50_db: r1(p50), spread_db: Math.round(spread * 100) / 100, flatness: flatness == null ? null : Math.round(flatness * 1000) / 1000, empty: quiet || hiss, reason: quiet ? 'quiet' : hiss ? 'hiss' : null };
 }
 
 // ---------------------------------------------------------------- 흐르는 STFT (긴 파일, D-048)
@@ -817,6 +869,255 @@ export function thumpSuppress(x, sr, amount) {
   return { y, stats: { thumps: events.length, events: events.slice(0, 20), clipped_samples: clipped } };
 }
 
+// 잡소리 구간 낮추기(D-140): 핀 마이크의 지직거림·건드림·옷 스침(30~300ms)을 **사람이 고른 구간에서만** 낮춘다.
+// 한 채널만 쓴다(다른 채널을 참고하지 않음 — 사용자 2026-12-08). 실제 카드에서 한 채널의 특징(고역 모양·거칠기·유성음과 겹침)으로는
+// 'ㅅ·ㅆ' 같은 마찰음과 가를 수 없었다(D-140) → 자동으로 낮추지 않고, findBursts는 후보만 제안한다.
+// 방법: 구간 앞뒤(±0.4초, 구간 경계에서 프레임 반+경사만큼 띄움, 다른 구간 제외)의 같은 채널 소리를 bin마다 잰 '주변 스펙트럼'을 천장으로,
+// 구간 안 스펙트럼이 그보다 큰 만큼만 낮춘다(이득 ≤ 1, 최대 depthDb). 대역마다 천장이 다르다:
+//  - 높은 대역(≥ fromHz, 지직·스침): 주변의 중앙값(hi.q) + hi.db — 고른 구간 안의 높은 소리는 주변 보통 크기까지
+//  - 낮은 대역(< lowHz, 쿵): 주변의 중앙값(low.q) + low.db — 쿵 바로 뒤에 말이 이어져도 쿵 앞의 조용한 크기 쪽으로(실제 카드 0073H9 6.6초)
+//  - 목소리 몸통(lowHz~fromHz): 주변의 큰 쪽(body.q = 90% 분위) + body.db — 말소리 큰 음절은 남기고 그보다 솟은 것만.
+//    mid = true일 때만(기본 켬, D-140 2차: 실제 카드에서 지직거림이 몸통에도 +15~18dB 솟아 들렸다)
+//  - '말 없음' 구간(ranges의 셋째 값 = true, 편집자가 고름 — D-140 4차·5차): 목소리가 없는 프레임에서만 저역·몸통(높은 대역 아래)의 천장을
+//    앞뒤 1초 주변의 바닥 소리(quiet_q = 10% 분위)로. 높은 대역('ㅅ·ㅆ' 자음)과 목소리가 있는 프레임(앞뒤 약 20ms 포함)은 위 보통 천장 그대로.
+//    목소리 판단은 그 프레임 둘레 2048표본만 본다(makeVoicedAt) → 미리듣기 = 렌더.
+//    4차는 모든 대역·모든 프레임을 바닥까지 낮춰 말소리까지 지워졌다(사용자 "너무 지워서 말소리까지 지워졌어").
+// 목소리 기본음 아래(sub_hz = 70Hz 아래, 91Hz까지 경사)는 모든 구간·모든 프레임에서 바닥 소리(quiet_q)까지(D-140 5차): 쿵은 이 대역이 바닥보다 +42~48dB인데
+// 말소리는 +12dB뿐이다(0073H9, 남성 목소리 기본음 약 100Hz 위) — 말소리를 건드리지 않고 쿵의 몸집을 덜어낸다.
+// 0Hz 칸(아주 낮은 성분)도 낮춘다(D-140 4차): 마이크를 건드린 쿵은 20Hz 아래가 매우 크고(0073H9 4.03초), 그대로 두면 창 번짐으로 20~250Hz에 남았다.
+// 구간 밖 표본은 원본 그대로(같은 값). 새 소리를 만들지 않는다 — 메우거나 예측하지 않고 낮추기만.
+// 프레임 격자는 절대 표본 위치(absOff = 클립 시작 표본)에 맞춰 미리듣기 창과 렌더가 같은 프레임을 쓴다.
+// 목소리 판단(D-140 5차): 표본 c 둘레 2048표본(버퍼 밖은 0)만 보고, 100~1000Hz 파워의 자기상관(Hann 창 보정)이 75~400Hz 주기에서 thr(말 없음 기본 0.5) 이상이면 목소리.
+// 말 없음에서는 다섯 프레임 중 둘 이상이면 목소리로 본다: 실제 카드 0073H9·0053HV에서 voicingTrack이 유성으로 본 프레임은 0.0~0.3dB만 더 줄었다(잡음·쿵을 목소리로 보는 쪽으로 틀린다 = 덜 낮춤).
+// 한 프레임 둘레만 보므로 미리듣기 창과 렌더가 같은 답을 낸다(voicingTrack은 클립 전체 바닥 크기를 써서 창마다 달라질 수 있다).
+export function makeVoicedAt(x, sr, thr = 0.5) { const score = makeVoiceScore(x, sr); return (c) => score(c) >= thr; }
+export function makeVoiceScore(x, sr) {
+  const len = x.length, NV = 2048, fftV = makeFft(NV), winV = new Float64Array(NV), reV = new Float64Array(NV), imV = new Float64Array(NV);
+  for (let i = 0; i < NV; i++) winV[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / NV);
+  const lagLo = Math.floor(sr / 400), lagHi = Math.min(NV / 2, Math.ceil(sr / 75)), kLo = Math.ceil((100 * NV) / sr), kHi = Math.floor((1000 * NV) / sr);
+  const wac = new Float64Array(lagHi + 1); // Hann 창 자체의 자기상관(정규화) — 지연이 길수록 작아지는 것을 보정
+  { let w0 = 0; for (let i = 0; i < NV; i++) w0 += winV[i] * winV[i]; for (let L = 0; L <= lagHi; L++) { let v = 0; for (let i = 0; i + L < NV; i++) v += winV[i] * winV[i + L]; wac[L] = v / w0; } }
+  return (c) => {
+    for (let i = 0; i < NV; i++) { const j = c - NV / 2 + i; reV[i] = (j >= 0 && j < len ? x[j] : 0) * winV[i]; imV[i] = 0; }
+    fftV(reV, imV, false);
+    for (let k = 0; k <= NV / 2; k++) { const p = k >= kLo && k <= kHi ? reV[k] * reV[k] + imV[k] * imV[k] : 0; reV[k] = p; imV[k] = 0; }
+    for (let k = 1; k < NV / 2; k++) { reV[NV - k] = reV[k]; imV[NV - k] = 0; }
+    fftV(reV, imV, true);
+    const r0 = reV[0];
+    if (!(r0 > 1e-14)) return 0;
+    let best = 0;
+    for (let L = lagLo; L <= lagHi; L++) best = Math.max(best, reV[L] / r0 / wac[L]);
+    return best;
+  };
+}
+export const BURST_DEFAULTS = Object.freeze({ depth_db: 40, from_hz: 2000, low_hz: 250, fade_ms: 10, context_sec: 0.4, hi_q: 0.5, hi_db: 0, low_q: 0.5, low_db: 0, body_q: 0.9, body_db: 3, mid: true, quiet_q: 0.1, quiet_context_sec: 1, sub_hz: 70, voice_thr: 0.5, voice_need: 2 });
+export function burstSuppress(x, sr, ranges, { depthDb = BURST_DEFAULTS.depth_db, fromHz = BURST_DEFAULTS.from_hz, lowHz = BURST_DEFAULTS.low_hz, fadeMs = BURST_DEFAULTS.fade_ms, contextSec = BURST_DEFAULTS.context_sec, hiQ = BURST_DEFAULTS.hi_q, hiDb = BURST_DEFAULTS.hi_db, lowQ = BURST_DEFAULTS.low_q, lowDb = BURST_DEFAULTS.low_db, bodyQ = BURST_DEFAULTS.body_q, bodyDb = BURST_DEFAULTS.body_db, mid = BURST_DEFAULTS.mid, quietQ = BURST_DEFAULTS.quiet_q, quietContextSec = BURST_DEFAULTS.quiet_context_sec, subHz = BURST_DEFAULTS.sub_hz, voiceThr = BURST_DEFAULTS.voice_thr, voiceNeed = BURST_DEFAULTS.voice_need, absOff = 0 } = {}) {
+  const len = x.length;
+  const N = 1024, H = 256, bins = N / 2 + 1, fft = makeFft(N);
+  const win = new Float64Array(N);
+  for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N);
+  const norm = 1 / 1.5; // 주기 Hann² 4겹 합 = 1.5
+  const fade = Math.max(1, Math.round((fadeMs / 1000) * sr)), ctx = Math.round(contextSec * sr), guard = N / 2 + fade;
+  // 구간 합치기(겹치거나 경사 두 개 안으로 붙은 것)
+  // 셋째 값 quiet = '말 없음'. 합쳐진 구간은 모두 말 없음일 때만 말 없음(말소리를 바닥까지 낮추지 않게)
+  const rs = ranges.map(([a, b, quiet]) => [Math.max(0, a), Math.min(len, b), !!quiet]).filter(([a, b]) => b > a).sort((p, q) => p[0] - q[0]);
+  const merged = [];
+  for (const r of rs) { const m = merged.at(-1); if (m && r[0] <= m[1] + 2 * fade) { m[1] = Math.max(m[1], r[1]); m[2] = m[2] && r[2]; } else merged.push([...r]); }
+  if (!merged.length || depthDb <= 0) return { y: x, stats: { ranges: 0, skipped: 0 } };
+  const floorG = 10 ** (-depthDb / 20);
+  // bin마다 무게: 높은 대역 wh(0.85·fromHz~fromHz 직선), 낮은 대역 wl(lowHz~1.2·lowHz 직선), 몸통 wm = 나머지(mid일 때만)
+  const wh = new Float64Array(bins), wl = new Float64Array(bins), wm = new Float64Array(bins), ws = new Float64Array(bins);
+  for (let k = 0; k < bins; k++) {
+    const f = (k * sr) / N;
+    wh[k] = f >= fromHz ? 1 : f <= 0.85 * fromHz ? 0 : (f - 0.85 * fromHz) / (0.15 * fromHz);
+    wl[k] = (f <= lowHz ? 1 : f >= 1.2 * lowHz ? 0 : (1.2 * lowHz - f) / (0.2 * lowHz)) * (1 - wh[k]);
+    wm[k] = mid ? Math.max(0, 1 - wh[k] - wl[k]) : 0;
+    ws[k] = f <= subHz ? 1 : f >= 1.3 * subHz ? 0 : (1.3 * subHz - f) / (0.3 * subHz); // 목소리 기본음 아래(D-140 5차)
+  }
+  const sw = Array.from({ length: bins }, (_, k) => Math.max(1, Math.round(k * 0.08))); // 주파수 평활 폭(약 ±1/8옥타브)
+  const smooth = (P) => {
+    const c = new Float64Array(bins + 1);
+    for (let k = 0; k < bins; k++) c[k + 1] = c[k] + P[k];
+    const o = new Float64Array(bins);
+    for (let k = 0; k < bins; k++) { const a = Math.max(0, k - sw[k]), b = Math.min(bins - 1, k + sw[k]); o[k] = (c[b + 1] - c[a]) / (b - a + 1); }
+    return o;
+  };
+  const re = new Float64Array(N), im = new Float64Array(N);
+  const spectrum = (s) => { // 프레임 시작 s(버퍼 밖은 0)의 파워
+    for (let i = 0; i < N; i++) { const j = s + i; re[i] = (j >= 0 && j < len ? x[j] : 0) * win[i]; im[i] = 0; }
+    fft(re, im, false);
+    const P = new Float64Array(bins);
+    for (let k = 0; k < bins; k++) P[k] = re[k] * re[k] + im[k] * im[k];
+    return P;
+  };
+  // 절대 격자: 프레임 시작 s는 (s + absOff) % H == 0
+  const gridAtOrBefore = (s) => s - ((((s + absOff) % H) + H) % H);
+  const inAny = (a, b) => merged.some(([p, q]) => a < q + guard && b > p - guard);
+  const gainOf = (P, C) => (P > C ? Math.max(floorG, Math.sqrt(C / P)) : 1);
+  const voicedAt = makeVoicedAt(x, sr, voiceThr);
+  const HOLD = 4; // 목소리 프레임 앞뒤 4프레임(약 21ms)도 목소리로
+  const y = new Float32Array(x);
+  let done = 0, skipped = 0, maxCut = 0, quiets = 0, voicedFrames = 0, quietFrames = 0;
+  const cuts = [];
+  const ctxQ = Math.max(ctx, Math.round(quietContextSec * sr));
+  for (const [a, b, quiet] of merged) {
+    // 주변 스펙트럼: 프레임 [s, s+N)이 구간(± guard) 밖이고 버퍼 안인 앞뒤 1초(ctxQ) 안 프레임. 보통 천장은 앞뒤 ctx(0.4초) 안 것만, 바닥 소리는 1초 안 모두로
+    const refs = [], near = [];
+    for (let s = gridAtOrBefore(a - ctxQ); s + N <= a - fade; s += H) if (s >= 0 && !inAny(s, s + N)) { const P = smooth(spectrum(s)); refs.push(P); if (s >= a - ctx) near.push(P); }
+    for (let s = gridAtOrBefore(b + fade) + H; s <= b + ctxQ; s += H) if (s >= 0 && s + N <= len && !inAny(s, s + N)) { const P = smooth(spectrum(s)); refs.push(P); if (s <= b + ctx) near.push(P); }
+    if (near.length < 6) { skipped++; continue; } // 주변 소리가 너무 적다(클립 끝·구간이 촘촘함) — 그대로 둔다
+    const cHi = new Float64Array(bins), cLo = new Float64Array(bins), cMid = new Float64Array(bins), cFl = new Float64Array(bins), col = new Float64Array(near.length), colA = new Float64Array(refs.length);
+    const q = (v) => Math.floor(v * (near.length - 1)), iH = q(hiQ), iL = q(lowQ), iM = q(bodyQ), iQ = Math.floor(quietQ * (refs.length - 1)), pH = 10 ** (hiDb / 10), pL = 10 ** (lowDb / 10), pM = 10 ** (bodyDb / 10);
+    for (let k = 0; k < bins; k++) {
+      for (let j = 0; j < near.length; j++) col[j] = near[j][k];
+      for (let j = 0; j < refs.length; j++) colA[j] = refs[j][k];
+      col.sort(); colA.sort();
+      cHi[k] = col[iH] * pH; cLo[k] = col[iL] * pL; cMid[k] = col[iM] * pM; cFl[k] = Math.min(colA[iQ], cLo[k], cMid[k]);
+    }
+    // 바꾸는 표본 [o0, o1): 무게 > 0인 프레임(가운데가 (a − fade, b + fade))이 덮는 곳. 이 표본을 덮는 프레임은 모두 다시 더한다
+    const o0 = Math.max(0, a - fade - N / 2), o1 = Math.min(len, b + fade + N / 2);
+    const acc = new Float64Array(o1 - o0);
+    let eIn = 0, eOut = 0;
+    const s0 = gridAtOrBefore(o0 - N + 1);
+    // 말 없음: 프레임마다 목소리 판단(앞뒤 HOLD 프레임으로 넓힘) — 목소리 프레임은 보통 천장
+    let voiced = null;
+    if (quiet) {
+      // 프레임 점수 → 다섯 프레임(약 27ms) 중 voiceNeed(2) 이상이면 목소리(잡음이 한 프레임 넘는 것은 빼고) → 앞뒤 HOLD 프레임으로 넓힘
+      const nF = Math.ceil((o1 - s0) / H) + 1, P2 = HOLD + 2, v = new Uint8Array(nF + 2 * P2), m = new Uint8Array(nF + 2 * HOLD);
+      for (let i = -P2; i < nF + P2; i++) v[i + P2] = voicedAt(s0 + i * H + N / 2) ? 1 : 0;
+      for (let i = 0; i < nF + 2 * HOLD; i++) m[i] = v[i] + v[i + 1] + v[i + 2] + v[i + 3] + v[i + 4] >= voiceNeed ? 1 : 0;
+      voiced = new Uint8Array(nF);
+      for (let i = 0; i < nF; i++) { let on = 0; for (let d = 0; d <= 2 * HOLD; d++) on |= m[i + d]; voiced[i] = on; }
+    }
+    for (let s = s0; s < o1; s += H) {
+      const c = s + N / 2;
+      const w = c >= a && c <= b ? 1 : c < a ? Math.max(0, 1 - (a - c) / fade) : Math.max(0, 1 - (c - b) / fade);
+      if (w <= 0) { // 그대로: x·win²·norm
+        for (let i = 0; i < N; i++) { const j = s + i; if (j >= o0 && j < o1) acc[j - o0] += x[j] * win[i] * win[i] * norm; }
+        continue;
+      }
+      const P = smooth(spectrum(s));
+      const fq = quiet && !voiced[(s - s0) / H];
+      if (quiet && c >= a && c <= b) { quietFrames++; if (!fq) voicedFrames++; }
+      for (let k = 0; k < bins; k++) {
+        if (!fq && wh[k] <= 0 && wl[k] <= 0 && wm[k] <= 0) continue;
+        // 목소리 없는 프레임: 높은 대역은 보통 천장, 그 아래(저역·몸통, 0Hz 포함)는 바닥 소리까지(보통 천장과 둘 중 더 낮은 쪽)
+        const gq = fq ? 1 - w * (1 - wh[k]) * (1 - gainOf(P[k], cFl[k])) : 1; // 보통 천장보다 더 키우지 않게 min
+        const gs = ws[k] > 0 ? 1 - w * ws[k] * (1 - gainOf(P[k], cFl[k])) : 1;
+        const g = Math.min(gq, gs, (wh[k] <= 0 && wl[k] <= 0 && wm[k] <= 0) ? 1 : Math.min(1 - w * wh[k] * (1 - gainOf(P[k], cHi[k])), 1 - w * wl[k] * (1 - gainOf(P[k], cLo[k])), 1 - w * wm[k] * (1 - gainOf(P[k], cMid[k]))));
+        if (c >= a && c <= b) { const p = re[k] * re[k] + im[k] * im[k]; eIn += p; eOut += p * g * g; }
+        re[k] *= g; im[k] *= g;
+      }
+      for (let k = 1; k < bins - 1; k++) { re[N - k] = re[k]; im[N - k] = -im[k]; }
+      fft(re, im, true);
+      for (let i = 0; i < N; i++) { const j = s + i; if (j >= o0 && j < o1) acc[j - o0] += re[i] * win[i] * norm; }
+    }
+    for (let j = o0; j < o1; j++) y[j] = acc[j - o0];
+    const cut = eOut > 0 ? Math.round(10 * Math.log10(eIn / eOut) * 10) / 10 : 0;
+    cuts.push(cut); maxCut = Math.max(maxCut, cut); done++; if (quiet) quiets++;
+  }
+  return { y, stats: { ranges: done, skipped, quiet: quiets, quiet_voiced_frames: voicedFrames, quiet_frames: quietFrames, cut_db_max: maxCut, cut_db: cuts.slice(0, 50), depth_db: depthDb, from_hz: fromHz, mid } };
+}
+
+// 잡소리 후보 찾기(D-140, 제안만): 한 채널에서 5ms 프레임마다 ① 12kHz 위(나이퀴스트가 낮으면 4kHz 위) ② 250Hz 아래가
+// 주변(±300ms, 가운데 ±30ms 제외) 중앙값보다 minRiseDb 넘게 솟은 덩어리(400ms까지). ②는 가운데 대역(300Hz~3kHz)보다 8dB 넘게 더 솟을 때만(목소리와 구분, D-067).
+// 기준 − 3dB를 넘는 프레임이 둘(10ms) 이상인 덩어리만(고역이 기준 + 5dB 넘으면 하나도). 경계는 min(기준 − 6, 14)dB까지, 앞뒤 0.1초 안의 약한 고역 솟음(12dB, 15ms)은 꼬리로 붙인다. 마찰음('ㅅ·ㅆ')도 ①로 잡힌다 — 편집자가 들어 보고 지운다. 솟은 크기 순으로 최대 maxCount개, 시간 순으로 돌려준다.
+export function findBursts(x, sr, { clipStartSec = 0, minRiseDb = 20, maxCount = 150 } = {}) {
+  const N = 512, H = Math.round(0.005 * sr), fft = makeFft(N), bins = N / 2;
+  const hiLo = sr / 2 > 14000 ? 12000 : 4000, hiHi = Math.min(20000, sr / 2);
+  const win = new Float64Array(N);
+  for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N);
+  const n = Math.max(0, Math.floor((x.length - N) / H) + 1);
+  const U = new Float64Array(n), L = new Float64Array(n), M = new Float64Array(n), Q = new Float64Array(n);
+  const re = new Float64Array(N), im = new Float64Array(N);
+  for (let f = 0; f < n; f++) {
+    const o = f * H;
+    for (let i = 0; i < N; i++) { re[i] = x[o + i] * win[i]; im[i] = 0; }
+    fft(re, im, false);
+    let u = 0, l = 0, m = 0, q4 = 0;
+    for (let k = 1; k < bins; k++) {
+      const hz = (k * sr) / N, p = re[k] * re[k] + im[k] * im[k];
+      if (hz >= hiLo && hz < hiHi) u += p; else if (hz < 250) l += p; else if (hz >= 300 && hz < 3000) m += p;
+      if (hz >= 4000 && hz < Math.min(12000, sr / 2)) q4 += p;
+    }
+    // 바닥 −50(이 FFT 크기로 약 −92dBFS): 디지털 무음(0)에서 시작하는 소리가 수백 dB 솟은 것으로 보이지 않게
+    U[f] = Math.max(-50, 10 * Math.log10(u + 1e-20)); L[f] = Math.max(-50, 10 * Math.log10(l + 1e-20)); M[f] = Math.max(-50, 10 * Math.log10(m + 1e-20)); Q[f] = Math.max(-50, 10 * Math.log10(q4 + 1e-20));
+  }
+  const W = Math.round(0.3 / 0.005), C = Math.round(0.03 / 0.005);
+  const localMed = (A) => {
+    const out = new Float64Array(n), w = [];
+    for (let f = 0; f < n; f++) {
+      w.length = 0;
+      for (let k = Math.max(0, f - W); k <= Math.min(n - 1, f + W); k += 2) if (Math.abs(k - f) > C) w.push(A[k]);
+      w.sort((p, q) => p - q);
+      out[f] = w.length ? w[w.length >> 1] : A[f];
+    }
+    return out;
+  };
+  const mU = localMed(U), mL = localMed(L), mM = localMed(M), mQ = localMed(Q);
+  // 저역: 가운데 대역보다 8dB 넘게 더 솟고, 그 순간 저역이 가운데 대역보다 10dB 넘게 크다(남성 목소리 기본음은 250Hz 아래라 말 시작에도 저역이 솟는다 — 시험 BU-3)
+  // 기준은 주변 중앙값과 바로 앞 50ms(10~60ms 전) 중앙값 중 낮은 쪽 — 쿵 바로 뒤에 말이 이어지면 주변 중앙값이 높아 놓쳤다(0073H9 6.6초, D-140 2차)
+  const prevMed = (A) => { const out = new Float64Array(n), w = []; for (let f = 0; f < n; f++) { w.length = 0; for (let k = Math.max(0, f - 12); k <= f - 2; k++) w.push(A[k]); w.sort((p, q) => p - q); out[f] = w.length ? w[w.length >> 1] : A[f]; } return out; };
+  const pL = prevMed(L), pM = prevMed(M);
+  const lowRise = (f, bL, bM) => (L[f] - bL - Math.max(0, M[f] - bM) > 8 ? L[f] - bL : -99);
+  const riseU = (f) => U[f] - mU[f], riseL = (f) => (L[f] - M[f] > 10 ? Math.max(lowRise(f, mL[f], mM[f]), lowRise(f, Math.min(mL[f], pL[f]), Math.min(mM[f], pM[f]))) : -99);
+  const T = minRiseDb, E = Math.min(T - 6, 14), maxLen = Math.round(0.4 / 0.005);
+  const events = [];
+  for (const [kind, rise] of [['high', riseU], ['low', riseL]]) {
+    for (let f = 0; f < n; ) {
+      if (rise(f) <= T) { f++; continue; }
+      // 경계는 기준과 상관없이 E(= min(T − 6, 14)dB)까지 넓힌다 — 기준을 높여도 잡소리 꼬리까지 덮게
+      let a = f, b = f, peak = rise(f);
+      while (a > 0 && rise(a - 1) > E && b - a < maxLen) a--;
+      while (b + 1 < n && (rise(b + 1) > E || (b + 2 < n && rise(b + 2) > E)) && b - a < maxLen) { b++; peak = Math.max(peak, rise(b)); }
+      // T − 3dB 넘는 프레임이 하나뿐(5ms)이면 버린다(소리가 갑자기 시작하는 첫 프레임도 이렇게 보인다).
+      // 다만 고역이 기준 + 5dB 넘게 솟은 한 프레임은 남긴다 — 아주 짧은 지직거림(0073H9 8.92초, +26dB 5ms)을 '튀는 소리 낮추기'가 잡지 못했다(D-140 3차)
+      let over = 0;
+      for (let k = a; k <= b; k++) if (rise(k) > T - 3) over++;
+      if (over >= 2 || (kind === 'high' && peak > T + 5)) events.push({ kind, a, b, peak });
+      f = b + 1;
+    }
+  }
+  // 꼬리 잇기(D-140 3차): 찾은 덩어리 앞뒤 0.1초 안에서 고역(12kHz 위 또는 4~12kHz)이 12dB 넘게 15ms 이상 솟은 곳을 그 덩어리에 붙인다.
+  // 잡소리는 잠깐 꺼졌다 다시 이어지는데(0073H9 5.31~5.39·6.62~6.66·10.87~10.97초, +12~19dB), 기준에 못 미쳐 구간 밖에 남았다(2차를 들은 사용자 "아직 부족해").
+  // 이웃한 덩어리가 없는 약한 솟음은 붙이지 않는다(마찰음 후보가 늘지 않게). 한 덩어리는 400ms까지.
+  const WT = 12, nearT = Math.round(0.1 / 0.005), riseW = (f) => Math.max(riseU(f), Q[f] - mQ[f]), weak = [];
+  for (let f = 0; f < n; ) {
+    if (riseW(f) <= WT) { f++; continue; }
+    let b = f;
+    while (b + 1 < n && (riseW(b + 1) > WT || (b + 2 < n && riseW(b + 2) > WT)) && b - f < maxLen) b++;
+    if (b - f + 1 >= 3) weak.push([f, b]);
+    f = b + 1;
+  }
+  for (const e of events) {
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const [p, q] of weak) if (q >= e.a - nearT && p <= e.b + nearT && (p < e.a || q > e.b) && Math.max(e.b, q) - Math.min(e.a, p) < maxLen) { e.a = Math.min(e.a, p); e.b = Math.max(e.b, q); grew = true; }
+    }
+  }
+  // 겹치거나 앞뒤 여유(앞 20·뒤 60ms)를 붙이면 닿는 덩어리는 하나로(고역+저역 = both)
+  events.sort((p, q) => p.a - q.a);
+  const out = [], near = Math.ceil((0.08 * sr + N) / H);
+  for (const e of events) {
+    const m = out.at(-1);
+    if (m && e.a <= m.b + near) { m.b = Math.max(m.b, e.b); m.peak = Math.max(m.peak, e.peak); if (m.kind !== e.kind) m.kind = 'both'; } else out.push({ ...e });
+  }
+  // 앞 20ms·뒤 60ms 여유(뒤는 울림·꼬리, D-140 2차)
+  const pre = 0.02, post = 0.06, toSec = (s) => Math.round((clipStartSec + s) * 1000) / 1000, voicedAt = makeVoicedAt(x, sr);
+  const total = out.length;
+  const top = out.sort((p, q) => q.peak - p.peak).slice(0, maxCount).sort((p, q) => p.a - q.a);
+  return {
+    ranges: top.map((e) => {
+      const a = Math.max(0, (e.a * H) / sr - pre), b = Math.min(x.length / sr, (e.b * H + N) / sr + post);
+      // 목소리 비율(10ms마다, D-140 5차): 낮으면 말 사이의 잡소리 — 화면이 '말 없음'을 제안한다
+      let v = 0, n = 0;
+      for (let t = a; t <= b; t += 0.01, n++) v += voicedAt(Math.round(t * sr)) ? 1 : 0;
+      return { start_sec: toSec(a), end_sec: toSec(b), kind: e.kind, rise_db: Math.round(e.peak * 10) / 10, voiced: n ? Math.round((v / n) * 100) / 100 : 0 };
+    }),
+    found: total, min_rise_db: T, high_band_hz: [hiLo, hiHi],
+  };
+}
+
 // 사람이 읽는 봉우리 목록(보고서·자동 제안): [{ hz, db }] 깊은 순
 export function tonalPeaks(depth, sr, N) {
   const out = [];
@@ -1181,6 +1482,7 @@ export function strengthCurve(keyframes, sr, clipStartSec = 0) {
 }
 const strengthLabel = (p, st) => (st.separation ? `separation=${st.separation.engine} ${st.separation.mode} ${st.separation.strength} (감쇠 한계 ${st.separation.att_limit_db}dB${st.separation.speech_limit_db != null ? `, 말하는 동안 ${st.separation.speech_limit_db}dB(말 ${st.separation.speech_sec}초·쉼 ${st.separation.pause_sec}초)` : ''}, 엔진 입력 이득 ${st.separation.run?.input_gain_db ?? 0}dB${st.separation.run?.resampled ? `, ${st.separation.run.resampled}` : ''}) · ` : '') + (p.strength_keyframes?.length ? `strength 키프레임 ×${p.strength_keyframes.length} (${p.strength_keyframes.map((k) => `${k.time_sec}s:${k.strength}`).join(' ')}${st.att_db != null ? `, ${st.mode}, max ${st.att_db.toFixed(1)}dB` : ', 모두 0'})` : p.strength > 0 ? `strength=${p.strength} (${st.mode}, max ${st.att_db.toFixed(1)}dB)` : 'strength=0')
   + (st.thump ? ` · thump=${st.thump.amount} (${st.thump.thumps}곳)` : '')
+  + (st.burst ? ` · burst=${st.burst.depth_db}dB ${st.burst.from_hz}Hz↑${st.burst.mid ? '·몸통' : ''} (${st.burst.ranges}구간${st.burst.quiet ? `, 말 없음 ${st.burst.quiet}` : ''}${st.burst.skipped ? `, 주변 부족 ${st.burst.skipped}` : ''}, 최대 −${st.burst.cut_db_max}dB)` : '')
   + (st.dereverb ? ` · dereverb=${st.dereverb.amount} (RT60 ${st.dereverb.rt60_ms}ms${st.dereverb.rt60_estimated ? ' 측정' : ' 기본값'}, 바닥 −${st.dereverb.floor_db}dB)` : '')
   + (st.declick ? ` · declick=${st.declick.amount} (${st.declick.clicks}곳)` : '')
   + (st.gate ? ` · gate=${st.gate.amount} (말 없는 ${st.gate.gated_sec}s −${st.gate.depth_db}dB)` : '')
@@ -1245,6 +1547,13 @@ export function audioProcessor(sr, params, { clipStartSec = 0, matchRefs = null,
       y = t.y;
       thump = { amount: p.thump, ...t.stats };
     }
+    // 잡소리 구간 낮추기(D-140): 쿵 줄이기 다음, 잡음 감쇠 앞 — 큰 지직거림이 잡음 추정·말 판단을 흔들지 않게. 사람이 고른 구간만
+    let burst = null;
+    if (burstActive(p)) {
+      const b = burstSuppress(y, sr, p.burst.ranges.map((q) => [Math.round(q.start_sec * sr) - Math.round(clipStartSec * sr), Math.round(q.end_sec * sr) - Math.round(clipStartSec * sr), q.quiet === true]), { depthDb: p.burst.depth_db ?? BURST_DEFAULTS.depth_db, fromHz: p.burst.from_hz ?? BURST_DEFAULTS.from_hz, mid: p.burst.mid ?? BURST_DEFAULTS.mid, absOff: Math.round(clipStartSec * sr) });
+      y = b.y;
+      burst = b.stats;
+    }
     if (algorithm === AUDIO_ALGORITHM_V2 && (p.tonal_suppress || 0) > 0 && noiseRange) {
       const t = tonalSuppress(y, sr, noiseRange, p.tonal_suppress / 100);
       y = t.y;
@@ -1253,6 +1562,7 @@ export function audioProcessor(sr, params, { clipStartSec = 0, matchRefs = null,
     const r = (algorithm === AUDIO_ALGORITHM_V2 ? spectralAttenuateV2 : spectralAttenuate)(y, sr, { strength: p.strength, ...keyed, attackMs: p.attack_ms, releaseMs: p.release_ms, speechProtect: p.speech_protect / 100, noiseRange });
     if (tonal) r.stats = { ...r.stats, tonal };
     if (thump) r.stats = { ...r.stats, thump };
+    if (burst) r.stats = { ...r.stats, burst };
     // 울림 줄이기(D-066): 잡음을 줄인 뒤(잡음이 잔향 추정에 섞이지 않게), 튀는 소리·게이트 앞
     if ((p.dereverb || 0) > 0) {
       const dr = dereverb(r.y, sr, p.dereverb);
@@ -1393,7 +1703,7 @@ export function audioProcessor(sr, params, { clipStartSec = 0, matchRefs = null,
     const pipeline = perChannel ? [`${algorithm} 채널별`, ...channelPipelines] : [
       stats?.substitute ? substituteLabel(stats.substitute) : null,
       ...filters.filter((f) => f.name).map((f) => f.name),
-      (maxStrength(p) > 0 || stats?.tonal || stats?.gate || stats?.declick || stats?.dereverb || stats?.thump || stats?.match || stats?.separation || stats?.level || stats?.compress || stats?.limit) && stats ? `${algorithm} ${strengthLabel(p, stats)}` : null,
+      (maxStrength(p) > 0 || stats?.tonal || stats?.gate || stats?.declick || stats?.dereverb || stats?.thump || stats?.burst || stats?.match || stats?.separation || stats?.level || stats?.compress || stats?.limit) && stats ? `${algorithm} ${strengthLabel(p, stats)}` : null,
       p.bypass_ranges?.length ? `bypass ranges ×${p.bypass_ranges.length}` : null,
       `wet=${p.wet}%`,
       ms ? `match=${ms.amount} (기준 ${path.basename(ms.ref.path)} CH${ms.ref.channel}, 음량 ${ms.level_db >= 0 ? '+' : ''}${ms.level_db}dB, EQ ${ms.eq})` : null,

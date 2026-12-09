@@ -17,6 +17,9 @@
   const TAIL = 0.35; // 초: 구간 끝이 이보다 가까우면 바로 뒤 구간도 — 브라우저는 뒤 프레임이 몇 개 더 와야 화면을 낸다(부분 구간은 뒤 프레임이 들어 있다)
   const SNAP = 0.1; // 초: 받은 범위 바로 앞으로 옮기면 크롬은 기다리지 않고 범위의 첫 프레임(다른 프레임)을 보인다
   const players = new WeakMap();
+  // 옮겨 담은 원본(D-137, m.direct)을 이 브라우저가 열지 못한 주소 — 그 뒤로는 &nodirect=1(다시 압축한 구간)로 받는다
+  const noDirect = new Set();
+  const VBUF = 100e6; // 바이트: 영상 버퍼에 둘 양(크롬 상한 약 150MB보다 작게)
 
   // 실제 영상 형식(avcC의 프로파일·레벨) — 구간이 만든 그대로를 SourceBuffer에 알린다
   function avcCodec(buf) {
@@ -32,9 +35,16 @@
   const sep = (url) => (url.includes('?') ? '&' : '?');
 
   class SegPlayer {
-    constructor(video, url, m) {
-      Object.assign(this, { video, url, m, dead: false, have: { v: new Set(), a: new Set() }, part: { v: new Map(), a: new Map() }, touched: { v: new Set(), a: new Set() }, cover: { v: new Map(), a: new Map() }, lost: 0, streams: new Map(), aborts: new Map(), queued: new Set(), inflight: new Map(), ops: [], busy: { v: false, a: false }, focus: -1 });
+    constructor(video, url, m, orig = url) {
+      Object.assign(this, { video, url, orig, m, dead: false, have: { v: new Set(), a: new Set() }, part: { v: new Map(), a: new Map() }, touched: { v: new Set(), a: new Set() }, cover: { v: new Map(), a: new Map() }, lost: 0, streams: new Map(), aborts: new Map(), queued: new Set(), inflight: new Map(), ops: [], busy: { v: false, a: false }, focus: -1 });
       this.segSec = (m.seg_frames * m.fps_den) / m.fps_num;
+      // 옮겨 담은 원본(D-137)은 초당 수 MB — 다시 압축한 표시 영상(약 0.6MB)처럼 150초를 두면 브라우저 버퍼가 넘친다. 둘 수 있는 만큼만
+      const bps = m.direct && m.bps > 0 ? m.bps : 0;
+      this.maxSpan = bps ? Math.max(3 * this.segSec, Math.min(MAX_SPAN, VBUF / bps)) : MAX_SPAN;
+      this.keepBehind = bps ? Math.min(KEEP_BEHIND, Math.max(this.segSec, this.maxSpan * 0.3)) : KEEP_BEHIND;
+      this.keepAhead = bps ? Math.min(KEEP_AHEAD, Math.max(this.segSec, this.maxSpan * 0.6)) : KEEP_AHEAD;
+      this.onErr = () => { if (this.m.direct && this.video.error) this.fail(new Error(`영상 해독 실패(${this.video.error.code})`)); };
+      video.addEventListener('error', this.onErr);
       this.ms = new MediaSource();
       this.objUrl = URL.createObjectURL(this.ms);
       this.onEv = () => this.tick();
@@ -56,7 +66,9 @@
         // 첫 구간은 다 만들기를 기다리지 않고 앞 조각부터 붙인다(D-108) — 형식(avcC)이 보일 때까지만 먼저 읽는다
         const st = await this.stream('v', i, this.need(i, t));
         if (this.dead) { st.cancel(); return; }
-        this.sbv = this.ms.addSourceBuffer(avcCodec(st.head));
+        const type = avcCodec(st.head);
+        if (this.m.direct && !MediaSource.isTypeSupported(type)) { st.cancel(); throw new Error(`이 브라우저가 열지 못하는 형식: ${type}`); }
+        this.sbv = this.ms.addSourceBuffer(type);
         this.sbv.mode = 'segments';
         if (this.m.audio) { this.sba = this.ms.addSourceBuffer(ATYPE); this.sba.mode = 'segments'; }
         this.enqueue('v', i, null, st);
@@ -196,11 +208,19 @@
     async appendStream(sb, op) {
       const { st } = op;
       try {
-        if (st.head.length) await this.append(sb, st.head);
+        // 버퍼가 차면(옮겨 담은 원본, D-137) 재생 위치에서 먼 부분을 버리고 그 조각을 다시 붙인다
+        const put = async (buf) => {
+          try { await this.append(sb, buf); } catch (e) {
+            if (e.name !== 'QuotaExceededError') throw e;
+            await this.evict(op.kind, true);
+            await this.append(sb, buf);
+          }
+        };
+        if (st.head.length) await put(st.head);
         for (let done = st.done; !done && !this.dead && !st.cancelled;) {
           const x = await st.reader.read();
           done = x.done;
-          if (x.value?.length && !st.cancelled) await this.append(sb, x.value);
+          if (x.value?.length && !st.cancelled) await put(x.value);
         }
         if (!st.cancelled) return st.from;
       } catch (e) {
@@ -282,9 +302,9 @@
     // 버퍼(kind)마다 따로 — 다른 버퍼가 붙이는 중이어도 건드리지 않는다
     async evict(kind, force) {
       const span = this.touched[kind].size * this.segSec;
-      if (!force && span <= MAX_SPAN) return;
+      if (!force && span <= this.maxSpan) return;
       const ct = this.video.currentTime;
-      const lo = this.segAt(Math.max(0, ct - (force ? 10 : KEEP_BEHIND))), hi = this.segAt(ct + (force ? 30 : KEEP_AHEAD));
+      const lo = this.segAt(Math.max(0, ct - (force ? Math.min(10, this.keepBehind) : this.keepBehind))), hi = this.segAt(ct + (force ? Math.min(30, this.keepAhead) : this.keepAhead));
       const sb = kind === 'v' ? this.sbv : this.sba;
       if (!sb) return;
       for (const i of [...this.touched[kind]]) {
@@ -324,8 +344,21 @@
     }
     fail(e) {
       if (this.dead) return;
-      console.warn('구간 재생 실패 — 전체 프록시로 바꿈', e);
+      // 그새 다른 플레이어가 이 영상을 가져갔다(같은 영상에 붙이기가 겹침) — 형식 문제가 아니다. 예전에는 이것을 '못 연다'로 보고
+      // 그 주소를 계속 다시 압축한 구간으로 보내거나(D-137) 클립 전체를 다시 압축하는 주소로 바꿨다(D-138에서 찾음)
+      if (players.get(this.video) !== this || this.video.src !== this.objUrl) { this.destroy(); return; }
       const t = this.video.currentTime;
+      if (this.m.direct) {
+        // 옮겨 담은 원본을 이 브라우저가 열지 못함(D-137) — 같은 주소를 다시 압축한 구간으로
+        console.warn('옮겨 담은 원본을 열지 못해 다시 압축한 구간으로 바꿈', e);
+        noDirect.add(this.orig);
+        const { video, orig } = this;
+        this.destroy();
+        delete video.dataset.proxyUrl;
+        window.attachProxyVideo(video, orig, { at: t });
+        return;
+      }
+      console.warn('구간 재생 실패 — 전체 프록시로 바꿈', e);
       this.destroy();
       this.video.src = this.url;
       if (t > 0) this.video.addEventListener('loadedmetadata', () => { this.video.currentTime = t; }, { once: true });
@@ -335,8 +368,9 @@
       for (const st of [...this.streams.values()]) st.cancel();
       for (const ac of this.aborts.values()) ac.abort();
       for (const e of ['seeking', 'timeupdate', 'waiting', 'play']) this.video.removeEventListener(e, this.onEv);
+      this.video.removeEventListener('error', this.onErr);
       URL.revokeObjectURL(this.objUrl);
-      players.delete(this.video);
+      if (players.get(this.video) === this) players.delete(this.video);
       this.readyResolve?.();
     }
   }
@@ -344,19 +378,36 @@
   // video에 프록시 주소를 붙인다. at = 처음 보일 시각(초, 그 구간부터 받음). 같은 주소면 아무것도 하지 않는다
   window.attachProxyVideo = async (video, url, { at = 0 } = {}) => {
     const cur = players.get(video);
-    if (video.dataset.proxyUrl === url && (cur || video.getAttribute('src') === url)) return;
+    if (video.dataset.proxyUrl === url && (cur || video.getAttribute('src') === url || attaching.get(video)?.url === url)) return; // 같은 주소를 붙이는 중이면 그것을 기다린다
     cur?.destroy();
     video.dataset.proxyUrl = url;
+    const job = { url };
+    attaching.set(video, job);
+    try { await attachRun(video, url, at, job); } finally { if (attaching.get(video) === job) attaching.delete(video); }
+  };
+  // 같은 영상에 붙이기가 겹치면(안내를 기다리는 동안 같은 주소로 또 부름) 예전에는 플레이어가 둘 생겨 서로의 MediaSource를 닫았다(D-138)
+  const attaching = new WeakMap();
+  async function attachRun(video, url, at, job) {
     let m = null;
-    if (ok) { try { const r = await fetch(`${url}${sep(url)}seg=info`); if (r.ok) m = await r.json(); } catch {} }
-    if (video.dataset.proxyUrl !== url) return; // 기다리는 동안 다른 주소로 바뀜
-    if (m?.mode !== 'seg') { video.src = url; return; }
-    const p = new SegPlayer(video, url, m);
+    const eff = noDirect.has(url) ? `${url}${sep(url)}nodirect=1` : url; // 이 브라우저가 옮겨 담은 원본을 열지 못한 주소(D-137)
+    // 안내 요청이 한 번 실패했다고 바로 이 주소를 통째로 열지 않는다(D-138): 서버가 클립 전체를 다시 압축하기 시작한다 — 세 번까지
+    for (let k = 0; ok && !m && k < 3; k++) {
+      if (k) await new Promise((r) => setTimeout(r, 400 * k));
+      if (attaching.get(video) !== job) return;
+      try { const r = await fetch(`${eff}${sep(eff)}seg=info`); if (r.ok) m = await r.json(); else if (r.status < 500) break; } catch {}
+    }
+    if (attaching.get(video) !== job || video.dataset.proxyUrl !== url) return; // 기다리는 동안 다른 주소(또는 다시 붙이기)로 바뀜
+    players.get(video)?.destroy();
+    if (m?.mode !== 'seg') { window.fieldView?.(video, null); video.src = url; return; }
+    const p = new SegPlayer(video, eff, m, url);
     p.startAt = at;
     players.set(video, p);
-  };
+    window.fieldView?.(video, m.fields || null); // 옮겨 담은 인터레이스 원본은 첫 필드로(D-138, field_view.js)
+  }
   window.detachProxyVideo = (video) => {
+    attaching.delete(video);
     players.get(video)?.destroy();
+    window.fieldView?.(video, null);
     delete video.dataset.proxyUrl;
     video.removeAttribute('src');
     video.load();
