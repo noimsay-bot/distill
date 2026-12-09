@@ -94,7 +94,8 @@ window.SeqOps = (() => {
     return { clips: out, t: startOf(out, i) + len(c) };
   }
   // 편집점 t의 앞뒤가 이어지는 같은 미디어면 하나로 합친다(Ctrl+Delete: 자른 자리 없애기)
-  function joinAt(clips, t, sameMedia = (a, b) => a.name === b.name && JSON.stringify(a.restored || null) === JSON.stringify(b.restored || null)) {
+  function joinAt(clips, t, sameMedia = (a, b) => a.name === b.name && JSON.stringify(a.restored || null) === JSON.stringify(b.restored || null)
+    && JSON.stringify(a.chOff || []) === JSON.stringify(b.chOff || [])) { // 뺀 채널(D-143)이 다르면 합치지 않는다
     const p = editPoints(clips), k = p.indexOf(t);
     if (k <= 0 || k >= clips.length) return null;
     const a = clips[k - 1], b = clips[k];
@@ -131,5 +132,28 @@ window.SeqOps = (() => {
     });
     return n ? out : null;
   }
-  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims };
+  // 끌어서 고르기(D-143): 타임라인 구간 [t0, t1)에 걸친 클립 번호들
+  function clipsInSpan(clips, t0, t1) {
+    const a = Math.min(t0, t1), b = Math.max(t0, t1), out = [];
+    let s = 0;
+    clips.forEach((c, i) => { const e = s + len(c); if (e > a && s < b) out.push(i); s = e; });
+    return out;
+  }
+  // 고른 것 지우기(D-143): ids = 통째로 지울 클립(뒤를 당김), chans = { 클립 id: [채널 번호…] } 그 클립에서만 뺄 음성 채널.
+  // 채널을 빼면 clip.chOff에 더한다(원본은 그대로 — 재생·출력에서만 뺌). 반환: 새 배열, 바뀐 것이 없으면 null
+  function deleteSelection(clips, ids, chans = {}) {
+    let n = 0;
+    const out = [];
+    for (const c of clips) {
+      if (ids.has(c.id)) { n++; continue; }
+      const add = chans[c.id];
+      if (!add?.length) { out.push({ ...c }); continue; }
+      const off = [...new Set([...(c.chOff || []), ...add])].sort((x, y) => x - y);
+      if (off.length === (c.chOff || []).length) { out.push({ ...c }); continue; }
+      n++;
+      out.push({ ...c, chOff: off });
+    }
+    return n ? out : null;
+  }
+  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims, clipsInSpan, deleteSelection };
 })();

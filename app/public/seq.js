@@ -35,9 +35,17 @@
   // ---------------------------------------------------------------- 시퀀스 상태 + 되돌리기
   // tIn/tOut = 타임라인 I/O(끝 포함, D-136), markers = 시퀀스 마커(타임라인 프레임), board = 복사한 클립, ovr = 덮어쓰기 모드,
   // rate = 앞으로 재생 배속(L), rev = 거꾸로 재생(J), range = 구간 재생 { a, b, loop }, prevView = 바로 전 시간 축(Ctrl+U)
+  let graphReady = false; // 모니터 소리 연결(ensureGraph)이 끝났는가
   const IO0 = store.get('nrs.seqio', {});
   const Q = { clips: store.get('nrs.seq', []), sel: null, t: 0, undo: [], redo: [], zoom: 1, scroll: 0, maxZoom: 20000, src: null, srcIn: null, srcOut: null, mon: 'tl', playing: false,
     tIn: IO0.in ?? null, tOut: IO0.out ?? null, markers: store.get('nrs.seqmarks', []), board: null, ovr: false, rate: 1, rev: null, range: null, prevView: null };
+  // 여러 개 고르기(D-143): pick = 통째로 고른 클립 id(끌어서·Ctrl+클릭), pickCh = 채널만 고른 것 'id:채널'(Ctrl+클릭·음성 줄 끌기).
+  // Q.sel(속성 패널·복구 열기·단축키가 쓰는 클립 하나)을 다른 코드가 바꾸면 여러 개 고른 것은 풀린다 — keepPick 동안만 그대로
+  Q.pick = new Set(); Q.pickCh = new Set();
+  let selId = null, keepPick = false;
+  Object.defineProperty(Q, 'sel', { get: () => selId, set: (v) => { selId = v; if (!keepPick) { Q.pick.clear(); Q.pickCh.clear(); } }, enumerable: true });
+  const withPick = (fn) => { keepPick = true; try { fn(); } finally { keepPick = false; } };
+  const picked = (id) => (Q.pick.size || Q.pickCh.size ? Q.pick.has(id) : id === Q.sel); // 통째로 고른 클립인가
   const saveIO = () => store.set('nrs.seqio', { in: Q.tIn, out: Q.tOut });
   const saveMarks = () => store.set('nrs.seqmarks', Q.markers);
   let nextId = Math.max(0, ...Q.clips.map((c) => c.id || 0)) + 1;
@@ -98,13 +106,20 @@
     Q.sel = b.id;
     changed();
   }
+  // Delete(D-143): 통째로 고른 클립은 지우고 뒤를 당긴다, 채널만 고른 것은 그 클립에서 그 채널만 뺀다(clip.chOff). 되돌리기 한 번
   function deleteSel() {
-    const i = Q.clips.findIndex((c) => c.id === Q.sel);
-    if (i < 0) return;
+    const ids = new Set(Q.pick.size ? Q.pick : Q.sel != null && !Q.pickCh.size ? [Q.sel] : []);
+    const chans = {};
+    for (const k of Q.pickCh) { const [id, ch] = k.split(':').map(Number); if (!ids.has(id)) (chans[id] ||= []).push(ch); }
+    const first = Q.clips.findIndex((c) => ids.has(c.id) || chans[c.id]);
+    const r = O.deleteSelection(Q.clips, ids, chans);
+    if (!r) return;
     commit('delete');
-    Q.clips.splice(i, 1);
-    Q.sel = Q.clips[Math.min(i, Q.clips.length - 1)]?.id ?? null;
+    Q.clips = r;
+    const nc = Object.values(chans).reduce((s, a) => s + a.length, 0);
+    Q.sel = ids.size ? Q.clips[Math.min(first, Q.clips.length - 1)]?.id ?? null : Q.sel; // 고른 것을 모두 푼다
     changed();
+    msg([ids.size && `클립 ${ids.size}개를 지웠습니다(뒤를 당김)`, nc && `채널 ${nc}개를 뺐습니다(원본은 그대로)`].filter(Boolean).join(' · ') + '. Ctrl+Z로 되돌립니다.');
   }
   window.seqSelectedShot = () => Q.clips.find((c) => c.id === Q.sel)?.name || null;
   // range = 구간 복구 결과의 샷 프레임 [in, out) — 그 안에 다 들어가는 클립만 센다
@@ -136,7 +151,7 @@
     changed();
   };
   // 출력 전에 서버에 시퀀스를 넘겨 MLT를 만든다
-  window.seqBuild = () => api('/api/sequence/build', { clips: Q.clips.map((c) => ({ name: c.name, kind: c.kind, in: c.in, out: c.out, restored: c.restored })), tracks: T });
+  window.seqBuild = () => api('/api/sequence/build', { clips: Q.clips.map((c) => ({ name: c.name, kind: c.kind, in: c.in, out: c.out, restored: c.restored, ...(c.chOff?.length && { chOff: c.chOff }) })), tracks: T });
   // 빈이 바뀌면 없는 샷의 클립을 알린다(지우지 않음)
   window.seqOnCard = () => {
     const missing = Q.clips.filter((c) => !shotOf(c.name)).length;
@@ -505,6 +520,7 @@
     return c.getContext('2d');
   }
   let dropAt = null; // 끌어 놓기·이동 중 삽입 위치(클립 번호)
+  let marquee = null; // 끌어서 고르는 중의 네모 { x0, y0, x1, y1 }(캔버스 좌표, D-143)
   let headsHtml = '';
   function draw() {
     TimelineView.sync('seq', Q, viewTotal());
@@ -547,24 +563,35 @@
       s += len(cl);
       if (x1 < 0 || x0 > W) return;
       const missing = !shotOf(cl.name);
-      const sel = cl.id === Q.sel;
+      const sel = picked(cl.id);
       for (const r of rows.slice(1)) {
-        const top = r.y + 2, hh = r.h - 5;
+        const top = r.y + 2, hh = r.h - 5, w = Math.max(1, x1 - x0 - 1);
+        // 음성 줄에는 글자를 쓰지 않는다(D-143 — 채널 상태는 색으로: 음소거 = 누런색, 삭제·뺀 채널 = 빈칸에 점선, 채널 없음 = 빈칸)
+        const absent = r.k !== 'V1' && r.ch >= chOf(cl);
+        const cut = r.k !== 'V1' && !absent && (cl.chOff?.includes(r.ch) || T.off[r.ch]);
+        const chSel = r.k !== 'V1' && Q.pickCh.has(`${cl.id}:${r.ch}`);
         if (r.k === 'V1') g.fillStyle = missing ? '#5a2020' : cl.restored ? '#1f6f62' : cl.kind === 'sync' ? '#1d4f73' : '#17405a';
-        else g.fillStyle = missing ? '#4a2020' : r.ch >= chOf(cl) ? '#0b111b' : T.off[r.ch] ? '#1a2230' : T.mute[r.ch] ? '#3a3424' : cl.kind === 'sync' ? '#13403c' : '#10302f';
-        g.fillRect(x0 + 0.5, top, Math.max(1, x1 - x0 - 1), hh);
-        if (sel) { g.strokeStyle = '#ebebeb'; g.lineWidth = 1.5; g.strokeRect(x0 + 1, top + 0.5, Math.max(1, x1 - x0 - 2), hh - 1); }
-        g.save(); g.beginPath(); g.rect(x0, top, Math.max(0, x1 - x0 - 2), hh); g.clip();
-        g.fillStyle = '#e6e6e6'; g.font = '12px "Malgun Gothic", sans-serif';
+        else g.fillStyle = absent || cut ? '#0b111b' : missing ? '#4a2020' : chSel ? '#2d6f68' : T.mute[r.ch] ? '#3a3424' : cl.kind === 'sync' ? '#13403c' : '#10302f';
+        g.fillRect(x0 + 0.5, top, w, hh);
+        if (cut) { g.save(); g.setLineDash([3, 3]); g.strokeStyle = '#3a4656'; g.lineWidth = 1; g.strokeRect(x0 + 1.5, top + 0.5, Math.max(1, w - 2), hh - 1); g.restore(); }
+        if (sel || chSel) { g.strokeStyle = '#ebebeb'; g.lineWidth = 1.5; g.strokeRect(x0 + 1, top + 0.5, Math.max(1, x1 - x0 - 2), hh - 1); }
         if (r.k === 'V1') {
+          g.save(); g.beginPath(); g.rect(x0, top, Math.max(0, x1 - x0 - 2), hh); g.clip();
+          g.fillStyle = '#e6e6e6'; g.font = '12px "Malgun Gothic", sans-serif';
           const im = icon(cl.name);
           if (im.complete && im.naturalWidth) g.drawImage(im, x0 + 2, top + 14, (im.naturalWidth / im.naturalHeight) * (hh - 16), hh - 16);
           g.fillText(`${i + 1}. ${cl.label}${cl.kind === 'sync' ? ' (싱크)' : ''}${cl.restored ? ' · 복구 결과' : ''}`, x0 + 4, top + 10);
-        } else if (r.ch >= chOf(cl)) { g.fillStyle = '#5d6b7e'; g.fillText(`CH${r.ch + 1} 없음`, x0 + 4, top + Math.min(12, hh - 3)); }
-        else g.fillText(`CH${r.ch + 1}${T.off[r.ch] ? ' · 삭제됨' : T.mute[r.ch] ? ' · 음소거' : ''}`, x0 + 4, top + Math.min(12, hh - 3));
-        g.restore();
+          g.restore();
+        }
       }
     });
+    // 끌어서 고르는 네모(D-143)
+    if (marquee) {
+      const a = Math.min(marquee.x0, marquee.x1), b = Math.min(marquee.y0, marquee.y1);
+      g.fillStyle = 'rgba(88,149,236,.15)'; g.fillRect(a, b, Math.abs(marquee.x1 - marquee.x0), Math.abs(marquee.y1 - marquee.y0));
+      g.strokeStyle = '#5895ec'; g.lineWidth = 1; g.strokeRect(a + 0.5, b + 0.5, Math.abs(marquee.x1 - marquee.x0), Math.abs(marquee.y1 - marquee.y0));
+    }
+    if (graphReady) applyMonitorGains(); // 지금 클립에서 뺀 채널(D-143)은 모니터에서도 끈다(소리 연결 뒤에만 — 처음 그리기는 그보다 먼저다)
     drawShake(g, rows, W); // 앞뒤 흔들림 제안(D-142): 잘릴 부분 빗금, 짧아지는 클립 주황
     // 타임라인 I/O(눈금자에 띠, 끝 포함)와 시퀀스 마커(D-136)
     if (Q.tIn != null || Q.tOut != null) {
@@ -605,7 +632,8 @@
     const d = tc(n);
     if ($('monDur').textContent !== d) $('monDur').textContent = d;
     const i = Q.clips.findIndex((x) => x.id === Q.sel), c = Q.clips[i];
-    const html = c ? [['클립', `${i + 1}. ${esc(c.label)} (${esc(c.name)})`], ['분류', c.kind === 'sync' ? '싱크' : '스케치'], ['소스 구간', `${tc(c.in)} ~ ${tc(c.out)}`], ['길이', `${tc(len(c))} (${len(c)}프레임)`], ['타임라인 위치', tc(startOf(i))], ['재생 미디어', c.restored ? '복구 결과(원본은 그대로)' : '원본 프록시']].map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join('') : '<div>—</div><div class="faint">타임라인에서 클립을 누르세요.</div>';
+    const many = Q.pick.size > 1 || Q.pickCh.size ? `<div>고른 것</div><div>클립 ${Q.pick.size}개${Q.pickCh.size ? ` · 채널 ${Q.pickCh.size}개` : ''} — Delete로 지움</div>` : '';
+    const html = many + (c ? [['클립', `${i + 1}. ${esc(c.label)} (${esc(c.name)})`], ['분류', c.kind === 'sync' ? '싱크' : '스케치'], ['소스 구간', `${tc(c.in)} ~ ${tc(c.out)}`], ['길이', `${tc(len(c))} (${len(c)}프레임)`], ['타임라인 위치', tc(startOf(i))], ['재생 미디어', c.restored ? '복구 결과(원본은 그대로)' : '원본 프록시']].concat(c.chOff?.length ? [['뺀 채널', c.chOff.map((x) => `CH${x + 1}`).join(', ') + ' (Ctrl+Z로 되돌림)']] : []).map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join('') : '<div>—</div><div class="faint">타임라인에서 클립을 누르세요.</div>');
     if (html !== selHtml) $('seqSelInfo').innerHTML = selHtml = html;
   }
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -636,7 +664,9 @@
     if (e.buttons) return;
     const r = box.getBoundingClientRect();
     const h = hit(e.clientX - r.left, e.clientY - r.top, r.width);
-    box.style.cursor = h.zone === 'trimIn' || h.zone === 'trimOut' ? 'ew-resize' : h.zone === 'clip' ? 'grab' : 'text';
+    const row = layout(r.height).find((q) => e.clientY - r.top >= q.y && e.clientY - r.top < q.y + q.h);
+    const audio = row && row.k !== 'V1' && row.k !== 'ruler';
+    box.style.cursor = h.zone === 'trimIn' || h.zone === 'trimOut' ? 'ew-resize' : h.zone === 'clip' ? (audio ? 'cell' : 'grab') : h.zone === 'empty' ? 'crosshair' : 'text';
   });
   box.addEventListener('pointerdown', (e) => {
     const r = box.getBoundingClientRect(), W = r.width;
@@ -646,8 +676,58 @@
     if (Q.mon !== 'tl') setMon('tl');
     const scrub = (cx) => { Q.t = Math.max(0, Math.min(total() - 1, Math.round(tOf(cx - r.left, W)))); showTimelineFrame(); };
     let mv, up;
-    if (h.zone === 'ruler' || h.zone === 'empty') {
-      if (h.zone === 'empty') Q.sel = null;
+    const rows = layout(r.height), row = rows.find((q) => y >= q.y && y < q.y + q.h);
+    const onAudio = !!row && row.k !== 'V1' && row.k !== 'ruler';
+    // Ctrl+클릭(D-143): 영상 줄 = 클립 통째로 더하기/빼기, 음성 줄 = 그 클립의 그 채널만 더하기/빼기
+    if (e.ctrlKey && h.clip && row && row.k !== 'ruler') {
+      withPick(() => {
+        if (!Q.pick.size && !Q.pickCh.size && Q.sel != null) Q.pick.add(Q.sel); // 그냥 클릭으로 고른 클립은 그대로 두고 더한다
+        const id = h.clip.id;
+        if (!onAudio) {
+          if (Q.pick.has(id)) Q.pick.delete(id); else Q.pick.add(id);
+          for (const k of [...Q.pickCh]) if (k.startsWith(`${id}:`)) Q.pickCh.delete(k);
+          Q.sel = Q.pick.has(id) ? id : [...Q.pick][0] ?? null;
+        } else if (row.ch < chOf(h.clip)) {
+          const k = `${id}:${row.ch}`;
+          Q.pick.delete(id);
+          if (Q.pickCh.has(k)) Q.pickCh.delete(k); else Q.pickCh.add(k);
+          Q.sel = id;
+        }
+      });
+      draw();
+      return;
+    }
+    // 빈 곳이나 음성 줄에서 끌면 네모로 고르기(D-143). 영상 줄에서 끌면 예전처럼 클립 옮기기, 가장자리는 트림. 움직이지 않으면 클릭
+    if (h.zone === 'empty' || (h.zone === 'clip' && onAudio)) {
+      const add = e.ctrlKey;
+      mv = (ev) => {
+        const x1 = ev.clientX - r.left, y1 = ev.clientY - r.top;
+        if (!marquee && Math.hypot(x1 - x, y1 - y) < 5) return;
+        marquee = { x0: x, y0: Math.max(RULER, y), x1, y1: Math.max(RULER, y1) };
+        draw();
+      };
+      up = () => {
+        if (!marquee) { // 클릭: 빈 곳 = 고른 것 풀기, 음성 줄 = 그 클립 고르기 — 재생 헤드는 그 자리로
+          if (h.zone === 'empty') Q.sel = null; else { Q.sel = h.clip.id; warmRestore(h.clip.name); }
+          scrub(e.clientX);
+          return draw();
+        }
+        const m = marquee;
+        marquee = null;
+        const idx = O.clipsInSpan(Q.clips, tOf(Math.min(m.x0, m.x1), W), tOf(Math.max(m.x0, m.x1), W));
+        const top = Math.min(m.y0, m.y1), bot = Math.max(m.y0, m.y1);
+        const hitRows = rows.filter((q) => q.k !== 'ruler' && q.y < bot && q.y + q.h > top);
+        withPick(() => {
+          if (!add) { Q.pick.clear(); Q.pickCh.clear(); }
+          else if (!Q.pick.size && !Q.pickCh.size && Q.sel != null) Q.pick.add(Q.sel);
+          if (hitRows.some((q) => q.k === 'V1')) for (const i of idx) Q.pick.add(Q.clips[i].id); // 영상 줄까지 덮으면 클립 통째로
+          else for (const i of idx) for (const q of hitRows) if (q.ch < chOf(Q.clips[i]) && !Q.pick.has(Q.clips[i].id)) Q.pickCh.add(`${Q.clips[i].id}:${q.ch}`);
+          Q.sel = idx.length ? Q.clips[idx[0]].id : Q.sel;
+        });
+        if (idx.length) msg(`클립 ${Q.pick.size}개${Q.pickCh.size ? ` · 채널 ${Q.pickCh.size}개` : ''}를 골랐습니다. Delete로 지웁니다.`);
+        draw();
+      };
+    } else if (h.zone === 'ruler') {
       scrub(e.clientX);
       mv = (ev) => scrub(ev.clientX);
     } else {
@@ -767,6 +847,7 @@
       // 미터: 음소거·비활성 이득 뒤(스피커로 나가는 그대로)를 채널마다 잰다
       window.AudioMeter?.attach('edit', actx, chGains, ['1', '2', '3', '4'], () => Q.playing);
     } catch { actx = null; }
+    graphReady = !!chGains;
     applyMonitorGains();
   }
   // 소리 연결은 첫 클릭·키에서 미리(D-137): 예전에는 처음 재생할 때 만들었는데, 재생 중인 영상의 소리를 Web Audio로 돌리면
@@ -775,7 +856,9 @@
   for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, earlyGraph, { capture: true, once: true });
   function applyMonitorGains() {
     if (!chGains) return;
-    chGains.forEach((g, c) => (g.gain.value = T.mute[c] || T.off[c] ? 0 : 1));
+    // 편집 타임라인을 볼 때는 지금 클립에서 뺀 채널(D-143)도 끈다. 소스 모니터는 트랙 상태만
+    const cut = Q.mon === 'tl' ? at(Math.min(Q.t, Math.max(0, total() - 1)))?.clip.chOff || [] : [];
+    chGains.forEach((g, c) => { const v = T.mute[c] || T.off[c] || cut.includes(c) ? 0 : 1; if (g.gain.value !== v) g.gain.value = v; });
   }
   for (const v of [...vids, srcVid]) v.addEventListener('play', () => { ensureGraph(); actx?.resume(); window.AudioMeter?.start(); });
   $('seqUndo').onclick = undo;

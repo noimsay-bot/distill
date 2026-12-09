@@ -24,7 +24,7 @@ import { hashGate } from './lib/restore_source.mjs';
 import { linkRestored, restoredPreview, restoredShot, shotsForSource } from './lib/restored_clip.mjs';
 import { DEFAULT_PRESET, checkSupported, describePreset, ffmpegCaps, finalizeArgs, finalizeMxf, presetArgs, validatePreset, verifyExport } from './lib/export_preset.mjs';
 import { sha256File } from '../engine/hash.mjs';
-import { applyChannelState, basePlan, writeShotMlt } from './lib/shotxml.mjs';
+import { applyChannelState, basePlan, writeShotMlt, clipChannels } from './lib/shotxml.mjs';
 import { emptyCandidates } from './lib/channel_presence.mjs';
 import * as voice from './lib/voice.mjs';
 
@@ -306,7 +306,7 @@ async function shotForTimeline(shot, kind, opts, front = true) {
   }
   applyChannelState(shot, plan, opts.channels, opts.channels ? await emptyCandidates(FFMPEG, shot, plan, opts.channels) : null); // D-139
   plan.limitedVideo = await Promise.all(shot.video.map((p) => avcIntraFullFile(FFPROBE, p.file).catch(() => false))); // D-138
-  return { plan, mltPath: writeShotMlt(shot, plan, shot.mltDir || shotDir(shot)) };
+  return { plan, mltPath: writeShotMlt(shot, plan, shot.mltDir || shotDir(shot), opts.tag || '') };
 }
 
 async function arrange(body) {
@@ -365,12 +365,12 @@ async function buildSequence(body) {
       if (r && !(a >= r.in && b < r.out)) throw new Error(`${i + 1}번째 클립(${a}~${b})이 복구한 구간(${r.in}~${r.out - 1}) 밖을 씁니다. 클립을 구간 안으로 줄이거나 원본으로 되돌리세요.`);
       const rs = await restoredShot(shot, c.restored, shotDir(shot), { ffmpeg: FFMPEG });
       rememberRestored(c.restored);
-      const { mltPath } = await shotForTimeline(rs, kind, { channels: body.tracks || null });
+      const { mltPath } = await shotForTimeline(rs, kind, clipChannels(body.tracks, c.chOff));
       const off = r ? (c.restored.shift ?? r.in) : 0; // 음성만 구간 결과는 0(D-119)
       items.push({ shot: { ...rs, name: `${shot.id}_r${c.restored.sha256.slice(0, 8)}` }, kind: 'sync', analysis: state.analysis[shot.id], mltPath, range: [a - off, b - off], caption: `${i + 1}. ${shot.label} (복구)` });
       continue;
     }
-    const { mltPath } = await shotForTimeline(shot, kind, { channels: body.tracks || null });
+    const { mltPath } = await shotForTimeline(shot, kind, clipChannels(body.tracks, c.chOff));
     items.push({ shot: { ...shot, name: shot.id }, kind: 'sync', analysis: state.analysis[shot.id], mltPath, range: [a, b], caption: `${i + 1}. ${shot.label}` });
   }
   const result = buildProject(items, {});

@@ -113,12 +113,23 @@ export function shotXml(shot, plan) {
   return out.join('\n');
 }
 
-export function writeShotMlt(shot, plan, dir) {
+// suffix: 같은 샷이라도 채널 배치가 다른 클립(D-143 — 클립에서 뺀 채널)은 다른 파일로
+export function writeShotMlt(shot, plan, dir, suffix = '') {
   fs.mkdirSync(dir, { recursive: true });
-  const tag = plan.voiceFile ? '_vi' : '';
+  const tag = (plan.voiceFile ? '_vi' : '') + String(suffix).replace(/[^A-Za-z0-9_-]/g, '');
   const file = path.join(dir, `${shot.id}${tag}.mlt`);
   fs.writeFileSync(file, shotXml(shot, plan));
   return file;
+}
+
+// 클립 하나의 채널 상태(D-143): 트랙 상태(A1~ 음소거·삭제) + 그 클립에서만 뺀 채널(chOff — 트랙 삭제와 같게 배치에서 뺀다).
+// 뺀 채널이 있으면 샷 MLT 파일 이름을 달리한다(같은 샷의 다른 클립과 겹쳐 쓰지 않게)
+export function clipChannels(tracks, chOff) {
+  const cut = Array.isArray(chOff) ? [...new Set(chOff.map(Number).filter((x) => Number.isInteger(x) && x >= 0 && x < 64))].sort((x, y) => x - y) : [];
+  if (!cut.length) return { channels: tracks || null };
+  const n = Math.max(cut[cut.length - 1] + 1, tracks?.off?.length || 0, tracks?.mute?.length || 0);
+  const off = Array.from({ length: n }, (_, c) => !!tracks?.off?.[c] || cut.includes(c));
+  return { channels: { mute: tracks?.mute || [], off }, tag: `_x${cut.join('-')}` };
 }
 
 // 편집 타임라인의 채널 상태(A1~A4): off = 비활성(배치에서 빼고 같은 역할의 다른 채널로 대신), mute = 음소거(자리는 두고 무음)

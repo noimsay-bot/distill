@@ -127,3 +127,21 @@ test('SEQ-9 앞뒤 흔들림 일괄 적용: in/out만 바꾸고 뒤를 당김, �
   assert.equal(O.applyEdgeTrims(c, { 1: { in: 0, out: 9 } }), null, '바뀐 것 없음');
   assert.equal(O.applyEdgeTrims(c, { 1: { in: 8, out: 3 } }), null, '거꾸로 된 구간은 무시');
 });
+
+test('SEQ-10 여러 개 고르기·지우기(D-143): 구간에 걸친 클립, 클립 통째로 지우면 뒤를 당김, 채널만 빼면 그 클립에만 chOff', () => {
+  const c = base(); // a0~9(10f), b100~119(20f), c0~4(5f) → 0~10, 10~30, 30~35
+  assert.deepEqual(plain(O.clipsInSpan(c, 5, 12)), [0, 1]);
+  assert.deepEqual(plain(O.clipsInSpan(c, 31, 12)), [1, 2], '거꾸로 끌어도 같음');
+  assert.deepEqual(plain(O.clipsInSpan(c, 10, 10)), [], '폭 0이면 없음');
+  const r = O.deleteSelection(c, new Set([1, 3]));
+  assert.deepEqual(plain(r.map((x) => x.id)), [2]);
+  assert.equal(O.total(r), 20, '지운 만큼 당김(빈틈 없음)');
+  const ch = O.deleteSelection(c, new Set(), { 2: [2, 0], 3: [1] });
+  assert.deepEqual(plain(ch.map((x) => x.chOff || null)), [null, [0, 2], [1]]);
+  assert.equal(O.total(ch), O.total(c), '채널만 빼면 길이 그대로');
+  assert.deepEqual(plain(c), plain(base()), '받은 배열은 그대로');
+  assert.equal(O.deleteSelection(ch, new Set(), { 2: [0] }), null, '이미 뺀 채널은 바뀐 것 없음');
+  const both = O.deleteSelection(c, new Set([2]), { 2: [1], 3: [3] });
+  assert.deepEqual(plain(both.map((x) => [x.id, x.chOff || null])), [[1, null], [3, [3]]]);
+  assert.equal(O.joinAt([{ ...c[0], out: 4 }, { ...c[0], id: 9, in: 5, chOff: [1] }], 5), null, '뺀 채널이 다르면 합치지 않음');
+});
