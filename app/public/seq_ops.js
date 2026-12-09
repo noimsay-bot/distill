@@ -106,5 +106,30 @@ window.SeqOps = (() => {
   }
   // 클립 i의 타임라인 구간 [시작, 끝 프레임](끝 포함 — I/O와 같은 규칙)
   const clipSpan = (clips, i) => { const s = startOf(clips, i); return [s, s + len(clips[i]) - 1]; };
-  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan };
+  // 앞뒤 흔들림 제안(D-142)을 클립 하나에 맞춘다. prop = 샷의 제안 { head: { frames }, tail: { frames } }(샷 처음·끝에서 뺄 프레임 수),
+  // frames = 샷 프레임 수. 클립이 샷 처음(끝)의 흔들린 부분을 담고 있을 때만 그쪽을 자른다 — 이미 더 잘랐거나 나눈 뒤쪽 조각이면 그대로.
+  // 반환 { in, out, cutIn, cutOut, remain } 또는 null(자를 것 없음, 또는 클립 전체가 흔들린 부분 안)
+  function edgeTrimFor(c, prop, frames) {
+    if (!prop || !(frames > 0)) return null;
+    let a = c.in, b = c.out;
+    if (prop.head?.frames > 0 && c.in < prop.head.frames) a = prop.head.frames;
+    if (prop.tail?.frames > 0 && c.out > frames - 1 - prop.tail.frames) b = frames - 1 - prop.tail.frames;
+    if ((a === c.in && b === c.out) || a > b) return null;
+    return { in: a, out: b, cutIn: a - c.in, cutOut: c.out - b, remain: b - a + 1 };
+  }
+  // 고른 클립들의 in/out을 한꺼번에 바꾼다(리플 — 뒤 클립은 저절로 당겨짐). trims = { 클립 id: { in, out } }.
+  // 클립을 늘리지 않는다(원래 구간 안으로만). 반환: 새 배열, 바뀐 것이 없으면 null
+  function applyEdgeTrims(clips, trims) {
+    let n = 0;
+    const out = clips.map((c) => {
+      const t = trims[c.id];
+      if (!t) return { ...c };
+      const a = Math.max(c.in, Math.round(t.in)), b = Math.min(c.out, Math.round(t.out));
+      if (!(a <= b) || (a === c.in && b === c.out)) return { ...c };
+      n++;
+      return { ...c, in: a, out: b };
+    });
+    return n ? out : null;
+  }
+  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims };
 })();

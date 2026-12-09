@@ -100,3 +100,30 @@ test('SEQ-7 I/O를 클립에 맞추기(Z): 끝 포함 구간', () => {
   assert.equal(O.indexAt(c, 10), 1);
   assert.equal(O.indexAt(c, 35), 3);
 });
+
+test('SEQ-8 앞뒤 흔들림 제안(D-142): 샷 처음·끝을 담은 클립만, 이미 더 잘랐거나 나눈 조각은 그쪽을 건드리지 않음', () => {
+  const prop = { head: { frames: 20 }, tail: { frames: 10 } }; // 샷 100프레임: 0~19, 90~99가 흔들림
+  assert.deepEqual(plain(O.edgeTrimFor({ id: 1, in: 0, out: 99 }, prop, 100)), { in: 20, out: 89, cutIn: 20, cutOut: 10, remain: 70 });
+  assert.deepEqual(plain(O.edgeTrimFor({ id: 1, in: 5, out: 95 }, prop, 100)), { in: 20, out: 89, cutIn: 15, cutOut: 6, remain: 70 });
+  assert.equal(O.edgeTrimFor({ id: 1, in: 30, out: 80 }, prop, 100), null, '이미 더 잘랐음');
+  // 둘로 나눈 샷: 앞 조각은 앞만, 뒤 조각은 뒤만
+  assert.deepEqual(plain(O.edgeTrimFor({ id: 1, in: 0, out: 49 }, prop, 100)), { in: 20, out: 49, cutIn: 20, cutOut: 0, remain: 30 });
+  assert.deepEqual(plain(O.edgeTrimFor({ id: 2, in: 50, out: 99 }, prop, 100)), { in: 50, out: 89, cutIn: 0, cutOut: 10, remain: 40 });
+  assert.equal(O.edgeTrimFor({ id: 1, in: 0, out: 15 }, prop, 100), null, '클립 전체가 흔들린 부분 안 — 지우지 않음');
+  assert.equal(O.edgeTrimFor({ id: 1, in: 0, out: 99 }, { head: null, tail: null }, 100), null);
+  assert.equal(O.edgeTrimFor({ id: 1, in: 0, out: 99 }, null, 100), null);
+});
+
+test('SEQ-9 앞뒤 흔들림 일괄 적용: in/out만 바꾸고 뒤를 당김, 늘리지 않음, 다른 클립·순서·id 그대로', () => {
+  const c = base(); // a0~9, b100~119, c0~4
+  const r = O.applyEdgeTrims(c, { 1: { in: 2, out: 9 }, 2: { in: 100, out: 115 } });
+  assert.deepEqual(frames(r), [...frames([{ name: 'a', in: 2, out: 9 }, { name: 'b', in: 100, out: 115 }]), ...frames([c[2]])]);
+  assert.equal(O.total(r), O.total(c) - 2 - 4, '줄어든 만큼 뒤가 당겨짐(빈틈 없음)');
+  assert.deepEqual(r.map((x) => x.id), [1, 2, 3]);
+  assert.deepEqual(plain(c), plain(base()), '받은 배열은 그대로');
+  const wide = O.applyEdgeTrims(c, { 1: { in: -5, out: 50 }, 3: { in: 1, out: 3 } });
+  assert.deepEqual(plain(wide[0]), plain(c[0]), '원래 구간 밖으로는 늘리지 않음');
+  assert.deepEqual([wide[2].in, wide[2].out], [1, 3]);
+  assert.equal(O.applyEdgeTrims(c, { 1: { in: 0, out: 9 } }), null, '바뀐 것 없음');
+  assert.equal(O.applyEdgeTrims(c, { 1: { in: 8, out: 3 } }), null, '거꾸로 된 구간은 무시');
+});

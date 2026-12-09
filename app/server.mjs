@@ -19,6 +19,7 @@ import { listDir, listRoots } from './lib/folder_tree.mjs';
 import { DATA_DIR, FFMPEG, FFPROBE, MELT, SETTINGS_FILE, SHOTCUT, SHOTCUT_DIR } from './lib/paths.mjs';
 import { buildProject, exportXdcam } from './lib/project.mjs';
 import { createRestoreService } from './lib/restore_api.mjs';
+import { createEdgeShakeService } from './lib/edge_shake_api.mjs';
 import { hashGate } from './lib/restore_source.mjs';
 import { linkRestored, restoredPreview, restoredShot, shotsForSource } from './lib/restored_clip.mjs';
 import { DEFAULT_PRESET, checkSupported, describePreset, ffmpegCaps, finalizeArgs, finalizeMxf, presetArgs, validatePreset, verifyExport } from './lib/export_preset.mjs';
@@ -611,6 +612,9 @@ function sendFileRange(req, res, file, type) {
 // 화면의 '종료'(작업 저장/초기화 뒤): 응답을 보낸 다음 서버를 끈다
 const restoreApi = createRestoreService({ workDir: DATA_DIR, getShot: (name) => state.lib?.shot(name) || null, onExit: () => setTimeout(() => process.exit(0), 100) });
 
+// 편집 타임라인의 앞뒤 흔들림 찾기(D-142). 화면이 구간을 기다리는 동안은 쉰다
+const edgeShake = createEdgeShakeService({ getShot: (name) => state.lib?.shot(name) || null, shotDir, quiet: () => screenQuiet(5000) });
+
 const exportView = () => state.exportJob && { ...state.exportJob, proc: undefined, abort: undefined };
 
 const server = http.createServer(async (req, res) => {
@@ -670,6 +674,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/arrange' && req.method === 'POST') return send(res, 200, await arrange(await readBody(req)));
     if (p === '/api/sequence/build' && req.method === 'POST') return send(res, 200, await buildSequence(await readBody(req)));
+    if (p.startsWith('/api/sequence/edge-shake/') && req.method === 'POST') { const r = await edgeShake.route(p, await readBody(req)); if (r) return send(res, 200, r); }
     if (p === '/api/sequence/restored' && req.method === 'POST') return send(res, 200, await linkRestoredClip(await readBody(req)));
     // 파일로 연 복구 작업의 원본 → 그 파일 하나로 된 빈 샷 이름들(타임라인 클립에 넣을 대상 찾기)
     if (p === '/api/sequence/shots-for-file' && req.method === 'POST') return send(res, 200, { names: shotsForSource(state.lib?.shots || [], (await readBody(req)).file).map((s) => s.id) });

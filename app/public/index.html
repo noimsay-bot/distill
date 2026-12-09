@@ -167,6 +167,20 @@ body.mode-edit[data-mon="src"] #pMonitor, body.mode-edit:not([data-mon="src"]) #
 .selcard { border: 1px solid var(--separator); border-radius: 8px; padding: 10px; background: var(--control-well); }
 .bigbtn { display: flex; width: 100%; justify-content: center; gap: 8px; margin-top: 10px; padding: 10px; border-radius: 8px; border: 0; background: #4fd1c5; color: #062320; font-weight: 800; cursor: pointer; font-size: 13px; }
 .bigbtn:disabled { opacity: .4; cursor: default; }
+#palShake .shk-status { font-size: 12px; color: var(--text-dim); margin-top: 6px; }
+#palShake .shk-opts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 11px; color: var(--text-faint); }
+#palShake .shk-opts input { width: 46px; }
+#palShake .shk-acts { display: flex; gap: 6px; }
+#palShake .shk-acts .bigbtn { margin-top: 8px; padding: 7px; font-size: 12px; }
+#palShake .shk-list { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.shk-row { border: 1px solid var(--button-border); border-left: 4px solid #e5484d; border-radius: 6px; padding: 5px 6px; font-size: 11px; cursor: pointer; }
+.shk-row.short { border-left-color: #f0a030; background: rgba(240,160,48,.08); }
+.shk-row.note { border-left-color: #5d6b7e; cursor: default; }
+.shk-row .t { display: flex; gap: 6px; align-items: center; font-weight: 600; color: var(--text); }
+.shk-row .t .grow { flex: 1; }
+.shk-row .d { color: var(--text-dim); margin-top: 2px; }
+.shk-row.short .rem { color: #f0a030; font-weight: 700; }
+.shk-row button { font-size: 11px; padding: 1px 6px; }
 .bigbtn.sub { background: var(--control-surface); color: var(--text); border: 1px solid var(--button-border); font-weight: 600; }
 
 /* ---- 아래: 도구 줄 · 타임라인 · 미터 ---- */
@@ -556,8 +570,25 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
         </div>
       </section>
       <section class="fc-panel only-edit" id="pPalette">
-        <div class="fc-tabs"><span class="tab on">고른 클립</span></div>
-        <div class="fc-body">
+        <div class="fc-tabs"><button class="tab on" id="palTabSel" type="button">고른 클립</button><button class="tab" id="palTabShake" type="button" title="클립 앞뒤의 녹화 시작·멈춤 흔들림을 잘라 내자는 제안(D-142)">앞뒤 흔들림</button></div>
+        <div class="fc-body" id="palShake" hidden>
+          <div class="shk-top">
+            <button class="bigbtn sub" id="shkFind" type="button" title="타임라인의 모든 클립(In~Out이 있으면 그 안의 클립)의 처음·끝을 재서 자를 길이를 제안합니다. 원본은 바꾸지 않습니다">〰 앞뒤 흔들림 찾기</button>
+            <div class="shk-status" id="shkStatus">아직 찾지 않았습니다.</div>
+            <div class="shk-opts">
+              <label title="문턱 = 이 클립의 고요한 수준 × 이 값. 작을수록 작은 흔들림도 찾습니다">민감도 <input id="shkSens" type="number" min="1.5" max="10" step="0.5" value="3"></label>
+              <label title="한쪽에서 자를 수 있는 가장 긴 길이(초)">최대 <input id="shkMax" type="number" min="0.2" max="5" step="0.1" value="2">초</label>
+              <label title="자른 뒤 이보다 짧은 클립은 주황으로 표시합니다(제안은 합니다)">짧음 <input id="shkShort" type="number" min="0" max="30" step="0.5" value="3">초</label>
+            </div>
+            <div class="shk-acts">
+              <button class="bigbtn" id="shkAcceptAll" type="button" disabled title="체크한 제안을 한꺼번에 자릅니다. 뒤 클립을 당겨 빈틈을 없애고, Ctrl+Z 한 번에 모두 되돌립니다">체크한 것 모두 수락</button>
+              <button class="bigbtn sub" id="shkRejectAll" type="button" disabled>모두 거절</button>
+            </div>
+          </div>
+          <div class="shk-list" id="shkList"></div>
+          <div class="hint">붉은 빗금 = 잘릴 부분. <span style="color:#f0a030">주황</span> = 자르면 짧아지는 클립이니 꼭 확인하세요. 측정만 하며 화면을 만들거나 고치지 않습니다.</div>
+        </div>
+        <div class="fc-body" id="palSel">
           <div class="selcard">
             <div class="kv" id="seqSelInfo"><div>—</div><div class="faint">타임라인에서 클립을 고르세요.</div></div>
           </div>
@@ -580,6 +611,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           <button class="tbtn only-edit" id="seqRedo" title="다시 실행 (Ctrl+Y)">↷ 다시</button>
           <button class="tbtn only-edit" id="seqEditMode" title="소스·복사한 클립을 넣는 방식: 끼워 넣기(뒤를 밂) / 덮어쓰기 (Insert 키)">끼워 넣기</button>
           <button class="tbtn only-edit" id="seqKeysBtn" title="EDIUS 단축키 목록">⌨ 단축키</button>
+          <button class="tbtn only-edit" id="seqShake" title="클립 앞뒤 흔들림 찾기 — 녹화 시작·멈춤 때 흔들린 부분을 잘라 내자고 제안합니다(수락해야 자릅니다)">〰 앞뒤 흔들림</button>
           <button class="tbtn only-edit" id="seqMonQ" title="모니터 화질: 카메라 프록시(가벼움) / 원본(P2 카드 원본 AVC-Intra를 다시 압축하지 않고 그대로 — 선명하고 어느 프레임이든 바로 보임)">화질: 프록시</button>
           <span class="tsep only-edit"></span>
           <button class="tbtn only-edit primary" id="seqRestore" title="선택 클립을 복구 화면에서 열기">✦ 복구 열기</button>

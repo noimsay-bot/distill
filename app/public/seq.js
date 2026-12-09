@@ -74,6 +74,7 @@
     $('seqInfo').textContent = `${Q.clips.length}개 · ${tc(total())}`;
     $('exportBtn').disabled = !Q.clips.length;
     window.binOnTimeline?.();
+    if (SK.results) renderShake();
     draw();
     if (Q.mon === 'tl' && !Q.playing) showTimelineFrame();
   }
@@ -564,6 +565,7 @@
         g.restore();
       }
     });
+    drawShake(g, rows, W); // 앞뒤 흔들림 제안(D-142): 잘릴 부분 빗금, 짧아지는 클립 주황
     // 타임라인 I/O(눈금자에 띠, 끝 포함)와 시퀀스 마커(D-136)
     if (Q.tIn != null || Q.tOut != null) {
       const a = xOf(Q.tIn ?? 0, W), b = xOf((Q.tOut ?? total() - 1) + 1, W);
@@ -814,6 +816,177 @@
   const curPos = () => (Q.mon === 'tl' ? Q.t : srcFrame());
   const selIndex = () => Q.clips.findIndex((c) => c.id === Q.sel);
   const SEC = Math.round(FPS);
+  // ---------------------------------------------------------------- 앞뒤 흔들림 자동 컷 제안(D-142)
+  // 서버가 샷마다 처음·끝을 재서(측정만) 뺄 프레임 수를 제안한다. 여기서는 그 제안을 지금 클립 in/out에 맞춰 보이고,
+  // 사용자가 수락한 것만 in/out을 바꾼다(edit 한 번 = 리플로 뒤를 당기고 Ctrl+Z 한 번에 되돌림). 원본은 바뀌지 않는다.
+  // 자르면 짧아지는(minRemainSec 미만) 클립도 제안하고 체크도 해 두되(사용자 결정 — 일괄 수락에 함께), 주황으로 따로 보인다.
+  const SK = { results: null, names: [], rejected: new Set(), unchecked: new Set(), job: null, poll: 0, err: '',
+    opts: { sensitivity: 3, maxCutSec: 2, minRemainSec: 3, ...store.get('nrs.shkopts', {}) } };
+  const KIND = { shake: '흔들림', move: '카메라 움직임' };
+  const kindText = (side, x) => `${x.kind === 'move' ? (side === 'head' ? '처음에 카메라 움직임' : '끝에서 카메라 움직임') : KIND[x.kind] || x.kind}${x.longer ? ' · 더 길 수 있음' : ''}`;
+  const secText = (f) => `${(f / FPS).toFixed(2)}초`;
+  // 지금 타임라인 클립에 맞춘 제안들(거절한 것 빼고). start = 클립의 타임라인 시작
+  function shakeProps() {
+    if (!SK.results) return [];
+    const minRemain = Math.round(SK.opts.minRemainSec * FPS), list = [];
+    let s = 0;
+    Q.clips.forEach((c, i) => {
+      const start = s, r = SK.results[c.name];
+      s += len(c);
+      if (!r || r.pending || r.error || r.missing || SK.rejected.has(c.id)) return;
+      const t = O.edgeTrimFor(c, r, c.frames || shotOf(c.name)?.frames);
+      if (t) list.push({ c, i, start, ...t, short: t.remain < minRemain, head: t.cutIn ? r.head : null, tail: t.cutOut ? r.tail : null });
+    });
+    return list;
+  }
+  // 제안하지 않은 알림(가장자리의 긴 부드러운 움직임 = 팬일 수 있음, 클립 전체가 흔들림)과 오류
+  function shakeNotes() {
+    if (!SK.results) return [];
+    const out = [];
+    Q.clips.forEach((c, i) => {
+      const r = SK.results[c.name], fr = c.frames || shotOf(c.name)?.frames;
+      if (!r) return;
+      if (r.error) return out.push({ c, i, text: `분석하지 못함: ${r.error}` });
+      const n = r.note || {};
+      if (n.all && c.in === 0) out.push({ c, i, text: '클립 전체가 흔들립니다 — 다 자를 수는 없어 제안하지 않았습니다.' });
+      if (n.head && c.in === 0 && !r.head) out.push({ c, i, text: `처음 ${secText(n.head.frames)}: 한 방향으로 부드러운 움직임(팬·틸트일 수 있음) — 제안하지 않음` });
+      if (n.tail && c.out === fr - 1 && !r.tail) out.push({ c, i, text: `끝 ${secText(n.tail.frames)}: 한 방향으로 부드러운 움직임(팬·틸트일 수 있음) — 제안하지 않음` });
+    });
+    return out;
+  }
+  function drawShake(g, rows, W) {
+    const props = shakeProps();
+    if (!props.length) return;
+    const v = rows.find((r) => r.k === 'V1'), last = rows[rows.length - 1];
+    const top = v.y + 2, bot = last.y + last.h - 3, hh = bot - top;
+    for (const p of props) {
+      const col = p.short ? '240,160,48' : '229,72,77';
+      const seg = (a, b) => {
+        const x0 = xOf(a, W), x1 = xOf(b, W);
+        if (x1 < 0 || x0 > W) return;
+        g.save(); g.beginPath(); g.rect(x0, top, Math.max(1, x1 - x0), hh); g.clip();
+        g.fillStyle = `rgba(${col},.25)`; g.fillRect(x0, top, x1 - x0, hh);
+        g.strokeStyle = `rgba(${col},.9)`; g.lineWidth = 1; g.beginPath();
+        for (let x = x0 - hh; x < x1; x += 7) { g.moveTo(x, bot); g.lineTo(x + hh, top); }
+        g.stroke(); g.restore();
+        g.fillStyle = `rgb(${col})`; g.fillRect(Math.round(a === p.start ? x1 : x0) - 1, top, 2, hh); // 새 경계
+      };
+      if (p.cutIn) seg(p.start, p.start + p.cutIn);
+      if (p.cutOut) seg(p.start + len(p.c) - p.cutOut, p.start + len(p.c));
+      if (p.short) {
+        const x0 = xOf(p.start, W), x1 = xOf(p.start + len(p.c), W);
+        g.strokeStyle = '#f0a030'; g.lineWidth = 2; g.strokeRect(x0 + 1, v.y + 1, Math.max(1, x1 - x0 - 2), v.h - 3);
+        g.save(); g.beginPath(); g.rect(x0, v.y, Math.max(0, x1 - x0 - 2), v.h); g.clip();
+        g.font = 'bold 11px "Malgun Gothic", sans-serif'; g.fillStyle = '#f0a030';
+        g.fillText(`자른 뒤 ${(p.remain / FPS).toFixed(1)}초`, x0 + 4, v.y + v.h - 6); g.restore();
+      }
+    }
+  }
+  function renderShake() {
+    const props = shakeProps(), notes = shakeNotes();
+    const j = SK.job, running = j && !j.finished;
+    $('shkFind').textContent = running ? '■ 찾기 멈추기' : SK.results ? '〰 다시 찾기' : '〰 앞뒤 흔들림 찾기';
+    const checked = props.filter((p) => !SK.unchecked.has(p.c.id));
+    $('shkAcceptAll').disabled = !checked.length;
+    $('shkAcceptAll').textContent = `체크한 것 모두 수락 (${checked.length})`;
+    $('shkRejectAll').disabled = !props.length;
+    const shorts = props.filter((p) => p.short).length;
+    $('shkStatus').textContent = SK.err ? SK.err
+      : running ? `찾는 중… ${j.done}/${j.total}${j.failed ? ` · 실패 ${j.failed}` : ''}`
+      : !SK.results ? '아직 찾지 않았습니다.'
+      : !props.length ? `남은 제안이 없습니다.${j?.cancelled ? ' 찾기를 멈췄습니다.' : ''}`
+      : `제안 ${props.length}개${shorts ? ` (짧아지는 클립 ${shorts}개 — 주황)` : ''} · 줄어들 길이 ${secText(props.reduce((s, p) => s + p.cutIn + p.cutOut, 0))}${j?.cancelled ? ' · 찾기를 멈췄습니다' : ''}`;
+    const esc1 = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    const rows = props.map((p) => {
+      const parts = [];
+      if (p.cutIn) parts.push(`앞 −${secText(p.cutIn)} (${kindText('head', p.head)})`);
+      if (p.cutOut) parts.push(`뒤 −${secText(p.cutOut)} (${kindText('tail', p.tail)})`);
+      return `<div class="shk-row${p.short ? ' short' : ''}" data-id="${p.c.id}">
+        <div class="t"><input type="checkbox" data-chk title="일괄 수락에 넣기" ${SK.unchecked.has(p.c.id) ? '' : 'checked'}><span>${p.i + 1}. ${esc1(p.c.label)}</span><span class="grow"></span><button data-acc type="button">수락</button><button data-rej type="button">거절</button></div>
+        <div class="d">${parts.join(' · ')}</div>
+        <div class="d">남는 길이 <span class="rem">${(p.remain / FPS).toFixed(1)}초</span>${p.short ? ' — 짧아집니다. 꼭 확인하세요' : ''}
+          ${p.cutIn ? '<button data-ph type="button">앞 보기</button>' : ''}${p.cutOut ? '<button data-pt type="button">뒤 보기</button>' : ''}</div></div>`;
+    });
+    for (const n of notes) rows.push(`<div class="shk-row note"><div class="t"><span>${n.i + 1}. ${esc1(n.c.label)}</span></div><div class="d">${esc1(n.text)}</div></div>`);
+    if (SK.results && !running && !rows.length) rows.push('<div class="hint">자를 흔들림이 없습니다.</div>');
+    const html = rows.join('');
+    if ($('shkList').dataset.html !== html) { $('shkList').innerHTML = html; $('shkList').dataset.html = html; }
+  }
+  function acceptShake(ids) {
+    const trims = {};
+    for (const p of shakeProps()) if (ids.has(p.c.id)) trims[p.c.id] = { in: p.in, out: p.out };
+    const n = Object.keys(trims).length;
+    if (!n) return;
+    const before = total();
+    if (!edit('shake-trim', (cl) => O.applyEdgeTrims(cl, trims))) return;
+    if (Q.tIn != null || Q.tOut != null) { Q.tIn = Q.tOut = null; saveIO(); }
+    msg(`${n}개 클립의 앞뒤를 잘랐습니다(${secText(before - total())} 줄어듦, 뒤를 당김). Ctrl+Z 한 번에 되돌립니다.`);
+    renderShake();
+  }
+  function takeShake(r) {
+    SK.job = r.job; SK.err = '';
+    SK.results = { ...(SK.results || {}), ...r.results };
+    renderShake(); draw();
+  }
+  function pollShake() {
+    clearTimeout(SK.poll);
+    SK.poll = setTimeout(async () => {
+      try {
+        const r = await api('/api/sequence/edge-shake/state', { names: SK.names, options: SK.opts });
+        takeShake(r);
+        if (r.job && !r.job.finished) pollShake();
+      } catch (e) { SK.err = `상태를 읽지 못했습니다: ${e.message}`; renderShake(); }
+    }, 700);
+  }
+  async function findShake() {
+    if (SK.job && !SK.job.finished) { await api('/api/sequence/edge-shake/cancel', {}).catch(() => {}); return pollShake(); }
+    // 타임라인 In~Out이 있으면 그 안에 걸친 클립만, 없으면 모든 클립
+    const pick = Q.clips.filter((c, i) => { if (Q.tIn == null && Q.tOut == null) return true; const [a, b] = O.clipSpan(Q.clips, i); return b >= (Q.tIn ?? 0) && a <= (Q.tOut ?? Infinity); });
+    if (!pick.length) { SK.err = '타임라인에 클립이 없습니다.'; return renderShake(); }
+    SK.names = [...new Set(pick.map((c) => c.name))];
+    SK.results = null; SK.rejected.clear(); SK.unchecked.clear();
+    try {
+      const r = await api('/api/sequence/edge-shake/start', { names: SK.names, options: SK.opts });
+      takeShake(r);
+      if (r.job && !r.job.finished) pollShake();
+    } catch (e) { SK.err = `찾지 못했습니다: ${e.message}`; renderShake(); }
+  }
+  // 민감도·최대 길이·짧음 기준: 바꾸면 남은 측정으로 바로 다시 계산(다시 읽지 않음)
+  for (const [id, k] of [['shkSens', 'sensitivity'], ['shkMax', 'maxCutSec'], ['shkShort', 'minRemainSec']]) {
+    $(id).value = SK.opts[k];
+    $(id).onchange = async () => {
+      const v = Number($(id).value), el = $(id);
+      if (!Number.isFinite(v) || v < Number(el.min) || v > Number(el.max)) { el.value = SK.opts[k]; return msg(`${el.min}~${el.max} 사이 숫자를 넣으세요.`); }
+      SK.opts[k] = v; store.set('nrs.shkopts', SK.opts);
+      if (SK.results && SK.names.length) takeShake(await api('/api/sequence/edge-shake/state', { names: SK.names, options: SK.opts }).catch((e) => ({ results: {}, job: SK.job, error: e.message })));
+      else renderShake();
+    };
+  }
+  function palTab(which) {
+    $('palShake').hidden = which !== 'shake'; $('palSel').hidden = which === 'shake';
+    $('palTabShake').classList.toggle('on', which === 'shake'); $('palTabSel').classList.toggle('on', which !== 'shake');
+  }
+  $('palTabSel').onclick = () => palTab('sel');
+  $('palTabShake').onclick = () => { palTab('shake'); renderShake(); };
+  $('seqShake').onclick = () => { palTab('shake'); if (!(SK.job && !SK.job.finished)) findShake(); };
+  $('shkFind').onclick = findShake;
+  $('shkAcceptAll').onclick = () => acceptShake(new Set(shakeProps().filter((p) => !SK.unchecked.has(p.c.id)).map((p) => p.c.id)));
+  $('shkRejectAll').onclick = () => { for (const p of shakeProps()) SK.rejected.add(p.c.id); renderShake(); draw(); };
+  $('shkList').onclick = (e) => {
+    const row = e.target.closest('.shk-row[data-id]');
+    if (!row) return;
+    const id = Number(row.dataset.id), p = shakeProps().find((x) => x.c.id === id);
+    if (!p) return;
+    if (e.target.matches('[data-chk]')) { if (e.target.checked) SK.unchecked.delete(id); else SK.unchecked.add(id); return renderShake(); }
+    if (e.target.matches('[data-acc]')) return acceptShake(new Set([id]));
+    if (e.target.matches('[data-rej]')) { SK.rejected.add(id); renderShake(); return draw(); }
+    if (e.target.matches('[data-ph]')) return playRange(p.start, Math.min(p.start + len(p.c), p.start + p.cutIn + 2 * SEC));
+    if (e.target.matches('[data-pt]')) { const end = p.start + len(p.c); return playRange(Math.max(p.start, end - p.cutOut - 2 * SEC), end); }
+    Q.sel = id;
+    goTl(p.start + p.cutIn);
+    draw();
+  };
+
   // 소스 모니터의 I~O를 타임라인에 놓을 클립으로
   function srcItems() {
     const s = Q.src;
