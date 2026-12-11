@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { channelParams, separationChannels } from './audio.mjs';
+import { channelParams, separationActive, separationChannels } from './audio.mjs';
 import { sha256File } from './hash.mjs';
 import { decodePcm } from './pcm.mjs';
 import { EngineError, requireTool, run } from './tools.mjs';
@@ -160,7 +160,8 @@ export async function dfnSeparate(x, sr, { signal, cache = true } = {}) {
 export async function prepareSeparation(params, channels, sr, { signal } = {}) {
   const out = [];
   for (const ci of separationChannels(params, channels.length)) {
-    const engine = channelParams(params, ci).separation.engine;
+    // 소리 나누기(D-145)도 같은 엔진 출력(음성 몫)을 쓴다
+    const cp = channelParams(params, ci), engine = separationActive(cp) ? cp.separation.engine : DFN_ENGINE;
     if (engine !== DFN_ENGINE) throw new EngineError('BAD_PARAM', `지원하지 않는 분리 엔진입니다: ${engine}`, 2);
     out[ci] = await dfnSeparate(channels[ci], sr, { signal });
   }

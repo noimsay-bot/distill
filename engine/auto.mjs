@@ -2,7 +2,8 @@
 // 결과는 제안일 뿐이다: 화면에서 사용자가 보고 적용·조정한다(명세 §4 "사용자가 승인하지 않은 자동 보정 금지").
 // 값을 만드는 데 생성형 모델을 쓰지 않는다 — 신호 통계(RMS·분위수·MAD·무채색 평균)만 쓴다.
 import { blockMotion, DENOISE_ALGORITHM_V2 } from './denoise.mjs';
-import { AUDIO_ALGORITHM_V2, TONAL_N, channelPresence, tonalDepthDb, tonalPeaks, separationActive } from './audio.mjs';
+import { AUDIO_ALGORITHM_V2, TONAL_N, applyStems, channelPresence, tonalDepthDb, tonalPeaks, separationActive } from './audio.mjs';
+import { dfnSeparate } from './separation.mjs';
 import { neutralFromRgb, resolveColor, toLinear, WB_ALGORITHM_V3 } from './whitebalance.mjs';
 import { blockTotal, defaultLook } from './whitebalance_v3.mjs';
 import { EXPOSURE_ALGORITHM_V3, faceCore, maskShapeAt, pixelFormat, planesOf, rasterizeMask, refineSkinMask, resolveTransfer, TRANSFER_CURVES } from './exposure.mjs';
@@ -96,6 +97,39 @@ export async function autoAudio(src, { channels = null, maxSec = 180, current = 
     warnings: [
       ...(snr < 6 ? [{ code: 'LOW_SNR', message: '음성과 잡음 차이가 6dB 미만입니다. 강하게 줄이면 말소리도 함께 깎일 수 있습니다.' }] : []),
       ...(hiss.length ? [{ code: 'NO_INPUT_SKIPPED', message: `${hiss.map((p) => `CH${p.c + 1}`).join('·')}은 녹음된 소리가 없어(마이크 없이 일정한 잡음만) 처리할 채널에서 뺐습니다.` }] : []),
+    ],
+  };
+}
+
+// 소리 나누기 분석(D-145): 고른 채널 하나를 학습형 분리(DeepFilterNet3, 로컬)로 돌려 음성·지속 잡음·울림·나머지의 몫을 재고 시작 크기를 제안한다.
+// 엔진 출력은 캐시에 남아(입력 해시) 미리듣기·렌더가 클립 전체를 처리할 때 다시 돌리지 않는다. 엔진이 없거나 검증되지 않으면 실패(다른 방법으로 대신하지 않음 —
+// 화면이 예전 자동 복구로 돌아간다). 제안: 음성 100(그대로), 지속 잡음 10%(−20dB), 울림 30%(−10.5dB), 나머지 30% — 사람이 들어 보고 슬라이더로 고친다.
+export const STEMS_SUGGEST = Object.freeze({ voice: 100, noise: 10, reverb: 30, other: 30 });
+export async function autoStems(src, { channel = 0, maxSec = 600, signal } = {}) {
+  if (!src.metadata.has_audio) throw new EngineError('NO_AUDIO', '원본에 음성이 없습니다.', 3);
+  const dur = src.metadata.duration || 0;
+  const pcm = await decodePcm(sourceAudioPath(src), dur > maxSec ? { start: 0, end: maxSec, signal } : { signal });
+  const sr = pcm.sampleRate;
+  if (!(channel >= 0 && channel < pcm.channels.length)) throw new EngineError('BAD_PARAM', `CH${channel + 1}이 없습니다.`, 2);
+  const x = pcm.channels[channel];
+  const pres = channelPresence(x, sr);
+  if (pres.reason === 'hiss') throw new EngineError('NO_INPUT', `녹음된 소리가 없는 채널입니다(마이크 없이 일정한 잡음만 — 크기 변화 ${pres.spread_db}dB). 처리하지 않고 원본 그대로 둡니다.`, 2);
+  let peak = 0;
+  for (let i = 0; i < x.length; i++) { const v = Math.abs(x[i]); if (v > peak) peak = v; }
+  if (db(peak) < -70) throw new EngineError('NEAR_SILENT', `소리가 거의 없는 채널입니다(가장 큰 표본 ${r1(db(peak))} dBFS). 처리하지 않고 원본 그대로 둡니다.`, 2);
+  const t0 = Date.now();
+  const sep = await dfnSeparate(x, sr, { signal });
+  const a = applyStems(x, sep.d, sr, {}, { analyzeOnly: true });
+  const sh = a.stats.share_pct, sp = a.stats.speech_share_pct;
+  const name = { voice: '음성', noise: '지속 잡음', reverb: '울림', other: '나머지' };
+  return {
+    tool: 'stems',
+    params: { stems: { ...STEMS_SUGGEST }, highpass_hz: 80 },
+    measured: { share_pct: sh, speech_share_pct: sp, rt60_ms: a.stats.rt60_ms, rt60_estimated: a.stats.rt60_estimated, protected_pct: a.stats.protected_pct, speech_sec: a.stats.speech_sec, analyzed_sec: r1(x.length / sr), channel: channel + 1, engine: { ...sep.info, analysis_ms: Date.now() - t0 } },
+    explain: `CH${channel + 1} ${r1(x.length / sr)}초를 나눴습니다 — 소리 에너지의 ${Object.keys(name).map((k) => `${name[k]} ${sh[k]}%`).join(' · ')}(말하는 동안: ${Object.keys(name).map((k) => `${name[k]} ${sp[k]}%`).join(' · ')}). 울림 길이(RT60) ${a.stats.rt60_estimated ? `${a.stats.rt60_ms}ms(녹음에서 잼)` : `${a.stats.rt60_ms}ms(잴 수 있는 감쇠가 적어 기본값)`}. 엔진이 놓쳐도 또렷한 말소리 칸 ${a.stats.protected_pct}%는 음성으로 지킵니다. 시작 크기: 음성 100%·지속 잡음 10%·울림 30%·나머지 30% + 하이패스 80Hz.`,
+    warnings: [
+      ...(dur > maxSec ? [{ code: 'STEMS_PARTIAL_ANALYSIS', message: `앞 ${maxSec}초만 재서 몫을 보였습니다. 처리는 클립 전체에 합니다.` }] : []),
+      ...(sh.voice < 30 ? [{ code: 'STEMS_LITTLE_VOICE', message: '엔진이 음성으로 본 몫이 30% 미만입니다. 다른 소리를 크게 줄이면 말소리도 함께 작아질 수 있으니 들어 보고 정하세요.' }] : []),
     ],
   };
 }

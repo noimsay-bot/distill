@@ -411,8 +411,40 @@ const DYN_PARAMS = [
 ];
 const sepOf = (p) => ({ engine: 'none', strength: 0, mode: 'mask', ...(p.separation || {}) });
 // ---- 위쪽 큰 옵션(D-141): 고른 채널의 복구 켜기 · 잡음 줄이기 강도 · 잡소리 구간 · 주변 소리 남김. 세부 값은 '세부 설정'에서
+// 소리 나누기(D-145): 음성 · 지속 잡음 · 울림 · 나머지의 크기(%) — 채널마다. 자동 복구가 잰 몫(%)은 채널마다 기억해 이름 옆에 보인다
+const STEMS = [['voice', '음성'], ['noise', '지속 잡음'], ['reverb', '울림'], ['other', '나머지']];
+let stemShare = {};
+const stemDb = (v) => (v >= 100 ? '그대로' : v <= 0 ? '끔' : `${v}% · ${(20 * Math.log10(v / 100)).toFixed(0)}dB`);
+function buildStemRows() {
+  if ($('stemRows').childElementCount) return;
+  $('stemRows').innerHTML = STEMS.map(([k, name]) => `<label class="stemrow ${k}"><b>${name}<span class="sh" id="stSh_${k}"></span></b><input type="range" id="st_${k}" min="0" max="100" step="1" disabled><span class="sv" id="stV_${k}">—</span></label>`).join('');
+  for (const [k] of STEMS) $(`st_${k}`).oninput = () => {
+    const v = Number($(`st_${k}`).value);
+    $(`stV_${k}`).textContent = stemDb(v);
+    const p = effP(), sp = sepOf(p);
+    // 학습형 분리(세부 설정)와 함께 켤 수 없다 — 나누기를 쓰면 분리는 끈다
+    queueParams({ stems: { voice: 100, noise: 100, reverb: 100, other: 100, ...(p.stems || {}), [k]: v }, ...(sp.engine !== 'none' && sp.strength > 0 ? { separation: null } : {}) });
+  };
+  $('stemsReset').onclick = () => setParams({ stems: null });
+}
+function renderStems(f, p) {
+  buildStemRows();
+  const cap = S.capabilities?.separation, ok = !!f && !!cap?.available;
+  for (const [k] of STEMS) {
+    const el = $(`st_${k}`), v = p?.stems?.[k] ?? 100;
+    el.disabled = !ok;
+    if (document.activeElement !== el) el.value = v;
+    $(`stV_${k}`).textContent = f ? stemDb(v) : '—';
+    const sh = stemShare[waveCh]?.[k];
+    $(`stSh_${k}`).textContent = sh != null ? `몫 ${sh}%` : '';
+  }
+  $('stemsReset').disabled = !ok || !p?.stems;
+  $('stemsHint').textContent = !cap ? '' : !cap.available ? '분리 엔진 없음' : p?.stems && Object.values(p.stems).some((v) => v < 100) ? '켜짐' : '꺼짐(모두 100%)';
+  $('stemsHint').title = cap && !cap.available ? cap.message : '';
+}
 function renderBig(f) {
   const n = nChannels(), tag = n > 1 ? `CH${waveCh + 1} ` : '';
+  renderStems(f, f ? effP() : null);
   $('autoAudioLbl').textContent = `② ${tag}자동 복구`;
   for (const id of ['chOn', 'boStrength', 'boFindBursts', 'boBurstList']) $(id).disabled = !f;
   $('chOnLbl').textContent = `${tag}복구 켜기`;
@@ -750,7 +782,7 @@ function flushParams() { clearTimeout(timer); const p = pending; pending = {}; r
 function setParams(p) { sendFilter({ params: routeParams(p) }); }
 // 음성 채널별 설정: 채널이 둘 이상이면 강도·잡음 샘플 등은 지금 고른 채널(waveCh)에만 쓴다(channel_params[채널]).
 // 알고리즘·처리할 채널은 공통. 채널마다 다른 목소리가 들어 있는 P2 4채널을 채널별로 복구하기 위해(사용자 요청)
-const CH_KEYS = ['strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'eq', 'noise_profile', 'bypass_ranges', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'separation', 'level', 'level_target_db', 'compress', 'limit_db', 'out_gain_db', 'substitute', 'duck', 'burst'];
+const CH_KEYS = ['strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'eq', 'noise_profile', 'bypass_ranges', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'separation', 'level', 'level_target_db', 'compress', 'limit_db', 'out_gain_db', 'substitute', 'duck', 'burst', 'stems'];
 const chParams = (ch) => { const b = audioFilter()?.params || {}; return { ...b, ...(b.channel_params?.[ch] || {}) }; };
 const effP = () => (nChannels() > 1 ? chParams(waveCh) : audioFilter()?.params || {});
 function routeParams(p) {
@@ -844,7 +876,7 @@ async function makePreview(keepPos = false, range = pvRange(), now = false, quic
     // 만드는 동안에는 예전 소리를 계속 듣고, 다 되면 같은 위치에서 새 소리로 바꾼다(D-131 — 예전에는 값을 바꿀 때마다 재생이 멈췄다).
     // 위치는 화면 시각으로 잇는다 — 새 미리듣기의 시작(음성이 있는 첫 시각)이 예전과 다를 수 있다(D-081)
     const wasPlaying = playing, posT = S.preview ? S.preview.start + position() : null;
-    if (wasPlaying) { playing = false; for (const n of nodes) { try { n.s.stop(); } catch {} } nodes = null; cancelAnimationFrame(raf); }
+    if (wasPlaying) { playing = false; for (const n of nodes || []) { try { n.s.stop(); } catch {} } nodes = null; cancelAnimationFrame(raf); }
     showWin(w);
     if (!keepPos) { offset = Math.max(0, Math.min(T.t - pv.start, pv.end - pv.start)); sel = null; } else offset = Math.max(0, Math.min((posT ?? pv.start) - pv.start, pv.end - pv.start));
     $('playBtn').disabled = false;
@@ -922,7 +954,9 @@ function stop() {
   playGen++;
   dropNext();
   const was = playing;
-  if (playing) { offset = position(); nodes.forEach((n) => { try { n.s.stop(); } catch {} }); }
+  // nodes가 없을 수 있다: 이어 듣기가 클립 끝에 닿으면 rollTick이 노드를 비운 뒤 여기로 온다. 예전에는 여기서 멈춰 playing이 켜진 채 남아
+  // 그 뒤로 정지·재생·A/B 전환이 모두 먹지 않았다(D-144)
+  if (playing) { offset = position(); for (const n of nodes || []) { try { n.s.stop(); } catch {} } }
   playing = false; nodes = null;
   cancelAnimationFrame(raf);
   $('playBtn').textContent = '▶ 재생';
@@ -1550,6 +1584,36 @@ async function autoChannel(note) {
   await flushParams();
   const n = nChannels(), ch = n > 1 ? waveCh : 0, tag = n > 1 ? `CH${ch + 1} ` : '';
   const others = selectedChannels().filter((c) => c !== ch);
+  // 소리 나누기(D-145): 엔진이 있으면 이 채널을 나눠 재고 시작 크기를 넣는다. 다른 억제(잡음 감쇠·게이트·튀는 소리·톤 억제·자동 잡소리 구간)는
+  // 말소리를 깎을 수 있어 끈다 — 사람이 넣거나 고친 잡소리 구간·낮출 구간은 남긴다. 엔진이 없으면 아래 예전 방식으로
+  if (S.capabilities?.separation?.available) {
+    note.textContent = `${tag}소리를 음성·지속 잡음·울림·나머지로 나누는 중… (처음 한 번은 클립 길이의 약 ⅓이 걸립니다)`;
+    try {
+      const { suggestion: s } = await api('/api/restore/auto', { tool: 'stems', frame: F.frame, channel: ch });
+      const f = audioFilter(), cur = n > 1 ? chParams(ch) : f.params;
+      const keepB = (cur.burst?.ranges || []).filter((q) => q.auto !== true);
+      const cp = { ...s.params, strength: 0, strength_keyframes: [], wet: 100, gate: 0, declick: 0, tonal_suppress: 0, dereverb: 0, thump: 0, eq: [], separation: null, burst: keepB.length ? { ...(cur.burst || {}), ranges: keepB } : null, ...(cur.duck ? { duck: cur.duck } : {}) };
+      if (n > 1) {
+        const cps = [...(f.params.channel_params || [])];
+        while (cps.length < n) cps.push(null);
+        cps[ch] = cp;
+        await sendFilter({ enabled: true, params: { algorithm: 'nrs-spectral-attenuation-2', channel_params: cps, channels: [...others, ch].sort((a, b) => a - b) } });
+      } else await sendFilter({ enabled: true, params: { algorithm: 'nrs-spectral-attenuation-2', ...cp } });
+      stemShare[ch] = s.measured.share_pct;
+      renderAudioPanel();
+      const name = Object.fromEntries(STEMS);
+      note.innerHTML = autoNotes[ch] = `<b>${tag}소리 나누기 적용</b> — 이 채널만 나눴습니다(다른 채널은 그대로).<br>몫: ${STEMS.map(([k]) => `${name[k]} <b>${s.measured.share_pct[k]}%</b>`).join(' · ')}<br>시작 크기: 음성 100% · 지속 잡음 10% · 울림 30% · 나머지 30%. <b>위 슬라이더로 들어 보며 고르세요.</b> 잡음 감쇠·게이트·자동 잡소리 구간은 말소리를 깎을 수 있어 껐습니다${keepB.length ? `(직접 넣은 잡소리 구간 ${keepB.length}곳은 남김)` : ''}.${s.warnings.length ? '<br>' + s.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}<details class="small"><summary>잰 내용 자세히</summary>${esc(s.explain)}</details>`;
+      return;
+    } catch (e) {
+      if (['ALL_SILENT', 'NEAR_SILENT', 'NO_INPUT'].includes(e.code)) {
+        if (n > 1 && selectedChannels().includes(ch)) await sendFilter({ params: { channels: others } });
+        note.innerHTML = autoNotes[ch] = `<b>${tag}원본 그대로</b> — ${esc(e.message)}`;
+        return;
+      }
+      if (!['SEPARATION_ENGINE_MISSING', 'SEPARATION_ENGINE_UNVERIFIED'].includes(e.code)) throw e;
+      // 엔진이 없거나 검증되지 않음 → 예전 방식(아래)
+    }
+  }
   note.textContent = `${tag}잡음과 말소리를 재는 중…`;
   let s;
   try {
@@ -1625,7 +1689,7 @@ async function loadFrame(n, { seekAudio = true } = {}) {
   T.t = frameTime(F.frame);
   // 재생 중 옮기기: 보정음이 있는 자리면 그대로 이어 듣고, 아니면 그 자리부터 바로 재생하며 보정음을 새로 만든다(D-131)
   if (seekAudio && inPreview(T.t)) { if (vplay) { vplay = false; offset = T.t - S.preview.start; srcVideo.muted = true; play(); } else seek(T.t - S.preview.start); }
-  else if (seekAudio && (playing || vplay)) { const t = T.t; if (playing) { playing = false; for (const n of nodes) { try { n.s.stop(); } catch {} } nodes = null; } dropNext(); startLive(t); clearTimeout(liveTimer); liveTimer = setTimeout(() => ensurePreview(t).catch(() => {}), 120); }
+  else if (seekAudio && (playing || vplay)) { const t = T.t; if (playing) { playing = false; for (const n of nodes || []) { try { n.s.stop(); } catch {} } nodes = null; } dropNext(); startLive(t); clearTimeout(liveTimer); liveTimer = setTimeout(() => ensurePreview(t).catch(() => {}), 120); }
   $('fNum').value = F.frame;
   $('fScrub').max = Math.max(0, total - 1);
   if (!$('fScrub').dataset.drag) $('fScrub').value = F.frame;

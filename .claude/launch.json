@@ -51,6 +51,20 @@
         "LOCALAPPDATA": "C:/Users/noims/AppData/Local/Temp/claude/C--Users-noims--claude-spares-spare-wgcQTw/6779ad36-5419-49ae-abe6-6d863d958b48/scratchpad/data-before"
       },
       "port": 4331
+    },
+    {
+      "name": "stems-test",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "app/server.mjs",
+        "--no-open",
+        "--port",
+        "4332"
+      ],
+      "env": {
+        "LOCALAPPDATA": "C:/Users/Jnote/AppData/Local/Temp/claude/s/124317380199/scratchpad/data4332"
+      },
+      "port": 4332
     }
   ]
 }

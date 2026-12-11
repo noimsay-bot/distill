@@ -1,5 +1,28 @@
 # 테스트 보고서 (TEST_REPORT)
 
+## 세션 2026-12-11 (D-145) — 소리 나누기
+- `tests/stems.test.mjs` 새로 7개, 7/7 통과(합성 신호, 엔진 출력 자리에 정답·일부러 틀린 결과):
+  - STEMS-1 켜짐 판단·처리 채널·전체 문맥, 원음 혼합 0%면 엔진을 돌리지 않음.
+  - STEMS-2 모두 100이면 원본과 차 < 1e-5, 무음 → 무음, 50ms마다 원본보다 커지지 않음.
+  - STEMS-3 지속 잡음 0 → 쉼 < −12dB, 말소리 > −1dB. 나머지만 0이면 지속 잡음은 6dB 넘게 덜 줄어든다.
+  - STEMS-4 엔진이 말을 전혀 못 잡아도 말소리 > −4dB, 쉼 < −12dB.
+  - STEMS-5 합성 울림(RT60 0.6초) 꼬리 < −4dB, 말소리 > −2dB. 처음엔 꼬리 −1.8 → −2.0 → −3.1dB로 실패해 보호 판단·몫·평활을 고쳤다(D-145).
+  - STEMS-6 값 검사, STEMS-7 처리기(엔진 결과 없으면 SEPARATION_NOT_PREPARED, 분리와 함께 켜면 거부, 보고서 문구).
+- 음성 관련 11파일(stems·voice_separation·separation_speech_limit·channel_params·channel_pick·burst·out_gain·strength_keyframes·reverb_match_thump·audio_preview_cache·engine) 83/83 통과(76.7초).
+- 시험 서버(4332, 별도 LOCALAPPDATA, 카드 E: 읽기만, 내장 브라우저):
+  - 0108AJ 복구 열기 → 'CH1 자동 복구' → 몫 음성 87.1·지속 잡음 6.5·울림 3.8·나머지 2.6%, 슬라이더 100/10/30/30.
+  - 12초에서 재생 → 미리듣기 문구에 stems·'클립 전체 문맥으로 처리', A/B 키 전환, 콘솔 오류 없음.
+  - 지속 잡음 슬라이더 0 → 서버 값 noise 0·분리 null·게이트 0, 미리듣기 문구도 0.
+  - 음성만 WAV 렌더(제거 성분 포함) 8.1초. 보고서 파이프라인에 같은 stems, 원본 SHA-256 전후 같음.
+- 실제 클립 측정(임시 스크립트, 원본 읽기만): DECISIONS D-145 표.
+- 하지 않은 것: 전체 `npm test`, 귀로 듣는 확인(사용자), 배포본 시험(엔진 없음).
+
+## 세션 2026-12-11 (D-144) — 복구 화면 A/B 고장 · 말소리 보존 측정
+- `node --check app/public/restore.js` 통과.
+- 앱(4310, 실제 카드 0108AJ, 읽기만, 내장 브라우저): 고치기 전 33초부터 재생해 클립 끝에 닿자 콘솔 `TypeError: Cannot read properties of null (reading 'forEach') at stop ← rollTick`, 그 뒤 Space도 같은 오류. 고친 뒤 같은 동작에서 오류 없이 '▶ 재생'으로 멈춤. 22초에서 다시 재생 → A 키: 이득 원본 1·복구 0·제거 0, B 키: 0·1.035·0. 원본/복구 모니터 누르기도 같음.
+- 말소리 보존 측정(`engine/audio.mjs processAudio` + `engine/separation.mjs prepareSeparation`, 작업용 WAV에서 CH1, 임시 스크립트): DECISIONS D-144 표. 분리 첫 실행 11.5초, 캐시 1~2초.
+- 하지 않은 것: 전체 `npm test`(바꾼 것이 화면 스크립트 세 줄뿐), 귀로 듣는 확인(사용자).
+
 ## 세션 2026-12-09 (D-143) — 편집 타임라인 여러 개 고르기·채널만 지우기
 - `tests/seq_ops.test.mjs` SEQ-10 더해 10/10 통과: 구간에 걸친 클립 찾기(거꾸로 끌기·폭 0), 클립 지우기는 뒤를 당김, 채널만 빼면 길이 그대로·그 클립에만 chOff, 이미 뺀 채널은 바뀐 것 없음(null), 받은 배열 그대로, 뺀 채널이 다른 조각은 합치지 않음.
 - `tests/channels.test.mjs` CH-clip 더해 2/2 통과: 트랙 ✕(CH4) + 클립에서 뺀 CH1·CH3 합치기, 잘못된 번호 버림, CH1을 빼면 CH3이 음성, CH1·CH3을 모두 빼면 음성 없음, 샷 MLT 이름 `S1_x0-2.mlt`(경로 글자 제거).

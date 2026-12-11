@@ -21,7 +21,7 @@
 //   GET  /api/restore/perf                        미리보기 캐시·작업자 계측
 //   POST /api/restore/timestamps                 VFR 프레임별 재생 시각(파일 시작 기준 초)
 //   GET  /api/restore/image/(orig|orig_geom|processed|matte|<orig|processed>_<waveform|parade|vectorscope|histogram>)  orig_geom = 흔들림 보정과 같은 기하 변환만 한 원본(분할 비교용)
-//   POST /api/restore/auto     {tool, frame, channels?}  자동 복구 값 제안(audio | expo | dn | wb)
+//   POST /api/restore/auto     {tool, frame, channels?}  자동 복구 값 제안(audio | stems | expo | dn | wb)
 //   POST /api/restore/colorkey {frame, x, y}     고른 지점 색 → 색상 범위 키 제안
 //   POST /api/restore/overview                    타임라인용 전체 음성 파형 + 썸네일(표시 전용)
 //   GET  /api/restore/thumb/<n>
@@ -47,7 +47,7 @@ import { DFN_VERSION, verifyDeepFilter } from '../../engine/separation.mjs';
 import { EngineError, requireTool } from '../../engine/tools.mjs';
 import { holdSegs, screenBusy, screenQuiet } from './proxy_segments.mjs';
 import { hashGate, originSha, sha256WithProgress, shotWorkingSource, warmP2Audio } from './restore_source.mjs';
-import { autoAudio, autoDenoise, autoExposure, autoWb } from '../../engine/auto.mjs';
+import { autoAudio, autoDenoise, autoExposure, autoStems, autoWb } from '../../engine/auto.mjs';
 import { autoDefects } from '../../engine/substitute.mjs';
 import { autoSpeakers } from '../../engine/speakers.mjs';
 import { autoBursts } from '../../engine/bursts.mjs';
@@ -778,6 +778,8 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         const fx = (id) => proj.clips[0].filters.find((x) => x.id === id);
         let r;
         if (body.tool === 'audio') r = await autoAudio(proj.sources[0], { channels: Array.isArray(body.channels) ? body.channels : null, current: fx('audio_restore').params });
+        // 소리 나누기(D-145): 고른 채널 하나를 학습형 분리로 나눠 몫을 재고 시작 크기를 제안(적용은 화면에서)
+        else if (body.tool === 'stems') r = await autoStems(proj.sources[0], { channel: Math.max(0, Math.round(Number(body.channel) || 0)) });
         // 결함 구간 대체(D-123)·낮출 목소리(D-124) 제안: 구간만 돌려주고 적용은 화면에서(편집자가 고친 뒤)
         else if (body.tool === 'defects') r = await autoDefects(proj.sources[0], { channel: Number(body.channel), from: Number(body.from_channel) });
         else if (body.tool === 'speakers') r = await autoSpeakers(proj.sources[0], { channel: Number(body.channel) });

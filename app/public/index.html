@@ -151,6 +151,10 @@ body.mode-edit[data-mon="src"] #pMonitor, body.mode-edit:not([data-mon="src"]) #
 .bo-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-faint); }
 .bo-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .bigopt select { width: 100%; font-size: 13px; padding: 4px; }
+.stemrow { display: grid; grid-template-columns: 64px 1fr 88px; align-items: center; gap: 6px; font-size: 13px; margin: 2px 0; }
+.stemrow .sv { text-align: right; font-weight: 700; color: #4fd1c5; font-variant-numeric: tabular-nums; font-size: 12px; }
+.stemrow .sh { display: block; font-size: 10px; color: var(--text-faint); font-weight: 400; }
+.stemrow.voice b { color: #8fd3ff; }
 .advall { margin-top: 10px; border-top: 1px solid var(--separator); }
 .advall > summary { cursor: pointer; padding: 9px 2px; font-size: 13px; font-weight: 700; color: var(--text-dim); list-style: none; user-select: none; }
 .advall > summary::-webkit-details-marker { display: none; }
@@ -457,10 +461,14 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
         <div class="vt on" data-tab="audio">
           <div class="chpick"><div class="chpick-h"><b>① 채널 고르기</b><span class="hint">고른 채널만 들립니다 — 나머지 채널은 소리 꺼짐</span></div>
             <div class="chbig" id="chBig"></div></div>
-          <button class="autobtn big" data-auto="audio" title="고른 채널 하나를 재서(잡음 바닥·말소리 크기·톤성 잡음·음색) 잡음 줄이기 값을 맞추고, 그 채널에서 갑자기 솟은 잡소리 구간을 찾아 넣습니다. 다른 채널은 건드리지 않습니다."><span class="ico">✦</span><span id="autoAudioLbl">② 자동 복구</span></button>
+          <button class="autobtn big" data-auto="audio" title="고른 채널 하나를 분석해 음성·지속 잡음·울림·나머지로 나누고 시작 크기를 넣습니다(말소리는 그대로). 분리 엔진이 없으면 예전 방식(잡음 줄이기 값·잡소리 구간)으로 맞춥니다. 다른 채널은 건드리지 않습니다."><span class="ico">✦</span><span id="autoAudioLbl">② 자동 복구</span></button>
           <div class="autonote" id="autoNote_audio"></div>
           <div class="bigopts" id="bigOpts">
             <label class="bigsw"><input type="checkbox" id="chOn" disabled><span><b id="chOnLbl">이 채널 복구</b><span class="hint" id="chOnHint"></span></span></label>
+            <div class="bigopt" id="boStems"><div class="bo-h"><b>소리 나누기</b><span class="bo-v hint" id="stemsHint"></span></div>
+              <div class="pdesc">녹음을 음성 · 지속 잡음(웅웅거림) · 울림 · 나머지로 나눠 각각의 크기를 고릅니다. 원본 소리를 줄이기만 합니다(새 소리를 만들지 않음). 100%면 원본 그대로.</div>
+              <div id="stemRows"></div>
+              <div class="bo-row" style="margin-top:4px"><button class="btn small" id="stemsReset" disabled title="네 가지 모두 100%(원본 그대로)">모두 100%</button></div></div>
             <div class="bigopt"><div class="bo-h"><b>잡음 줄이기</b><span class="bo-v" id="boStrengthV">—</span></div>
               <input type="range" id="boStrength" min="0" max="100" step="1" disabled><div class="bo-scale"><span>약하게</span><span>세게</span></div></div>
             <div class="bigopt"><div class="bo-h"><b>잡소리 구간 낮추기</b><span class="bo-v" id="boBurstV">—</span></div>
