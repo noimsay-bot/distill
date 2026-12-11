@@ -2,7 +2,7 @@
 // 결과는 제안일 뿐이다: 화면에서 사용자가 보고 적용·조정한다(명세 §4 "사용자가 승인하지 않은 자동 보정 금지").
 // 값을 만드는 데 생성형 모델을 쓰지 않는다 — 신호 통계(RMS·분위수·MAD·무채색 평균)만 쓴다.
 import { blockMotion, DENOISE_ALGORITHM_V2 } from './denoise.mjs';
-import { AUDIO_ALGORITHM_V2, TONAL_N, applyStems, channelPresence, tonalDepthDb, tonalPeaks, separationActive } from './audio.mjs';
+import { AUDIO_ALGORITHM_V2, SOUND_KEYS, SOUND_NAMES, TONAL_N, applyStems, channelPresence, tonalDepthDb, tonalPeaks, separationActive } from './audio.mjs';
 import { dfnSeparate } from './separation.mjs';
 import { neutralFromRgb, resolveColor, toLinear, WB_ALGORITHM_V3 } from './whitebalance.mjs';
 import { blockTotal, defaultLook } from './whitebalance_v3.mjs';
@@ -101,10 +101,13 @@ export async function autoAudio(src, { channels = null, maxSec = 180, current = 
   };
 }
 
-// 소리 나누기 분석(D-145): 고른 채널 하나를 학습형 분리(DeepFilterNet3, 로컬)로 돌려 음성·지속 잡음·울림·나머지의 몫을 재고 시작 크기를 제안한다.
-// 엔진 출력은 캐시에 남아(입력 해시) 미리듣기·렌더가 클립 전체를 처리할 때 다시 돌리지 않는다. 엔진이 없거나 검증되지 않으면 실패(다른 방법으로 대신하지 않음 —
-// 화면이 예전 자동 복구로 돌아간다). 제안: 음성 100(그대로), 지속 잡음 10%(−20dB), 울림 30%(−10.5dB), 나머지 30% — 사람이 들어 보고 슬라이더로 고친다.
-export const STEMS_SUGGEST = Object.freeze({ voice: 100, noise: 10, reverb: 30, other: 30 });
+// 소리 나누기 분석(D-145·D-146): 고른 채널 하나를 학습형 분리(DeepFilterNet3, 로컬)로 돌려 일곱 소리의 몫을 재고, 들릴 만한 소리를 찾아
+// 지울 값을 제안한다(삼성 오디오 지우개처럼 찾은 소리만 보이고 사람이 고른다). 엔진 출력은 캐시에 남아 미리듣기·렌더가 다시 돌리지 않는다.
+// 엔진이 없거나 검증되지 않으면 실패(다른 방법으로 대신하지 않음 — 화면이 예전 자동 복구로 돌아간다).
+// 찾음: 말 없는 동안 그 소리가 말소리보다 40dB 안으로 크거나(들림) 전체 몫 1% 이상. 지우기 제안: 30dB 안(또렷이 들림) 또는 몫 3% 이상.
+// 음성은 언제나 0(그대로). 나머지·튀는 소리는 현장음(사람·음악·문·박수)일 수 있어 덜 줄이고 '들어 보고 정하세요'.
+export const SOUND_SUGGEST = Object.freeze({ voice: 0, tonal: -90, noise: -80, reverb: -70, low: -80, transient: -50, other: -50 });
+const SOUND_WHY = { tonal: '일정한 높이로 계속 나는 웅웅·윙 소리(기계·엔진·전기 험)', noise: '계속 깔리는 쉬익·웅 소리(공조·기내·녹음기 잡음)', reverb: '말 끝에 남는 울림(방·스피커 울림)', low: '250Hz 밑의 출렁이는 소리(바람·진동·쿵)', transient: '짧게 솟는 소리(딸깍·부딪힘·박수) — 현장음일 수 있음', other: '위에 들지 않는 소리(주변 사람·음악·현장음) — 들어 보고 정하세요' };
 export async function autoStems(src, { channel = 0, maxSec = 600, signal } = {}) {
   if (!src.metadata.has_audio) throw new EngineError('NO_AUDIO', '원본에 음성이 없습니다.', 3);
   const dur = src.metadata.duration || 0;
@@ -119,17 +122,26 @@ export async function autoStems(src, { channel = 0, maxSec = 600, signal } = {})
   if (db(peak) < -70) throw new EngineError('NEAR_SILENT', `소리가 거의 없는 채널입니다(가장 큰 표본 ${r1(db(peak))} dBFS). 처리하지 않고 원본 그대로 둡니다.`, 2);
   const t0 = Date.now();
   const sep = await dfnSeparate(x, sr, { signal });
-  const a = applyStems(x, sep.d, sr, {}, { analyzeOnly: true });
-  const sh = a.stats.share_pct, sp = a.stats.speech_share_pct;
-  const name = { voice: '음성', noise: '지속 잡음', reverb: '울림', other: '나머지' };
+  const st = applyStems(x, sep.d, sr, {}, { analyzeOnly: true }).stats;
+  const sounds = SOUND_KEYS.map((k) => {
+    const share = st.share_pct[k], rel = st.pause_vs_speech_db[k];
+    if (k === 'voice') return { key: k, name: SOUND_NAMES[k], share_pct: share, found: true, suggest: false, value: 0, why: '사람 말소리(학습형 분리 + 또렷한 말소리 보호)' };
+    const found = (rel != null && rel >= -40) || share >= 1, suggest = found && ((rel != null && rel >= -30) || share >= 3);
+    return { key: k, name: SOUND_NAMES[k], share_pct: share, pause_share_pct: st.pause_share_pct[k], pause_vs_speech_db: rel, found, suggest, value: suggest ? SOUND_SUGGEST[k] : 0, why: SOUND_WHY[k] };
+  });
+  // 들리는 순서(쉼에서 말소리 대비 크기, 없으면 몫)로
+  const loud = (s) => (s.key === 'voice' ? Infinity : s.pause_vs_speech_db ?? -99 + s.share_pct);
+  sounds.sort((p, q) => loud(q) - loud(p));
+  const sug = sounds.filter((s) => s.suggest), found = sounds.filter((s) => s.found && s.key !== 'voice');
+  const sgn = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0');
   return {
     tool: 'stems',
-    params: { stems: { ...STEMS_SUGGEST }, highpass_hz: 80 },
-    measured: { share_pct: sh, speech_share_pct: sp, rt60_ms: a.stats.rt60_ms, rt60_estimated: a.stats.rt60_estimated, protected_pct: a.stats.protected_pct, speech_sec: a.stats.speech_sec, analyzed_sec: r1(x.length / sr), channel: channel + 1, engine: { ...sep.info, analysis_ms: Date.now() - t0 } },
-    explain: `CH${channel + 1} ${r1(x.length / sr)}초를 나눴습니다 — 소리 에너지의 ${Object.keys(name).map((k) => `${name[k]} ${sh[k]}%`).join(' · ')}(말하는 동안: ${Object.keys(name).map((k) => `${name[k]} ${sp[k]}%`).join(' · ')}). 울림 길이(RT60) ${a.stats.rt60_estimated ? `${a.stats.rt60_ms}ms(녹음에서 잼)` : `${a.stats.rt60_ms}ms(잴 수 있는 감쇠가 적어 기본값)`}. 엔진이 놓쳐도 또렷한 말소리 칸 ${a.stats.protected_pct}%는 음성으로 지킵니다. 시작 크기: 음성 100%·지속 잡음 10%·울림 30%·나머지 30% + 하이패스 80Hz.`,
+    params: { sounds: Object.fromEntries(sounds.map((s) => [s.key, s.value])), highpass_hz: 80 },
+    measured: { sounds, speech_sec: st.speech_sec, pause_sec: st.pause_sec, rt60_ms: st.rt60_ms, rt60_estimated: st.rt60_estimated, protected_pct: st.protected_pct, analyzed_sec: r1(x.length / sr), channel: channel + 1, engine: { ...sep.info, analysis_ms: Date.now() - t0 } },
+    explain: `CH${channel + 1} ${r1(x.length / sr)}초(말 ${st.speech_sec}초 · 쉼 ${st.pause_sec}초)를 일곱 소리로 나눴습니다. 찾은 소리: ${found.map((s) => `${s.name}(몫 ${s.share_pct}%${s.pause_vs_speech_db != null ? `, 쉼에서 말소리보다 ${-s.pause_vs_speech_db}dB 작음` : ''})`).join(', ') || '없음'}. 지우기 제안: ${sug.map((s) => `${s.name} ${sgn(s.value)}`).join(', ') || '없음'}. 울림 길이(RT60) ${st.rt60_estimated ? `${st.rt60_ms}ms(녹음에서 잼)` : `${st.rt60_ms}ms(잴 수 있는 감쇠가 적어 기본값)`}. 엔진이 놓쳐도 또렷한 말소리 칸 ${st.protected_pct}%는 음성으로 지킵니다.`,
     warnings: [
-      ...(dur > maxSec ? [{ code: 'STEMS_PARTIAL_ANALYSIS', message: `앞 ${maxSec}초만 재서 몫을 보였습니다. 처리는 클립 전체에 합니다.` }] : []),
-      ...(sh.voice < 30 ? [{ code: 'STEMS_LITTLE_VOICE', message: '엔진이 음성으로 본 몫이 30% 미만입니다. 다른 소리를 크게 줄이면 말소리도 함께 작아질 수 있으니 들어 보고 정하세요.' }] : []),
+      ...(dur > maxSec ? [{ code: 'STEMS_PARTIAL_ANALYSIS', message: `앞 ${maxSec}초만 재서 찾았습니다. 처리는 클립 전체에 합니다.` }] : []),
+      ...(st.share_pct.voice < 30 ? [{ code: 'STEMS_LITTLE_VOICE', message: `엔진이 음성으로 본 몫이 ${st.share_pct.voice}%뿐입니다. 말소리가 멀거나 다른 소리에 묻힌 채널일 수 있으니 다른 소리를 크게 줄이기 전에 들어 보세요.` }] : []),
     ],
   };
 }
