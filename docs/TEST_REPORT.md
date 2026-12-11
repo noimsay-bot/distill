@@ -1,5 +1,22 @@
 # 테스트 보고서 (TEST_REPORT)
 
+## 세션 2026-12-11 (D-152) — 독립된 앱 창·새 아이콘
+- 새 시험 `app_window` 4개(브라우저 찾기 순서, 앱 창 인수, 창 닫힘 감지 — 새로 고침은 닫힘 아님·창 두 개 중 하나·두 번 끊김, 저장소 icon.ico 9개 크기 PNG), `package`(실행 파일 PE·'server.mjs --app' 포함·manifest·중간 파일 없음, .bat·아이콘 파일). app_window·package·local_guard·file_dialog·folder_tree 16/16 통과. self-test 29항목 통과.
+- 시험 배포본(스크래치 폴더, 별도 LOCALAPPDATA·포트 4361 — 사용자의 앱·설정은 그대로):
+  - 실행 → 실행 파일 → node(콘솔 없음) → Edge 앱 창. 화면 캡처: 주소창·탭 없는 최대화 창, 제목줄·작업 표시줄에 새 아이콘과 '뉴스 편집기'(Edge·EDIUS와 따로).
+  - 두 번째 실행 → 15초 안에 코드 0으로 끝남, 서버는 하나.
+  - 창 닫기(WM_CLOSE) → 로그 '앱 창이 닫혔습니다 — 서버를 끝냅니다', 9초 뒤 남은 프로세스 0.
+  - 화면의 종료(/api/restore/exit) → 실행 파일 코드 0, 남은 프로세스 0.
+  - 이미 떠 있는 서버(4342)로 실행 → 처음엔 창이 바로 사라짐(Node가 자식을 자기 작업 개체로 함께 끝냄) → 떼어 열도록 고침 → 창이 뜨고, 닫으면 실행 파일만 끝나고 원래 서버는 그대로.
+- 아이콘: Edge 헤드리스 스크린샷은 msedge.exe가 먼저 끝나 파일이 안 생기거나 작은 창 크기로 실패 → canvas + --dump-dom 방식으로 16~256px 바로 그림. 16·32·256px 눈으로 확인.
+- 확인 못 한 것: V3·SmartScreen이 있는 다른 PC, Chrome만 있는 PC.
+
+## 세션 2026-12-11 — 시험 배포본 새로 만들기(커밋 a4c9b92)
+- `node tools/package.mjs --verify`: `dist/NewsEditor-0.1.0-a4c9b9218801`, 파일 4737개 · 618MB · 36.5초, 커밋 안 된 변경 없음(git_dirty false). 확인: manifest 해시 4737개 일치, 포함된 node로 서버 실행, 엔진 = 배포본 안의 runtime/shotcut.
+- 배포본으로 띄운 앱(포함된 node.exe, 포트 4351, 별도 LOCALAPPDATA): 화면 정상·콘솔 오류 없음, E: P2 카드 읽음(읽기만). 클립 0002W7(3.3초)을 타임라인에 넣고 출력 → `[정제본_영상취재] 20261211 배포본 시험_시험.mxf`(임시 폴더), 검증 17항목 통과. 포함된 ffprobe: mpeg2video yuv422p tt 29.97 50Mbps, pcm_s16le 모노 트랙 2개, 3.337초.
+- 압축: PowerShell 7 Compress-Archive → `dist/NewsEditor-0.1.0-a4c9b9218801.zip` 245MB. 다른 폴더에 풀어 `verifyPackage` 다시 실행 → 4737개 해시 일치·서버 실행 통과(한글 파일 이름 그대로).
+- 확인 못 한 것: 다른 PC(Shotcut·Node가 없는 PC)에서 실행, 코드 서명 없음에 따른 Windows 경고 동작.
+
 ## 세션 2026-12-11 (D-150·D-151) — 전체 점검·파일 이름 순서
 - D-151 시험 서버(4342): 문구 [정제본_영상취재]·오늘 날짜·내용 '한강공원 추위'·취재기자 sk·영상취재 정철원 → 미리보기 `[정제본_영상취재] 20261211 한강공원 추위_sk 정철원.mxf`(날짜 강조 위치 맞음), 복구 정제본 출력이 쓰는 이름(`binExportTarget`)도 같음. 샘플 이름과 같은 순서.
 - 문법: app/public/*.js · app/lib/*.mjs · app/server.mjs · engine/*.mjs 전부 `node --check` 통과.

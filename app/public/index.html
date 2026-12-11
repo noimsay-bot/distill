@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>뉴스 편집기</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/icon-192.png" type="image/png" sizes="192x192">
+<meta name="theme-color" content="#0a101a">
 <link rel="stylesheet" href="/static/fc-theme.css">
 <style>
 /* 2026-12-01 단순화(D-126): 기능은 컷편집 · 음성 복구 · 흔들림 보정만. 배치는 한 화면(가운데 모니터 · 오른쪽 복구 카드 · 아래 타임라인),
@@ -14,7 +17,7 @@ html, body { height: 100%; overflow: hidden; }
 /* ---- 머리줄 ---- */
 .fc-header { height: 48px; gap: 10px; padding: 0 14px; position: relative; border-bottom: 1px solid var(--separator); }
 .fc-brand { font-size: 14px; font-weight: 700; margin-right: 6px; }
-.fc-brand .mark { width: 26px; height: 26px; border-radius: 7px; background: #e5484d; font-size: 13px; }
+.fc-brand .mark { width: 26px; height: 26px; display: block; background: none; border-radius: 0; }
 .hbtn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 7px; border: 1px solid var(--button-border); background: var(--control-surface); color: var(--text); cursor: pointer; white-space: nowrap; }
 .hbtn:hover { background: var(--button-hover); }
 .hbtn.on { border-color: var(--focus); color: var(--hot-text); }
@@ -299,7 +302,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
 <body class="mode-edit" data-mon="tl">
 <div class="app">
   <header class="fc-header">
-    <div class="fc-brand"><span class="mark">N</span>뉴스 편집기</div>
+    <div class="fc-brand"><img class="mark" src="/static/icon.svg" alt="">뉴스 편집기</div>
     <button class="hbtn" id="drawerBtn" title="폴더·카드에서 클립을 고르는 파일 서랍을 열고 닫습니다">📂 파일</button>
     <nav class="modeseg" id="modeSeg" aria-label="작업" title="편집(Alt+1): 컷편집 · 복구(Alt+2): 고른 클립의 음성 복구·흔들림 보정">
       <button data-m="edit" class="on">✂ 편집</button><button data-m="restore">✦ 복구</button>

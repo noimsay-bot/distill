@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- 뉴스 편집기 아이콘(D-152): 어두운 판 위의 편집 타임라인 — 영상 트랙(파랑)·음성 트랙 둘(초록), 붉은 재생 헤드 -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a3650"/>
+      <stop offset="1" stop-color="#10151f"/>
+    </linearGradient>
+    <linearGradient id="v" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8dbbff"/>
+      <stop offset="1" stop-color="#4f8ef0"/>
+    </linearGradient>
+    <linearGradient id="a" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6fe0b4"/>
+      <stop offset="1" stop-color="#2fb487"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="url(#bg)"/>
+  <rect x="9.5" y="9.5" width="237" height="237" rx="52.5" fill="none" stroke="#ffffff" stroke-opacity=".14" stroke-width="3"/>
+  <!-- 영상 트랙 -->
+  <rect x="40" y="66" width="104" height="38" rx="8" fill="url(#v)"/>
+  <rect x="152" y="66" width="64" height="38" rx="8" fill="url(#v)"/>
+  <!-- 음성 트랙 -->
+  <rect x="40" y="116" width="72" height="30" rx="7" fill="url(#a)"/>
+  <rect x="120" y="116" width="96" height="30" rx="7" fill="url(#a)"/>
+  <rect x="40" y="158" width="128" height="30" rx="7" fill="url(#a)" opacity=".75"/>
+  <!-- 재생 헤드 -->
+  <path d="M120 40 H160 L146 56 V206 Q146 214 140 214 Q134 214 134 206 V56 Z" fill="#ff5a5f"/>
+</svg>

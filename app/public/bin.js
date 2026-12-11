@@ -481,9 +481,12 @@
     }
   }
   $('exportBtn').onclick = () => doExport(false);
+  let lastExport = null;
+  window.binExportRunning = () => !!lastExport && !lastExport.finished;
   window.binExportDone = () => { $('reporter').value = ''; renderName(); renderExportSummary(); };
   $('xCancelBtn').onclick = () => api('/api/export/cancel', {});
   function updateExport(ex) {
+    lastExport = ex;
     renderTimelineJob(ex);
     if (ex.origin === 'restore') return; // 복구 결과 정제본 출력은 복구 쪽(restore.js)이 보인다
     $('exProgress').firstElementChild.style.width = `${ex.percent}%`;

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Windows 휴대용 배포본 만들기(M5, D-058): 설치 없이 폴더째 복사해 실행한다(오프라인).
-//   node tools/package.mjs [--out dist] [--shotcut <Shotcut 폴더>] [--node <node.exe>] [--name 폴더이름] [--verify]
+//   node tools/package.mjs [--out dist] [--shotcut <Shotcut 폴더>] [--node <node.exe>] [--name 폴더이름] [--verify] [--no-exe]
 // 만드는 것: <out>/<name>/
-//   뉴스 원본 편집기.bat     실행기(포함된 node·ffmpeg·melt를 쓰게 환경 변수를 정하고 서버를 띄운 뒤 브라우저로 연다)
+//   뉴스 편집기.exe          실행 파일(D-152): 서버를 콘솔 창 없이 띄우고 독립된 앱 창으로 연다. 창을 닫으면 모두 끝남. 새 아이콘
+//   문제 해결 - 브라우저로 열기.bat   예전 실행기(서버 창이 보이고 기본 브라우저로 연다 — 앱 창이 안 뜰 때·로그를 볼 때)
 //   app/ engine/ cli/        앱·엔진·CLI 코드(저장소에서 추적 중인 파일 + 무시되지 않은 새 파일)
 //   runtime/node.exe         이 PC의 Node 실행 파일(버전은 manifest에)
 //   runtime/shotcut/         Shotcut 설치 폴더 전체(ffmpeg·ffprobe·melt와 그 DLL·MLT 플러그인 — 라이선스 파일 포함)
@@ -22,13 +23,30 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CODE_DIRS = ['app', 'engine', 'cli'];
 const TOP_FILES = ['package.json', 'THIRD_PARTY_NOTICES.md', '사용설명서.md'];
 const EXCLUDE = [/^app\/bin\/.*\.exe$/i];
-const LAUNCHER = '뉴스 원본 편집기.bat';
+export const APP_EXE = '뉴스 편집기.exe';
+export const FALLBACK_BAT = '문제 해결 - 브라우저로 열기.bat';
+
+// 실행 파일 만들기: Windows에 들어 있는 .NET Framework 4 컴파일러(csc.exe)로 tools/launcher/NewsEditor.cs를 컴파일(아이콘 포함)
+export function findCsc(windir = process.env.WINDIR || 'C:\\Windows') {
+  return ['Framework64', 'Framework'].map((d) => path.join(windir, 'Microsoft.NET', d, 'v4.0.30319', 'csc.exe')).find((p) => fs.existsSync(p)) || null;
+}
+export function compileLauncher(outFile) {
+  const csc = findCsc();
+  if (!csc) throw new Error('.NET Framework 컴파일러(csc.exe)를 찾지 못해 실행 파일을 만들 수 없습니다.');
+  const tmpOut = path.join(path.dirname(outFile), 'NewsEditor.build.exe'); // csc에 한글 출력 이름을 주지 않는다
+  try {
+    execFileSync(csc, ['-nologo', '-target:winexe', '-codepage:65001', '-optimize', `-win32icon:${path.join(REPO, 'app', 'public', 'icon.ico')}`,
+      '-r:System.Windows.Forms.dll', `-out:${tmpOut}`, path.join(REPO, 'tools', 'launcher', 'NewsEditor.cs')], { windowsHide: true, stdio: 'pipe' });
+  } catch (e) { throw new Error(`실행 파일을 컴파일하지 못했습니다: ${String(e.stdout || e.message).slice(0, 600)}`); }
+  fs.renameSync(tmpOut, outFile);
+}
 
 export function parseArgs(argv) {
-  const o = { out: path.join(REPO, 'dist'), shotcut: null, node: process.execPath, name: null, verify: false };
+  const o = { out: path.join(REPO, 'dist'), shotcut: null, node: process.execPath, name: null, verify: false, exe: true };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--verify') o.verify = true;
+    else if (a === '--no-exe') o.exe = false;
     else if (['--out', '--shotcut', '--node', '--name'].includes(a)) o[a.slice(2)] = argv[++i];
     else throw new Error(`알 수 없는 인수: ${a}`);
   }
@@ -63,7 +81,8 @@ function walk(dir, base = dir) {
 }
 const toolVersion = (exe, args) => { try { return execFileSync(exe, args, { encoding: 'utf8', windowsHide: true }).split(/\r?\n/)[0].trim(); } catch { return null; } };
 
-// 실행기: 포함된 도구만 쓰게 경로를 고정한다(설치된 다른 Shotcut·Node에 기대지 않음). 데이터는 %LOCALAPPDATA%\NewsEditor 그대로
+// 문제 해결용 실행기(.bat): 포함된 도구만 쓰게 경로를 고정한다(설치된 다른 Shotcut·Node에 기대지 않음). 데이터는 %LOCALAPPDATA%\NewsEditor 그대로.
+// 서버 창(로그)이 보이고 기본 브라우저 탭으로 연다 — 평소에는 '뉴스 편집기.exe'를 쓴다
 export function launcherText() {
   return [
     '@echo off',
@@ -88,8 +107,12 @@ function readmeText(m) {
     '',
     `버전 ${m.version} · 커밋 ${m.git_commit}${m.git_dirty ? ' (커밋 안 된 변경 포함)' : ''} · 만든 때 ${m.built_at}`,
     '',
-    '실행: 이 폴더의 "뉴스 원본 편집기.bat"을 두 번 누르면 서버 창이 뜨고 브라우저가 열립니다.',
-    '      서버 창을 닫으면 프로그램이 꺼집니다(화면의 \'종료\' 버튼으로 저장 여부를 고른 뒤 끄세요).',
+    '실행: 이 폴더의 "뉴스 편집기.exe"를 두 번 누르면 독립된 프로그램 창이 뜹니다(Windows에 들어 있는 Edge로 그림 — 따로 설치할 것 없음).',
+    '      창을 닫으면 프로그램이 꺼집니다. 작업을 이어 하려면 화면의 \'종료\' 버튼으로 저장 여부를 고른 뒤 끄세요.',
+    '      바탕 화면·작업 표시줄에 두려면 "뉴스 편집기.exe"를 오른쪽 클릭 → 바로 가기 만들기(또는 실행 중 작업 표시줄 아이콘 → 고정).',
+    '      처음 실행할 때 Windows가 "PC 보호" 창을 띄우면(서명 없는 프로그램) "추가 정보" → "실행"을 누르세요.',
+    '문제가 있을 때: "문제 해결 - 브라우저로 열기.bat"은 서버 창(로그)을 보이고 기본 브라우저로 엽니다.',
+    '      실행 파일의 로그는 %LOCALAPPDATA%\\NewsEditor\\logs\\app.log 에 남습니다.',
     '설치: 필요 없습니다. 폴더 전체를 원하는 곳(예: C:\\NewsEditor)에 복사하세요. 경로에 한글·공백이 있어도 됩니다.',
     '      Node.js·Shotcut을 따로 설치하지 않아도 됩니다(runtime 폴더에 들어 있음).',
     '데이터: 설정·복구 작업 목록·미리보기 캐시는 %LOCALAPPDATA%\\NewsEditor 에 저장됩니다(배포본 폴더를 바꿔도 이어짐).',
@@ -130,7 +153,8 @@ export async function buildPackage(opts) {
     fs.mkdirSync(path.join(tmp, 'runtime'), { recursive: true });
     fs.copyFileSync(nodeExe, path.join(tmp, 'runtime', 'node.exe'));
     fs.cpSync(shotcut, path.join(tmp, 'runtime', 'shotcut'), { recursive: true });
-    fs.writeFileSync(path.join(tmp, LAUNCHER), launcherText());
+    fs.writeFileSync(path.join(tmp, FALLBACK_BAT), launcherText());
+    if (opts.exe !== false) compileLauncher(path.join(tmp, APP_EXE));
     const manifest = {
       name, version: pkg.version, git_commit: commit, git_dirty: dirty, built_at: new Date().toISOString(),
       tools: {

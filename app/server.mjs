@@ -1,7 +1,8 @@
 // 뉴스 원본 편집기 — 로컬 서버.
 // 화면(public/index.html)은 브라우저로 열고, 편집 엔진은 설치된 Shotcut/melt/ffmpeg를 그대로 쓴다.
 // 소스: P2 카드 + 일반 카메라 파일(스마트폰·고프로·오스모·드론 등)을 함께 불러올 수 있다.
-// 사용: node server.mjs [--port 4310] [--no-open]   (포트는 환경 변수 NRS_PORT로도 지정)
+// 사용: node server.mjs [--port 4310] [--no-open] [--app]   (포트는 환경 변수 NRS_PORT로도 지정)
+//   --app: 브라우저 탭 대신 독립된 앱 창(Edge·Chrome 앱 모드)으로 열고, 창을 닫으면 서버도 끝낸다(D-152 — 배포본의 '뉴스 편집기.exe'가 쓴다)
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -17,6 +18,7 @@ import { screenQuiet, setSegFill } from './lib/proxy_segments.mjs';
 import { pickLocalFile, pickLocalFiles, pickLocalFolder } from './lib/file_dialog.mjs';
 import { driveLetters, listDir, listRoots } from './lib/folder_tree.mjs';
 import { rejectReason } from './lib/local_guard.mjs';
+import { appWindowArgs, createWindowWatch, findBrowser } from './lib/app_window.mjs';
 import { DATA_DIR, FFMPEG, FFPROBE, MELT, SETTINGS_FILE, SHOTCUT, SHOTCUT_DIR } from './lib/paths.mjs';
 import { buildProject, exportXdcam } from './lib/project.mjs';
 import { createRestoreService } from './lib/restore_api.mjs';
@@ -36,6 +38,7 @@ const PORT_ARG = argv.includes('--port') ? Number(argv[argv.indexOf('--port') + 
 const PORT_FIXED = Number.isInteger(PORT_ARG) && PORT_ARG > 0 || Number(process.env.NRS_PORT) > 0;
 let PORT = (Number.isInteger(PORT_ARG) && PORT_ARG > 0 ? PORT_ARG : Number(process.env.NRS_PORT)) || 4310;
 const PORT_FIRST = PORT;
+const APP_MODE = argv.includes('--app');
 const ANALYSIS_THREADS = 3;
 const VOICE_THREADS = 3;
 const ANALYSIS_VERSION = 3; // 분석 규칙이 바뀌면 올린다(캐시 무효화)
@@ -630,6 +633,15 @@ const server = http.createServer(async (req, res) => {
     // 다른 웹사이트·DNS 재바인딩에서 온 요청 거부(D-150)
     const denied = rejectReason(req.headers, req.method, p);
     if (denied) return send(res, 403, { error: denied, code: 'FORBIDDEN_ORIGIN' });
+    // 앱 창 연결(D-152): 화면이 열어 두는 연결. 앱 모드에서 모두 끊기고 5초 지나면 창이 닫힌 것 — 서버도 끝낸다
+    if (p === '/api/window' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+      res.write(`retry: 1000\ndata: ${JSON.stringify({ app: APP_MODE })}\n\n`);
+      const detach = windowWatch.attach();
+      const ping = setInterval(() => res.write(': ping\n\n'), 20000);
+      req.on('close', () => { clearInterval(ping); detach(); });
+      return;
+    }
     if (await restoreApi(req, res, url)) return;
     // 빈 불러오기 폴더 트리: 드라이브·바로 가기 / 폴더 한 단계
     if (p === '/api/folders/roots' && req.method === 'GET') return send(res, 200, listRoots({ recent: settings.sources || [] }));
@@ -797,12 +809,42 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// 화면 열기: 앱 모드면 독립된 창(이 앱 전용 Edge 프로필), 아니면(또는 Edge·Chrome이 없으면) 기본 브라우저 탭
+let appWindow = null;
+const openTab = (url) => spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
+// keep = 서버가 곧 끝나도 창은 남긴다(이미 떠 있는 서버의 창). Node는 Windows에서 자식 프로세스를 자기 작업 개체에 넣어
+// 서버가 끝나면 함께 끝내므로, 그때만 떼어서(detached) 연다. 평소에는 함께 끝나는 편이 맞다(서버가 죽으면 창도 닫힘)
+function openScreen(url, { keep = false } = {}) {
+  const browser = APP_MODE ? findBrowser() : null;
+  if (!browser) {
+    if (APP_MODE) console.error('Edge·Chrome을 찾지 못해 기본 브라우저로 엽니다(창을 닫아도 서버는 계속 돕니다).');
+    return openTab(url);
+  }
+  appWindow = spawn(browser, appWindowArgs(url, path.join(DATA_DIR, 'window')), { stdio: 'ignore', detached: keep });
+  if (keep) appWindow.unref();
+  appWindow.on('error', (e) => { console.error(`앱 창을 열지 못했습니다(${e.message}) — 기본 브라우저로 엽니다.`); openTab(url); });
+  console.log(`앱 창: ${browser}`);
+}
+// 창을 닫으면(앱 모드): 출력 중이면 멈추고, 미리보기 작업자(ffmpeg)를 닫고 끝낸다.
+// 작업 목록은 저장도 초기화도 하지 않는다(브라우저 탭을 닫던 예전과 같음 — 저장은 화면의 '종료')
+let closing = false;
+async function shutdown(reason) {
+  if (closing) return;
+  closing = true;
+  console.log(`${reason} — 서버를 끝냅니다.`);
+  if (state.exportJob && !state.exportJob.finished) { try { state.exportJob.abort?.abort(); state.exportJob.proc?.kill(); } catch {} }
+  await Promise.race([restoreApi.close().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
+  process.exit(0);
+}
+const windowWatch = createWindowWatch({ graceMs: 5000, onClosed: () => { if (APP_MODE) shutdown('앱 창이 닫혔습니다'); } });
+process.on('exit', () => { try { appWindow?.kill(); } catch {} });
+
 server.listen(PORT, '127.0.0.1', () => {
   const url = `http://localhost:${PORT}/`;
   if (PORT !== PORT_FIRST) console.log(`포트 ${PORT_FIRST}를 다른 프로그램이 쓰고 있어 ${PORT}로 열었습니다.`);
   console.log(`뉴스 원본 편집기: ${url}`);
   console.log(`엔진: ${SHOTCUT_DIR}`);
-  if (!argv.includes('--no-open')) spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
+  if (!argv.includes('--no-open')) openScreen(url);
 });
 // 포트를 누가 쓰는지: 이 앱이면(/api/state에 engine) 이미 실행 중 — 그 화면을 연다. 다른 프로그램이면 다음 포트
 async function isThisApp(port) {
@@ -814,8 +856,10 @@ async function isThisApp(port) {
 server.on('error', async (e) => {
   if (e.code === 'EADDRINUSE') {
     if (await isThisApp(PORT)) {
-      if (!argv.includes('--no-open')) spawn('cmd', ['/c', 'start', '', `http://localhost:${PORT}/`], { detached: true, stdio: 'ignore' }).unref();
+      if (!argv.includes('--no-open')) openScreen(`http://localhost:${PORT}/`, { keep: true });
       console.log(`이미 실행 중입니다: http://localhost:${PORT}/`);
+      // 앱 모드: 방금 연 창은 이미 떠 있는 서버의 창이다 — 닫지 않고 코드 3으로 알린다(실행 파일이 그 창이 닫힐 때까지 기다림)
+      if (APP_MODE && appWindow) { appWindow = null; process.exit(3); }
       process.exit(0);
     }
     if (!PORT_FIXED && PORT < PORT_FIRST + 10) { PORT += 1; server.listen(PORT, '127.0.0.1'); return; }

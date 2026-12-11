@@ -2323,7 +2323,11 @@ function renderJob() {
 }
 
 // ---------------------------------------------------------------- 시작
-addEventListener('beforeunload', (e) => { if (S.workspace?.dirty && !exited) { e.preventDefault(); e.returnValue = ''; } });
+// 창을 닫기 전에 묻기: 저장 안 한 복구 작업, 또는 렌더·출력 중(앱 창은 닫으면 서버도 끝나 작업이 멈춘다 — D-152)
+const busy = () => (S.job && !S.job.finished) || (M.want && !['done', 'failed'].includes(M.phase)) || !!window.binExportRunning?.();
+addEventListener('beforeunload', (e) => { if (!exited && (S.workspace?.dirty || busy())) { e.preventDefault(); e.returnValue = ''; } });
+// 앱 창 연결(D-152): 열어 두는 동안 창이 살아 있는 것. 앱 모드에서는 연결이 모두 끊기면 서버가 끝난다
+try { new EventSource('/api/window'); } catch { /* 오래된 브라우저 */ }
 
 // 종료: 작업을 저장하면 다음 실행에 이어서, 저장하지 않으면 불러온 파일·설정을 모두 초기화하고 서버를 끈다
 let exited = false;
