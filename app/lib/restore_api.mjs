@@ -26,6 +26,7 @@
 //   POST /api/restore/overview                    타임라인용 전체 음성 파형 + 썸네일(표시 전용)
 //   GET  /api/restore/thumb/<n>
 //   POST /api/restore/render   {output, removed?, overwrite?, range?: {in, out}}  range = 원본 프레임 [in, out)만 렌더(D-107)
+//                              {intermediate: true, range?}  정제본 출력용 복구 결과(D-148): 출력 경로는 서버가 작업 폴더에 정한다
 //   POST /api/restore/cancel
 //
 // 작업 목록(여러 파일을 불러와 누적, 파일마다 자기 복구 설정을 가진다 — 화면에서는 프로젝트 파일 대신 이것을 쓴다):
@@ -57,7 +58,7 @@ import { createFramePreviewClient } from '../../engine/frame_client.mjs';
 import { validateDenoiseParams } from '../../engine/denoise.mjs';
 import { validateWbParams } from '../../engine/whitebalance.mjs';
 import { STAB_ANALYSIS_VERSION, analyzeShake, planStabilization, suggestStab, validateStabParams } from '../../engine/stabilize.mjs';
-import { decodeFrame, displaySize, frameInterlace } from '../../engine/video_render.mjs';
+import { decodeFrame, displaySize, frameInterlace, isVideoChainActive } from '../../engine/video_render.mjs';
 import { autoFaceMask, detectHeads, faceDetectorAvailable, headTap } from '../../engine/face.mjs';
 import { isStabV2, maskTopFn, planStabilizationV2 } from '../../engine/stabilize_v2.mjs';
 import { magicWand } from '../../engine/wand.mjs';
@@ -883,7 +884,23 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
       case '/api/restore/render': {
         const proj = requireProject();
         if (st.job && !st.job.finished) throw new EngineError('BUSY', '이미 렌더 중입니다.', 2);
-        const output = absPath(body.output, '출력 파일');
+        // 정제본 출력용(D-148): 복구 결과는 앱 작업 폴더에 두고(사용자 폴더에는 정제본 MXF만), 편집 타임라인에 넣는 것과 같은 형식으로 만든다 —
+        // 영상 효과 있음 → 무손실 .mkv(FFV1), 영상 효과 없이 구간만 → 음성 .wav(영상은 원본 그대로 씀), 그 밖 → .mov(영상 스트림 복사).
+        // 이름에 설정·구간의 해시를 넣는다: 같은 설정이면 같은 파일(다시 렌더하지 않음), 다르면 다른 파일(이미 타임라인에 넣은 예전 결과를 덮어쓰지 않음)
+        let output;
+        if (body.intermediate === true) {
+          const c = proj.clips[0], src = proj.sources[0];
+          const hasVideo = !!src.metadata?.has_video;
+          if (!isVideoChainActive(c) && !isAudioActive(c.filters.find((f) => f.id === 'audio_restore')))
+            throw new EngineError('NOTHING_TO_RESTORE', '켠 복구 효과가 없어 원본과 같은 결과입니다. 원본 그대로 내보내려면 편집 타임라인에서 출력하세요.', 2);
+          const ext = !hasVideo ? '.wav' : isVideoChainActive(c) ? '.mkv' : body.range != null ? '.wav' : '.mov';
+          const tag = crypto.createHash('sha256').update(JSON.stringify({ filters: c.filters, range: body.range ?? null })).digest('hex').slice(0, 12);
+          const base = String(proj.project_name || 'restored').replace(/[\\/:*?"<>|]/g, '').replace(/\.[^.]+$/, '').slice(0, 80) || 'restored';
+          output = path.join(workDir, 'restore-out', srcKey(src), `${base}_${tag}${ext}`);
+          fs.mkdirSync(path.dirname(output), { recursive: true });
+          body.removed = false;
+          body.overwrite = true; // 앱 작업 폴더의 우리 파일(같은 이름 = 같은 설정)
+        } else output = absPath(body.output, '출력 파일');
         const ext = path.extname(output);
         const reportPath = output.slice(0, output.length - ext.length) + '.restoration_report.json';
         const removedOutput = body.removed ? output.slice(0, output.length - ext.length) + '.removed.wav' : undefined;

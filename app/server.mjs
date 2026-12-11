@@ -14,8 +14,9 @@ import { attachCachedFileAudio, findP2Contents, Library, prefetchFiles, prefetch
 import { defaultContentsDir } from './lib/p2.mjs';
 import { avcIntraFullFile, browserPlayable, serveProxy, warmProxy } from './lib/browser_proxy.mjs';
 import { screenQuiet, setSegFill } from './lib/proxy_segments.mjs';
-import { pickLocalFile, pickLocalFiles } from './lib/file_dialog.mjs';
-import { listDir, listRoots } from './lib/folder_tree.mjs';
+import { pickLocalFile, pickLocalFiles, pickLocalFolder } from './lib/file_dialog.mjs';
+import { driveLetters, listDir, listRoots } from './lib/folder_tree.mjs';
+import { rejectReason } from './lib/local_guard.mjs';
 import { DATA_DIR, FFMPEG, FFPROBE, MELT, SETTINGS_FILE, SHOTCUT, SHOTCUT_DIR } from './lib/paths.mjs';
 import { buildProject, exportXdcam } from './lib/project.mjs';
 import { createRestoreService } from './lib/restore_api.mjs';
@@ -378,11 +379,14 @@ async function buildSequence(body) {
   const pad = (n) => String(n).padStart(2, '0');
   const dir = path.join(DATA_DIR, 'timelines');
   fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `sequence_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.mlt`);
+  // 복구 결과 정제본 출력(body.restoreExport): 편집 타임라인의 출력용 MLT(state.project)는 건드리지 않고 따로 둔다
+  const file = path.join(dir, `${body.restoreExport ? 'restored' : 'sequence'}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.mlt`);
   fs.writeFileSync(file, result.xml);
-  state.project = { path: file, createdAt: Date.now(), total: result.total, clips: items.length, fromSequence: true,
+  const project = { path: file, createdAt: Date.now(), total: result.total, clips: items.length, fromSequence: true,
     clipList: clips.map((c, i) => ({ index: i + 1, shot: String(c.name), label: lib.shot(String(c.name))?.label, in: Math.round(Number(c.in)), out: Math.round(Number(c.out)), restored: c.restored ? { file: c.restored.file, sha256: c.restored.sha256, effects: c.restored.effects, report: c.restored.report } : null })) };
-  return state.project;
+  if (body.restoreExport) { project.origin = 'restore'; state.restoreProject = project; }
+  else state.project = project;
+  return project;
 }
 
 // 복구 결과 연결: 클립에 붙일 정보를 만든다(검사만, 시퀀스는 화면이 바꾼다)
@@ -458,7 +462,9 @@ async function savePreset(body) {
 }
 
 async function startExport(body) {
-  if (!state.project) throw new Error('먼저 타임라인을 구성하세요.');
+  // body.restore = 복구 결과 정제본 출력(buildSequence restoreExport로 만든 한 클립 MLT). 인코드·마무리·검증·보고서는 타임라인 출력과 같다
+  const source = body.restore ? state.restoreProject : state.project;
+  if (!source) throw new Error(body.restore ? '복구 결과로 만든 출력 타임라인이 없습니다. 다시 렌더하세요.' : '먼저 타임라인을 구성하세요.');
   if (state.exportJob && !state.exportJob.finished) throw new Error('이미 출력 중입니다.');
   const preset = presetById(body.presetId ?? settings.presetId) || DEFAULT_PRESET;
   checkSupported(preset, await ffmpegCaps(FFMPEG));
@@ -472,9 +478,9 @@ async function startExport(body) {
     e.target = target;
     throw e;
   }
-  const saved = fs.statSync(state.project.path).mtimeMs > state.project.createdAt + 1000;
-  const job = { target, percent: 0, finished: false, ok: false, savedInShotcut: saved, startedAt: Date.now(), preset: { id: preset.id, name: preset.name, desc: describePreset(preset) } };
-  const project = state.project;
+  const saved = fs.statSync(source.path).mtimeMs > source.createdAt + 1000;
+  const job = { target, origin: body.restore ? 'restore' : 'timeline', percent: 0, finished: false, ok: false, savedInShotcut: saved, startedAt: Date.now(), preset: { id: preset.id, name: preset.name, desc: describePreset(preset) } };
+  const project = source;
   state.exportJob = job;
   // 영문 임시 파일로 출력한 뒤 한글 파일명으로 옮긴다.
   // 임시 파일 위치(D-088): 마무리(ffmpeg) 결과는 출력 폴더에 숨김 이름으로 — 최종 이름으로는 같은 폴더 안 이름 바꾸기만(다른 드라이브로 전체 복사 없음).
@@ -489,7 +495,7 @@ async function startExport(body) {
   let lap = performance.now();
   const mark = (k) => { const now = performance.now(); job.timings_ms[k] = Math.round(now - lap); lap = now; };
   job.abort = new AbortController();
-  exportXdcam(state.project.path, encoded, (p) => (job.percent = Math.min(99, p)), { args: presetArgs(preset), onSpawn: (p) => (job.proc = p) }).then(async (r) => {
+  exportXdcam(project.path, encoded, (p) => (job.percent = Math.min(99, p)), { args: presetArgs(preset), onSpawn: (p) => (job.proc = p) }).then(async (r) => {
     mark('encode');
     let ok = r.ok && !job.abort.signal.aborted;
     if (ok) {
@@ -535,13 +541,13 @@ async function startExport(body) {
         if (verifyError) throw verifyError;
         job.reportPath = target.replace(/\.mxf$/i, '') + '.export_report.json';
         const report = {
-          tool: 'News Restoration Studio — 타임라인 출력', finished_at: new Date().toISOString(), no_generation: true,
+          tool: `News Restoration Studio — ${body.restore ? '복구 결과 정제본 출력' : '타임라인 출력'}`, finished_at: new Date().toISOString(), no_generation: true,
           note: '방송사 송출 규격 미확정 · 수신/인제스트 시스템 미검증. 아래 값은 이 파일을 ffprobe로 다시 읽어 프리셋과 대조한 결과입니다.',
           output: { path: target, size: fs.statSync(target).size, sha256: await sha256File(target), seconds: job.seconds },
           preset: { ...preset, desc: describePreset(preset), melt_args: presetArgs(preset), finalize_args: finalizeArgs(preset, 'melt.mxf', 'out.mxf').slice(4, -1) },
           not_reproduced: ['SMPTE 436M ANC 데이터 트랙(레퍼런스는 빈 트랙) — 만들지 않음'],
           verification: verify,
-          timeline: { mlt: project.path, frames: project.total, from_sequence: !!project.fromSequence, clips: project.clipList || null },
+          timeline: { mlt: project.path, frames: project.total, from_sequence: !!project.fromSequence, origin: project.origin || 'timeline', clips: project.clipList || null },
           // 단계별 시간(D-088): melt 인코드 · 마무리(영상 stream-copy, 트랙·타임코드) · 검증(최종 이름 붙이기 전 임시 파일) · 이름 바꾸기
           timings_ms: job.timings_ms, temp_files: job.temp,
         };
@@ -621,15 +627,24 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
   try {
+    // 다른 웹사이트·DNS 재바인딩에서 온 요청 거부(D-150)
+    const denied = rejectReason(req.headers, req.method, p);
+    if (denied) return send(res, 403, { error: denied, code: 'FORBIDDEN_ORIGIN' });
     if (await restoreApi(req, res, url)) return;
     // 빈 불러오기 폴더 트리: 드라이브·바로 가기 / 폴더 한 단계
     if (p === '/api/folders/roots' && req.method === 'GET') return send(res, 200, listRoots({ recent: settings.sources || [] }));
+    if (p === '/api/folders/drives' && req.method === 'GET') return send(res, 200, { letters: driveLetters() });
     if (p === '/api/folders/list' && req.method === 'GET') return send(res, 200, listDir(url.searchParams.get('dir') || ''));
     if (p === '/api/file-dialog' && req.method === 'POST') {
       const body = await readBody(req);
       if (!['media', 'project'].includes(body.kind)) return send(res, 400, { error: '파일 종류가 올바르지 않습니다.' });
       if (body.multiple) return send(res, 200, { paths: await pickLocalFiles(body.kind) });
       return send(res, 200, { path: await pickLocalFile(body.kind) });
+    }
+    // 내보내기 저장 폴더 선택(Windows 폴더 선택창). 고른 값은 화면이 /api/settings outDir로 저장 — 바꿀 때까지 유지
+    if (p === '/api/folder-dialog' && req.method === 'POST') {
+      const body = await readBody(req);
+      return send(res, 200, { path: await pickLocalFolder(typeof body.start === 'string' && body.start ? body.start : settings.outDir) });
     }
     // 한 화면(EDIUS식 배치): / 와 /restore 모두 같은 화면
     if (req.method === 'GET' && (p === '/' || p === '/restore' || p.startsWith('/static/'))) {

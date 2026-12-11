@@ -422,6 +422,59 @@ test('P2-direct 한 조각 P2: 영상 원본 그대로(복사 없음) + 음성 �
   t.diagnostic(r.body.working_copy.note);
 });
 
+test('MXF-out 정제본 출력용 복구 결과(D-148): 작업 폴더에 편집 타임라인과 같은 형식 · 같은 설정은 재사용 · 다른 설정은 다른 파일 · 연결 가능', async () => {
+  const s = shots.p2one;
+  const { linkRestored } = await import('../app/lib/restored_clip.mjs');
+  const { inspect } = await import('../engine/media_io.mjs');
+  const r = await call('/api/restore/new-shot', { name: 'p2one' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const outDir = path.join(ctx.dir, 'work', 'restore-out');
+  // 켠 복구 효과가 없으면 거부(원본과 같은 결과 — 편집 타임라인에서 출력)
+  assert.equal((await call('/api/restore/render', { intermediate: true })).body.code, 'NOTHING_TO_RESTORE');
+  await call('/api/restore/filter', { id: 'audio_restore', enabled: true, params: { strength: 30, highpass_hz: 80, channels: [0, 1], noise_profile: { start_sec: 0.1, end_sec: 0.6 } } });
+  // 음성만 · 전체 → .mov(영상 스트림 복사), 사용자 경로 없이
+  assert.equal((await call('/api/restore/render', { intermediate: true, output: 'C:\\무시\\x.mov', removed: true })).status, 200);
+  const j1 = await waitJob();
+  assert.equal(j1.ok, true, JSON.stringify(j1.error));
+  assert.ok(j1.output.startsWith(outDir + path.sep), j1.output);
+  assert.match(j1.output, /\.mov$/);
+  assert.equal(j1.removedOutput, undefined, '중간 결과에는 제거된 성분 파일을 만들지 않음');
+  assert.equal((await inspect(j1.output)).video[0].codec, r.body.info.video[0].codec, '영상이 재인코딩됨');
+  const link = await linkRestored(s, j1.output, { ffprobe: requireTool('ffprobe'), restoreSrcDir: path.join(ctx.dir, 'work', 'restore-src') });
+  assert.equal(link.has_video, true);
+  assert.deepEqual(link.effects, ['audio_restore']);
+  // 같은 설정 → 같은 파일(재사용 — 방금 쓴 시험 원본이면 엔진이 재사용 대신 다시 렌더하지만 결과는 같다)
+  const sha0 = await sha256File(j1.output);
+  await call('/api/restore/render', { intermediate: true });
+  const j2 = await waitJob();
+  assert.equal(j2.ok, true, JSON.stringify(j2.error));
+  assert.equal(j2.output, j1.output);
+  assert.equal(await sha256File(j2.output), sha0);
+  // 구간만(영상 효과 없음) → 음성 .wav(영상은 원본 그대로 씀), 이름이 다름
+  await call('/api/restore/render', { intermediate: true, range: { in: 3, out: 20 } });
+  const j3 = await waitJob();
+  assert.equal(j3.ok, true, JSON.stringify(j3.error));
+  assert.match(j3.output, /\.wav$/);
+  assert.notEqual(j3.output.replace(/\.wav$/, ''), j1.output.replace(/\.mov$/, ''));
+  const l3 = await linkRestored(s, j3.output, { ffprobe: requireTool('ffprobe'), restoreSrcDir: path.join(ctx.dir, 'work', 'restore-src') });
+  assert.deepEqual(l3.range, { in: 3, out: 20 });
+  // 설정을 바꾸면 다른 파일 — 이미 연결한 예전 결과는 그대로(덮어쓰지 않음)
+  const sha1 = sha0;
+  await call('/api/restore/filter', { id: 'audio_restore', enabled: true, params: { strength: 60, highpass_hz: 120, channels: [0, 1], noise_profile: { start_sec: 0.1, end_sec: 0.6 } } });
+  await call('/api/restore/render', { intermediate: true });
+  const j4 = await waitJob();
+  assert.notEqual(j4.output, j1.output);
+  assert.equal(await sha256File(j1.output), sha1, '예전 결과 파일이 바뀜');
+  // 영상 효과 → 무손실 .mkv
+  await call('/api/restore/filter', { id: 'video_denoise', enabled: true, params: { strength: 40, chroma: 30, temporal_radius: 1 } });
+  await call('/api/restore/render', { intermediate: true });
+  const j5 = await waitJob();
+  assert.equal(j5.ok, true, JSON.stringify(j5.error));
+  assert.match(j5.output, /\.mkv$/);
+  await call('/api/restore/filter', { id: 'video_denoise', enabled: false });
+  await call('/api/restore/remove', { index: r.body.workspace.active });
+});
+
 test('P2-direct 길이가 다른 카메라 프록시는 화면 표시에 쓰지 않는다', async () => {
   const r = await call('/api/restore/new-shot', { name: 'p2bad' });
   assert.equal(r.status, 200, JSON.stringify(r.body));

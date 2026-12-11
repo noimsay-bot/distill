@@ -39,6 +39,11 @@ export function listRoots({ recent = [], letters = 'CDEFGHIJKLMNOPQRSTUVWXYZ' } 
   return { drives, places };
 }
 
+// 연결된 드라이브 글자만(D-149): 화면이 2초마다 불러 리더기·USB를 꽂고 뺀 것을 알아챈다. 폴더 내용은 읽지 않는다(드라이브마다 루트 존재 확인 한 번)
+export function driveLetters(letters = 'CDEFGHIJKLMNOPQRSTUVWXYZ', exists = fs.existsSync) {
+  return [...letters].filter((d) => { try { return exists(`${d}:\\`); } catch { return false; } });
+}
+
 // 폴더 한 단계: 하위 폴더 목록(이름순)과 이 폴더 요약
 export function listDir(dir) {
   if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw Object.assign(new Error('폴더는 전체 경로로 지정하세요.'), { code: 'BAD_PARAM' });

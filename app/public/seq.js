@@ -152,6 +152,15 @@
   };
   // 출력 전에 서버에 시퀀스를 넘겨 MLT를 만든다
   window.seqBuild = () => api('/api/sequence/build', { clips: Q.clips.map((c) => ({ name: c.name, kind: c.kind, in: c.in, out: c.out, restored: c.restored, ...(c.chOff?.length && { chOff: c.chOff }) })), tracks: T });
+  // 복구 결과 정제본 출력(D-148): 그 샷 하나(복구한 구간 전체)로 된 출력용 MLT. 채널 배치는 편집 타임라인과 같게 —
+  // 트랙 끄기(T)와, 타임라인에 그 샷 클립이 있으면 첫 클립의 채널 빼기(chOff)를 따른다. 편집 타임라인의 출력용 MLT는 바꾸지 않는다(서버가 따로 둔다)
+  window.seqBuildRestored = (name, link) => {
+    const shot = shotOf(name);
+    if (!shot) throw new Error(`빈에 샷 ${name}이 없습니다.`);
+    const a = link.range ? link.range.in : 0, b = (link.range ? link.range.out : shot.frames) - 1;
+    const chOff = Q.clips.find((c) => c.name === name && c.chOff?.length)?.chOff;
+    return api('/api/sequence/build', { restoreExport: true, clips: [{ name, kind: 'sync', in: a, out: b, restored: link, ...(chOff && { chOff }) }], tracks: T });
+  };
   // 빈이 바뀌면 없는 샷의 클립을 알린다(지우지 않음)
   window.seqOnCard = () => {
     const missing = Q.clips.filter((c) => !shotOf(c.name)).length;

@@ -130,7 +130,8 @@ test('EDGE-6 서버 작업: 작업자에서 재고, 샷 폴더에 남기고, 파
   assert.equal(v.job.total, 1);
   assert.deepEqual(v.results.S1, { pending: true });
   assert.equal(v.results.nope, undefined);
-  for (let k = 0; k < 600 && !v.job.finished; k++) { await new Promise((r) => setTimeout(r, 100)); v = svc.view(['S1']); }
+  // 혼자 돌리면 3초쯤, 전체 시험을 병렬로 돌릴 때는 60초를 넘기기도 해서(D-150) 넉넉히 4분
+  for (let k = 0; k < 2400 && !v.job.finished; k++) { await new Promise((r) => setTimeout(r, 100)); v = svc.view(['S1']); }
   assert.equal(v.job.finished, true);
   assert.ok(v.results.S1.head && v.results.S1.tail, JSON.stringify(v.results.S1));
   assert.ok(fs.existsSync(path.join(work, 'edge_shake.json')));

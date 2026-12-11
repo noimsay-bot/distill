@@ -53,3 +53,33 @@ test('여러 파일 선택: 다중 선택을 켜고 줄바꿈으로 묶인 한�
   assert.deepEqual(await pickLocalFiles('media', fake(paths.join('\n'))), paths);
   assert.deepEqual(await pickLocalFiles('media', fake(null)), []);
 });
+
+test('저장 폴더 선택창(D-148): 폴더 선택창·지금 위치에서 시작·특수 문자는 base64로, 고른 한글 경로·취소', async () => {
+  const { folderDialogCommand, pickLocalFolder } = await import('../app/lib/file_dialog.mjs');
+  const start = "D:\\정제본 '출력' $x";
+  const script = Buffer.from(folderDialogCommand(start)[3], 'base64').toString('utf16le');
+  // D-149: 예전 FolderBrowserDialog는 제목을 붙일 수 없어 앱 창 뒤·화면 아래에 숨었다 → 제목 있는 탐색기식 폴더 선택창
+  assert.doesNotMatch(script, /FolderBrowserDialog/);
+  assert.match(script, /DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7/, 'IFileOpenDialog');
+  assert.match(script, /SetOptions\(0x20 \| 0x40 \| 0x800\)/, '폴더 고르기 모드');
+  assert.match(script, /BringToFront\('저장할 폴더 선택'\)/, '제목으로 맨 앞에');
+  assert.match(script, /SystemParametersInfo\(0x30/, '작업 영역 가운데로');
+  assert.match(script, /SetFolder/);
+  assert.ok(script.includes(Buffer.from(start, 'utf8').toString('base64')), '시작 경로가 base64로 들어가야 함');
+  assert.ok(!script.includes(start), '시작 경로가 스크립트에 그대로 들어감(따옴표·$가 스크립트를 바꿀 수 있음)');
+  const picked = 'E:\\뉴스 출력\\12월';
+  const fake = (out) => (file, args) => {
+    assert.equal(file, 'powershell.exe');
+    assert.match(Buffer.from(args[3], 'base64').toString('utf16le'), /FolderPicker/);
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    queueMicrotask(() => {
+      if (out) child.stdout.emit('data', Buffer.from(out, 'utf8').toString('base64'));
+      child.emit('close', 0);
+    });
+    return child;
+  };
+  assert.equal(await pickLocalFolder('', fake(picked)), picked);
+  assert.equal(await pickLocalFolder('', fake(null)), null);
+});

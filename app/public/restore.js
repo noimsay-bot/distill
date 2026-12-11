@@ -20,7 +20,13 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
 const saved = store.get('nrs.restore.paths', {});
-const remember = () => store.set('nrs.restore.paths', { out: $('outPath').value });
+const remember = () => store.set('nrs.restore.paths', { out: $('outPath').value, mode: $('rMode').value });
+// 복구 렌더 출력 방식(D-148): 'mxf' = 정제본 MXF(기본 — 타임라인 출력과 같은 이름 규칙·저장 위치·프리셋), 'file' = 복구 결과 파일만(경로 직접)
+const rMode = () => ($('rMode').value === 'file' ? 'file' : 'mxf');
+// 정제본 출력 진행(want = 시작할 때의 샷·이름·저장 위치·프리셋, phase = render | link | build | export | done | failed)
+const M = { want: null, phase: null, error: null, ex: null, jobAt: null };
+// 이름 짓기: 저장 위치(없으면 원본 폴더) + 원본 이름_restored + 확장자
+const defaultOutPath = (name, hasVideo, fallbackDir = '') => `${($('outDir')?.value || fallbackDir).replace(/[\\/]+$/, '')}\\${name.replace(/\.[^.\\]+$/, '')}_restored${hasVideo ? '.mov' : '.wav'}`.replace(/^\\/, '');
 // 불러온 파일 목록(서버의 작업 목록). 효과가 켜진 파일은 표시한다.
 const FX_NAMES = { audio_restore: '음성', masked_exposure: '노출', video_denoise: '노이즈', white_balance: 'WB', stabilize: '흔들림' };
 function renderOpened() {
@@ -153,7 +159,7 @@ function renderXRestore() {
   if (S.frame) { img.src = `/api/restore/image/processed?t=${S.frame.made_at}`; img.style.display = ''; $('xPrevEmpty').style.display = 'none'; }
   else { img.removeAttribute('src'); img.style.display = 'none'; $('xPrevEmpty').style.display = ''; $('xPrevEmpty').textContent = src ? '복구 모드에서 프레임을 보면 마지막 처리 화면이 여기 보입니다.' : '복구 작업을 먼저 여세요.'; }
   if (!src || !S.info) { setHtml($('xSumRestore'), '<div>—</div><div class="faint">복구 작업이 없습니다.</div>'); return; }
-  const v = S.info.video?.[0], a = S.info.audio?.[0], out = $('outPath').value.trim(), ext = (out.match(/\.([^.\\/]+)$/)?.[1] || '').toLowerCase();
+  const v = S.info.video?.[0], a = S.info.audio?.[0], out = $('outPath').value.trim(), ext = (out.match(/\.([^.\\/]+)$/)?.[1] || '').toLowerCase(), mxf = rMode() === 'mxf';
   const fx = S.project.clips[0].filters.filter((f) => f.enabled);
   const vfx = fx.filter((f) => f.id !== 'audio_restore');
   const color = v ? [v.color_space, v.color_primaries, v.color_transfer, v.color_range].map((x) => x || '미기재').join(' / ') : null;
@@ -167,13 +173,28 @@ function renderXRestore() {
     v && ['색 정보', `${esc(color)}${/미기재/.test(color) ? ' <span class="warn">(자동으로 BT.709로 가정하지 않음)</span>' : ''}`],
     a && ['음성', `${a.channels}ch · ${a.sample_rate} Hz · ${esc(a.codec)}`],
     ['켠 효과', fx.length ? fx.map((f) => FX_NAMES[f.id] || f.id).join(' · ') : '없음(원본과 같은 신호)'],
-    ['출력', out ? `<span class="mono">${esc(out)}</span>` : '<span class="warn">출력 경로를 입력하세요</span>'],
-    ['형식', vfx.length ? (ext === 'mkv' ? '영상 FFV1 무손실 · MKV' : `<span class="warn">영상 효과가 있으면 .mkv(FFV1)만 — 지금 .${esc(ext || '?')}</span>`) : v ? `영상 스트림 복사 · .${esc(ext || '?')}` : `음성 WAV`],
+    ...(mxf ? [
+      ['출력', mxfTarget() ? `<span class="mono">${esc(mxfTarget())}</span>` : '<span class="warn">저장 위치를 고르세요</span>'],
+      ['형식', v ? `정제본 MXF · ${esc(window.binExportTarget?.().preset?.desc || '')}` : '<span class="warn">영상이 없는 원본은 정제본 MXF로 만들 수 없습니다 — \'복구 결과 파일만\'을 고르세요</span>'],
+      ['복구 결과', `앱 작업 폴더에 먼저 만듭니다(${vfx.length ? '영상 효과가 있어 무손실 FFV1 .mkv' : $('outRange').checked ? '음성만 .wav — 영상은 원본 그대로' : '영상 스트림 복사 .mov'}). 편집 타임라인에 넣을 때도 이 결과를 씁니다.`],
+    ] : [
+      ['출력', out ? `<span class="mono">${esc(out)}</span>` : '<span class="warn">출력 경로를 입력하세요</span>'],
+      ['형식', vfx.length ? (ext === 'mkv' ? '영상 FFV1 무손실 · MKV' : `<span class="warn">영상 효과가 있으면 .mkv(FFV1)만 — 지금 .${esc(ext || '?')}</span>`) : v ? `영상 스트림 복사 · .${esc(ext || '?')}` : `음성 WAV`],
+    ]),
     ['경로 상태', '<span id="xPathR">확인 중</span>'],
   ].filter(Boolean);
   setHtml($('xSumRestore'), rows.map(([k, x]) => `<div>${k}</div><div>${x}</div>`).join(''));
-  if (out) checkPath(out, (st) => { const el = $('xPathR'); if (el) el.innerHTML = window.pathStatusText(st); });
+  const target = mxf ? mxfTarget() : out;
+  if (target) checkPath(target, (st) => { const el = $('xPathR'); if (el) el.innerHTML = window.pathStatusText(st, mxf); });
+  $('rModeHint').textContent = mxf
+    ? '렌더를 누르면 ① 복구 결과를 앱 작업 폴더에 만들고 ② 타임라인 출력과 같은 방법으로 정제본 MXF(XDCAM MPEG-2 · 모노 트랙 2개 · 드롭프레임 타임코드)를 저장 위치에 씁니다. 출력 뒤 ffprobe로 다시 읽어 대조한 보고서(.export_report.json)도 같이 씁니다.'
+    : '흔들림 보정 등 영상 효과를 쓰면 무손실 .mkv(FFV1), 음성만이면 영상은 그대로 복사합니다. 보고서(.restoration_report.json)를 함께 씁니다. 이 파일은 정제본 형식이 아닙니다.';
 }
+const mxfTarget = () => { const t = window.binExportTarget?.(); return t?.outDir ? `${t.outDir.replace(/[\\/]+$/, '')}\\${t.filename}.mxf` : ''; };
+function showRMode() { $('rFileOpts').style.display = rMode() === 'file' ? '' : 'none'; renderXRestore(); }
+$('rMode').addEventListener('change', () => { remember(); showRMode(); });
+for (const id of ['dateOn', 'phrase', 'content', 'outDir', 'reporter', 'camera', 'outRange']) $(id).addEventListener('input', () => { pathStatus.key = null; renderXRestore(); });
+$('presetSel').addEventListener('change', () => setTimeout(renderXRestore, 300));
 $('outPath').addEventListener('input', () => { pathStatus.key = null; renderXRestore(); });
 function setPlayerMode() {}
 // bin.js가 부른다: 샷으로 복구 작업 열기(P2는 작업용 묶음 파일을 스트림 복사로 만든다)
@@ -213,7 +234,7 @@ window.openShotForRestore = (name) => guarded($('anStatus'), async () => {
   finally { polling = false; }
   $('viewerEmpty').textContent = '복구할 클립을 여세요.';
   apply({ ...v, file: null });
-  if (!v.reopened) $('outPath').value = `${$('outDir')?.value || ''}\\${v.project.project_name.replace(/\.[^.\\]+$/, '')}_restored${v.project.sources[0].metadata.has_video ? '.mov' : '.wav'}`.replace(/^\\/, '');
+  if (!v.reopened) $('outPath').value = defaultOutPath(v.project.project_name, v.project.sources[0].metadata.has_video);
   status($('anStatus'), `${v.reopened ? '복구 목록에 있던 작업을 열었습니다' : '복구 작업으로 열었습니다'}: ${v.project.project_name}${v.working_copy ? ' · ' + v.working_copy.note : ''}`, 'ok');
   window.setMode('restore');
   await afterOpen();
@@ -362,7 +383,7 @@ async function opened(v) {
   setViewerAr('');
   apply(v);
   const src = v.project?.sources[0];
-  if (src) $('outPath').value = src.path.replace(/\.[^.\\]+$/, '') + '_restored' + (src.metadata.has_video ? '.mov' : '.wav');
+  if (src) $('outPath').value = defaultOutPath(src.path.split(/[\\/]/).pop(), src.metadata.has_video, src.path.replace(/[\\/][^\\/]*$/, ''));
   window.setMode('restore');
   if (v.info) await afterOpen();
 }
@@ -2135,11 +2156,84 @@ $('renderBtn').onclick = () => guarded($('rStatus'), async () => {
     const a = Math.min(Math.max(0, frameAtTime(T.in)), Math.max(0, total - 1));
     range = { in: a, out: Math.max(a + 1, Math.min(total, frameAtTime(T.out) + 1)) };
   }
+  remember();
+  if (rMode() === 'mxf') return renderMxf(range);
+  M.want = null;
   const v = await api('/api/restore/render', { output: $('outPath').value, removed: $('outRemoved').checked, overwrite: $('outOverwrite').checked, range });
   apply(v, { meta: false });
-  remember();
   pollJob();
 });
+
+// ---------------------------------------------------------------- 정제본 MXF 출력(D-148)
+// ① 복구 렌더(앱 작업 폴더, 편집 타임라인에 넣는 것과 같은 형식) → ② 그 샷에 연결(/api/sequence/restored — 보고서·SHA-256·프레임 수 확인)
+// → ③ 그 샷 하나로 된 출력용 MLT(편집 타임라인과 같은 채널 배치) → ④ 타임라인 출력과 같은 인코드·마무리·검증·보고서(/api/export restore)
+async function shotForSource(src) {
+  if (src.shot) return src.shot;
+  const r = await api('/api/sequence/shots-for-file', { file: src.path });
+  return r.names[0] || null;
+}
+async function renderMxf(range) {
+  const src = source(), t = window.binExportTarget?.();
+  if (!src?.metadata.has_video) throw new Error('영상이 없는 원본은 정제본 MXF로 만들 수 없습니다. 출력을 \'복구 결과 파일만\'으로 바꾸세요.');
+  if (!t?.outDir) throw new Error('저장 위치를 고르세요(폴더 선택…).');
+  const shot = await shotForSource(src);
+  if (!shot) throw new Error('이 원본이 파일 서랍(빈)에 없어 정제본으로 내보낼 수 없습니다. 파일 서랍에 원본을 불러오거나 출력을 \'복구 결과 파일만\'으로 바꾸세요.');
+  const target = mxfTarget();
+  const st = await api('/api/path-status', { path: target, file: true });
+  if (st.error) throw new Error(st.error);
+  if (st.exists && !confirm(`같은 이름의 파일이 있습니다. 덮어쓸까요?\n${target}`)) return;
+  window.binRememberPhrase?.();
+  M.want = { shot, src: src.path, filename: t.filename, outDir: t.outDir, presetId: t.presetId, overwrite: !!st.exists };
+  M.phase = 'render'; M.error = null; M.ex = null; M.jobAt = null;
+  setHtml($('report'), '');
+  const v = await api('/api/restore/render', { intermediate: true, range });
+  M.jobAt = v.job?.started_at ?? null;
+  apply(v, { meta: false });
+  pollJob();
+}
+const MXF_PHASE = { link: '복구 결과 확인·연결', build: '출력 타임라인 구성', export: '정제본 MXF 인코드', finalize: '마무리(오디오 트랙·타임코드)', verify: '출력 검증(ffprobe)', report: '보고서·SHA-256' };
+async function continueMxf(j) {
+  const w = M.want;
+  try {
+    M.phase = 'link'; renderJob();
+    const link = await api('/api/sequence/restored', { name: w.shot, file: j.report.output.path });
+    M.phase = 'build'; renderJob();
+    await window.seqBuildRestored(w.shot, link);
+    M.phase = 'export'; renderJob();
+    await api('/api/export', { filename: w.filename, outDir: w.outDir, overwrite: w.overwrite, presetId: w.presetId, restore: true });
+    for (;;) {
+      const p = await api('/api/progress');
+      M.ex = p.exportJob;
+      renderJob();
+      if (!M.ex || M.ex.finished) break;
+      await new Promise((r) => setTimeout(r, 600));
+    }
+    if (!M.ex?.ok) throw new Error(M.ex?.log ? '정제본 출력 실패 또는 중지됨. 로그는 서버 창을 확인하세요.' : '정제본 출력 실패 또는 중지됨.');
+    M.phase = 'done';
+    window.binExportDone?.();
+  } catch (e) { M.phase = 'failed'; M.error = e.message; }
+  renderJob();
+}
+function renderMxfJob(j) {
+  const ex = M.ex, running = !['done', 'failed'].includes(M.phase);
+  const pct = M.phase === 'render' ? (j?.progress || 0) * 100 : M.phase === 'export' ? (ex?.percent ?? 0) : running ? 99 : 100;
+  const step = M.phase === 'render' ? `① 복구 렌더 ${j?.phase === 'hashing' ? '— 원본 확인(SHA-256) 기다리는 중' : ''}${j?.stage ? ' · ' + (STAGE_LABEL[j.stage] || j.stage) : ''}` : M.phase === 'export' ? `② ${MXF_PHASE[ex?.phase] || MXF_PHASE.export}` : `② ${MXF_PHASE[M.phase] || ''}`;
+  setHtml($('xJobRestore'), `<b>복구 렌더 → 정제본</b>${running ? `${esc(step)} ${Math.round(pct)}%` : M.phase === 'done' ? `<span class="badge ok">완료</span> <span class="mono small">${esc(ex.target.split(/[\\/]/).pop())}</span>` : `<span class="badge bad">실패</span> ${esc(M.error)}`}`);
+  $('cancelBtn').style.display = running ? '' : 'none';
+  $('rProgress').style.display = running ? '' : 'none';
+  $('rProgress').firstElementChild.style.width = Math.round(pct) + '%';
+  if (running) { status($('rStatus'), `${step} … ${Math.round(pct)}%`); return; }
+  if (M.phase === 'failed') { status($('rStatus'), M.error, 'err'); return; }
+  $('rStatus').className = 'status ok';
+  $('rStatus').innerHTML = `정제본 완료 (${Math.round(ex.seconds)}초) · <span class="mono">${esc(ex.target)}</span> <a href="#" id="openMxf" style="color:var(--hot-text)">폴더 열기</a>`;
+  $('openMxf').onclick = (e) => { e.preventDefault(); api('/api/reveal', { path: ex.target }); };
+  const r = j?.report;
+  setHtml($('report'), `${window.binVerifyHtml?.(ex) || ''}${r ? `<div class="kv" style="margin-top:8px">
+    <div>복구 결과</div><div class="mono">${esc(r.output.path)}</div>
+    <div>원본</div><div>${r.sources.every((s) => s.unchanged) ? '<span class="badge ok">변경 없음 (SHA-256 동일)</span>' : '<span class="badge bad">변경됨!</span>'}</div>
+    <div>처리 순서</div><div>${esc(r.pipeline.join(' → '))}</div>
+  </div>` : ''}`);
+}
 // 복구 결과를 편집 타임라인에 다시 넣기: 렌더가 성공했고, 타임라인에 그 샷 클립이 있을 때.
 // 빈의 샷에서 연 작업은 그 샷, '파일 불러오기'로 연 작업은 그 파일 하나로 된 빈 샷(서버가 경로로 찾음)
 const fileShots = { path: null, names: [] };
@@ -2179,7 +2273,10 @@ $('toSeqBtn').onclick = () => guarded($('toSeqStatus'), async () => {
   const part = link.range ? ` 복구한 구간(${link.range.in}~${link.range.out - 1}프레임) 안의 클립만 바꿨고, 그 클립은 구간 밖으로 늘릴 수 없습니다.` : '';
   status($('toSeqStatus'), `타임라인 클립 ${n}개가 이제 복구 결과를 씁니다(구간 그대로).${part} 원본은 바뀌지 않았고, 편집 모드의 '원본으로'로 되돌릴 수 있습니다.`, 'ok');
 });
-$('cancelBtn').onclick = async () => apply(await api('/api/restore/cancel', {}), { meta: false });
+$('cancelBtn').onclick = async () => {
+  if (M.want && ['link', 'build', 'export'].includes(M.phase)) { await api('/api/export/cancel', {}); return; }
+  apply(await api('/api/restore/cancel', {}), { meta: false });
+};
 async function pollJob() {
   const v = await api('/api/restore/state?light=1');
   apply(v, { meta: false });
@@ -2189,6 +2286,15 @@ function renderJob() {
   const j = S.job;
   const running = j && !j.finished;
   // 내보내기 화면의 작업 목록: 서버 작업 상태 그대로(단계·진행률·실패 이유)
+  // 정제본 MXF 출력 중(D-148): 복구 렌더가 끝나면 이어서 연결·출력, 표시는 두 단계를 합쳐서
+  if (M.want && M.phase && (M.phase !== 'render' || (j && j.started_at === M.jobAt))) {
+    if (M.phase === 'render' && j.finished) {
+      if (j.ok) { M.phase = 'link'; continueMxf(j); }
+      else { M.phase = 'failed'; M.error = `복구 렌더 실패: ${j.error.message} [${j.error.code}]`; }
+    }
+    renderToSeq();
+    return renderMxfJob(j);
+  }
   const stage = j?.stage ? ` · ${esc(STAGE_LABEL[j.stage] || j.stage)}` : '';
   setHtml($('xJobRestore'), `<b>복구 렌더</b>${!j ? '<span class="faint">실행 중 아님</span>' : running ? `${j.phase === 'hashing' ? '원본 확인(SHA-256) 기다리는 중' : '렌더 중'} ${(j.progress * 100).toFixed(0)}%${stage}` : j.ok ? `<span class="badge ok">완료</span> <span class="mono small">${esc(j.output.split(/[\\/]/).pop())}</span>` : `<span class="badge bad">실패</span> ${esc(j.error.message)} [${esc(j.error.code)}]`}`);
   renderToSeq();
@@ -2253,6 +2359,8 @@ function refreshFrameSize() {
 // 창 크기뿐 아니라 패널 경계를 끌어 화면 칸만 커져도
 if (window.ResizeObserver) { const ro = new ResizeObserver(refreshFrameSize); ro.observe($('viewer')); ro.observe($('pviewer')); }
 $('outPath').value = saved.out || '';
+$('rMode').value = saved.mode === 'file' ? 'file' : 'mxf';
+showRMode();
 window.setMode('edit');
 api('/api/restore/state').then(async (v) => {
   apply(v); // 복구 작업이 남아 있어도 첫 화면은 편집(D-135) — 복구는 "✦ 복구"를 눌러 이어 한다

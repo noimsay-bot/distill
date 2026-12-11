@@ -29,7 +29,8 @@ async function countVideoPackets(ffprobe, file) {
 // 음성 길이(초) = 패킷 시각으로 잰다. 컨테이너마다 스트림 길이 표기가 달라서(mkv는 스트림 길이가 없고 전체 길이만 있음) 표기값끼리 비교하지 않는다
 async function audioSeconds(ffprobe, file) {
   const r = await run(ffprobe, ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', file]);
-  const rows = String(r.stdout).split(/\r?\n/).map((l) => l.split(',').map(Number)).filter((x) => Number.isFinite(x[0]));
+  // 빈 줄은 버린다: Number('') = 0이라 음성이 없는 파일(P2 영상 MXF 등)이 '0초 음성'으로 읽혀 연결이 RESTORED_DURATION으로 실패했다(D-148)
+  const rows = String(r.stdout).split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split(',').map((v) => (v.trim() === '' ? NaN : Number(v)))).filter((x) => Number.isFinite(x[0]));
   if (!rows.length) return null;
   const last = rows.reduce((m, x) => (x[0] > m[0] ? x : m), rows[0]);
   return last[0] + (Number.isFinite(last[1]) ? last[1] : 0) - Math.min(...rows.map((x) => x[0]));

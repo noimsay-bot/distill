@@ -43,3 +43,13 @@ test('TREE 잘못된 경로·없는 폴더는 오류, 드라이브·바로 가�
   assert.equal(recent.videos, 2);
   assert.ok(!r.places.some((p) => p.path.endsWith('없는 소스')), '없는 최근 소스는 빼야 함');
 });
+
+test('드라이브 글자만(D-149): 루트가 있는 드라이브만, 확인 중 오류는 없는 것으로 — 꽂고 빼기 감지용', async () => {
+  const { driveLetters } = await import('../app/lib/folder_tree.mjs');
+  const seen = [];
+  const fake = (have) => (root) => { seen.push(root); if (root === 'F:\\') throw new Error('장치 준비 안 됨'); return have.includes(root[0]); };
+  assert.deepEqual(driveLetters('CDEF', fake('CE')), ['C', 'E']);
+  assert.deepEqual(seen, ['C:\\', 'D:\\', 'E:\\', 'F:\\']);
+  assert.deepEqual(driveLetters('CDEF', fake('CDE')), ['C', 'D', 'E'], '리더기를 꽂으면 글자가 늘어남');
+  if (process.platform === 'win32') assert.ok(driveLetters().includes(path.parse(os.homedir()).root[0].toUpperCase()));
+});

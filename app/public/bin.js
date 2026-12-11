@@ -109,8 +109,34 @@
   async function initTree() {
     drawTree();
     try { TR.roots = await api('/api/folders/roots'); } catch (e) { status($('treeStatus'), e.message, 'err'); return; }
+    TR.drives = TR.roots.drives.map((d) => d.name[0].toUpperCase()).join('');
     drawTree();
+    setTimeout(watchDrives, 2000);
     await revealPath(recall('nrs.browseDir') || B.settings.contentsDir || '').catch(() => {});
+  }
+  // 드라이브 꽂고 빼기(D-149): 2초마다 드라이브 글자만 확인하고, 바뀌면 트리를 다시 읽는다(새로 고침 없이).
+  // 새로 꽂은 드라이브가 지난번 보던 폴더(또는 카드 폴더 설정)의 드라이브이고, 지금 보는 폴더가 없거나 빠진 드라이브면 그 폴더를 바로 연다
+  const driveOf = (p) => (/^[a-z]:/i.test(p || '') ? p[0].toUpperCase() : null);
+  async function watchDrives() {
+    try {
+      if (document.hidden) return;
+      const letters = (await api('/api/folders/drives')).letters.join('');
+      const before = TR.drives ?? letters;
+      if (letters === before) return;
+      TR.drives = letters;
+      const added = [...letters].filter((l) => !before.includes(l)), removed = [...before].filter((l) => !letters.includes(l));
+      TR.roots = await api('/api/folders/roots');
+      for (const k of [...TR.kids.keys()]) if (removed.includes(driveOf(k))) TR.kids.delete(k);
+      for (const k of [...TR.open]) if (removed.includes(driveOf(k))) TR.open.delete(k);
+      drawTree();
+      const msg = [added.length && `${added.map((l) => l + ':').join(', ')} 연결됨`, removed.length && `${removed.map((l) => l + ':').join(', ')} 빠짐`].filter(Boolean).join(' · ');
+      const want = recall('nrs.browseDir') || B.settings.contentsDir || '';
+      const cur = driveOf(TR.sel);
+      if (added.includes(driveOf(want)) && (!cur || !letters.includes(cur) || added.includes(cur))) await revealPath(want).catch(() => {});
+      else if (cur && removed.includes(cur)) { TR.view = null; $('clipGrid').innerHTML = `<div class="grp faint">${cur}: 드라이브가 빠졌습니다. 다시 꽂으면 저절로 엽니다.</div>`; $('binCount').textContent = ''; }
+      status($('treeStatus'), msg, added.length ? 'ok' : ''); // 폴더를 열면 상태 글이 지워지므로 연 뒤에
+    } catch { /* 서버가 잠깐 바쁘면 다음 확인에서 */ }
+    finally { setTimeout(watchDrives, 2000); }
   }
 
   // 타임코드(29.97): 드롭프레임으로 센다 — 파일 TC가 ';'이거나 P2 카드일 때. P2 클립 XML은 ':'로 적지만 카메라는 드롭프레임으로 센다
@@ -278,7 +304,7 @@
     }
   });
 
-  $('treeRefresh').onclick = async () => { TR.roots = null; TR.kids.clear(); TR.open.clear(); drawTree(); try { TR.roots = await api('/api/folders/roots'); } catch (e) { status($('treeStatus'), e.message, 'err'); } drawTree(); if (TR.sel) revealPath(TR.sel); };
+  $('treeRefresh').onclick = async () => { TR.roots = null; TR.kids.clear(); TR.open.clear(); drawTree(); try { TR.roots = await api('/api/folders/roots'); TR.drives = TR.roots.drives.map((d) => d.name[0].toUpperCase()).join(''); } catch (e) { status($('treeStatus'), e.message, 'err'); } drawTree(); if (TR.sel) revealPath(TR.sel); };
   $('browseDir').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); revealPath($('browseDir').value.trim()); } });
   $('tree').addEventListener('click', (e) => {
     const n = e.target.closest('.node');
@@ -339,9 +365,10 @@
   // ---------------- 파일명
   const today = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
   function fileBase() {
+    // 순서(D-151): 문구 · 날짜 · 내용 — 실제 인제스트된 정제본 이름([정제본_영상취재] 20261021 한강공원 추위 sk_정철원)과 같게
     const parts = [];
-    if ($('dateOn').checked) parts.push(today());
     if ($('phrase').value.trim()) parts.push($('phrase').value.trim());
+    if ($('dateOn').checked) parts.push(today());
     if ($('content').value.trim()) parts.push($('content').value.trim());
     // 내용 뒤에 _취재기자 영상취재 (빈 이름은 빠짐, 둘 다 비면 _도 붙이지 않음)
     const credit = [$('reporter').value.trim(), $('camera').value.trim()].filter(Boolean).join(' ');
@@ -350,11 +377,27 @@
   function renderName() {
     const base = fileBase();
     const d = $('dateOn').checked ? today() : null;
-    $('fname').innerHTML = (d && base.startsWith(d) ? `<em>${d}</em>${esc(base.slice(d.length))}` : esc(base)) + '.mxf';
+    const i = d ? base.indexOf(d) : -1;
+    $('fname').innerHTML = (i >= 0 ? `${esc(base.slice(0, i))}<em>${d}</em>${esc(base.slice(i + d.length))}` : esc(base)) + '.mxf';
   }
+  // 자주 쓰는 문구(D-149): 누르면 파일 이름에 넣고 빼기. 넣은 문구의 ×는 파일 이름에서만 뺀다(목록에는 남음).
+  // 넣지 않은 문구의 ×는 목록에서 지운다(묻고). 출력할 때 쓴 문구는 목록에 저절로 저장된다
   function renderChips() {
-    $('chips').innerHTML = (B.settings.phrases || []).map((p, i) => `<span class="chip ${p === $('phrase').value.trim() ? 'on' : ''}" data-i="${i}">${esc(p)}<span class="x" data-del="${i}">×</span></span>`).join('');
+    const cur = $('phrase').value.trim();
+    $('chips').innerHTML = (B.settings.phrases || []).map((p, i) => {
+      const on = p === cur;
+      return `<span class="chip ${on ? 'on' : ''}" data-i="${i}" title="${on ? '파일 이름에 들어 있음 — 누르면 뺌' : '누르면 파일 이름에 넣음'}">${esc(p)}<span class="x" data-${on ? 'off' : 'del'}="${i}" title="${on ? '파일 이름에서 빼기(목록에는 남음)' : '자주 쓰는 문구 목록에서 지우기'}">×</span></span>`;
+    }).join('');
   }
+  // 지금 문구를 목록 맨 앞에 저장(이미 있으면 앞으로)
+  function rememberPhrase() {
+    const p = $('phrase').value.trim();
+    if (!p) return false;
+    B.settings.phrases = [p, ...(B.settings.phrases || []).filter((x) => x !== p)].slice(0, 20);
+    renderChips(); persist();
+    return true;
+  }
+  window.binRememberPhrase = rememberPhrase;
   let saveTimer;
   function persist() {
     clearTimeout(saveTimer);
@@ -362,18 +405,32 @@
     saveTimer = setTimeout(() => api('/api/settings', { phrase: $('phrase').value, dateOn: $('dateOn').checked, outDir: $('outDir').value, phrases: B.settings.phrases, cameraName: $('camera').value.trim() }), 400);
   }
   for (const id of ['dateOn', 'phrase', 'content', 'outDir', 'reporter', 'camera']) $(id).addEventListener('input', () => { renderName(); renderChips(); persist(); });
-  $('savePhrase').onclick = () => {
-    const p = $('phrase').value.trim();
-    if (!p) return;
-    B.settings.phrases = [p, ...(B.settings.phrases || []).filter((x) => x !== p)];
-    renderChips(); persist();
-  };
+  $('savePhrase').onclick = () => rememberPhrase();
   $('chips').addEventListener('click', (e) => {
-    if (e.target.dataset.del !== undefined) B.settings.phrases.splice(Number(e.target.dataset.del), 1);
-    else if (e.target.closest('.chip')) $('phrase').value = B.settings.phrases[Number(e.target.closest('.chip').dataset.i)];
-    renderName(); renderChips(); persist();
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    const p = B.settings.phrases[Number(chip.dataset.i)];
+    if (e.target.dataset.del !== undefined) {
+      if (!confirm(`자주 쓰는 문구 목록에서 '${p}'을(를) 지울까요?`)) return;
+      B.settings.phrases.splice(Number(e.target.dataset.del), 1);
+    } else if (e.target.dataset.off !== undefined || $('phrase').value.trim() === p) $('phrase').value = ''; // 파일 이름에서만 뺌
+    else $('phrase').value = p;
+    $('phrase').dispatchEvent(new Event('input')); // 파일 이름·요약·저장
   });
   $('revealBtn').onclick = () => api('/api/reveal', { path: $('outDir').value });
+  // 저장 폴더 고르기(Windows 폴더 선택창). 고른 폴더는 설정(outDir)에 저장 — 바꿀 때까지 타임라인·복구 정제본 출력 모두 여기에
+  $('outDirPick').onclick = async () => {
+    status($('outDirStatus'), '폴더 선택창을 여는 중…');
+    try {
+      const r = await api('/api/folder-dialog', { start: $('outDir').value });
+      if (!r.path) { $('outDirStatus').textContent = ''; return; }
+      $('outDir').value = r.path;
+      $('outDir').dispatchEvent(new Event('input'));
+      status($('outDirStatus'), '저장 위치를 바꿨습니다. 다시 바꿀 때까지 이 폴더에 저장합니다.', 'ok');
+    } catch (e) { status($('outDirStatus'), e.message, 'err'); }
+  };
+  // 복구 정제본 출력(restore.js)이 쓰는 값: 같은 파일 이름 규칙·저장 위치·프리셋
+  window.binExportTarget = () => ({ filename: fileBase(), outDir: $('outDir').value, presetId: P.selected, preset: curPreset() });
   // ---------------- 출력 프리셋(기본 = EDIUS JTBC 값, 사용자 프리셋은 설정에 저장)
   const P = { list: [], selected: null };
   const curPreset = () => P.list.find((p) => p.id === P.selected) || P.list[0];
@@ -410,6 +467,7 @@
     try {
       // 지금 화면 타임라인으로 MLT를 만든 뒤 출력(원본 해상도·채널 배치는 샷별 규칙)
     if (window.seqHasClips?.()) await window.seqBuild();
+    rememberPhrase();
     $('exVerify').innerHTML = '';
     const r = await api('/api/export', { filename: fileBase(), outDir: $('outDir').value, overwrite, presetId: P.selected });
       $('exportBtn').disabled = true;
@@ -423,9 +481,11 @@
     }
   }
   $('exportBtn').onclick = () => doExport(false);
+  window.binExportDone = () => { $('reporter').value = ''; renderName(); renderExportSummary(); };
   $('xCancelBtn').onclick = () => api('/api/export/cancel', {});
   function updateExport(ex) {
     renderTimelineJob(ex);
+    if (ex.origin === 'restore') return; // 복구 결과 정제본 출력은 복구 쪽(restore.js)이 보인다
     $('exProgress').firstElementChild.style.width = `${ex.percent}%`;
     if (!ex.finished) { status($('exStatus'), ex.phase === 'verify' ? '출력 파일 검증 중(ffprobe)…' : ex.phase === 'finalize' ? '마무리 중(오디오 트랙·타임코드)…' : ex.phase === 'report' ? '보고서·출력 SHA-256…' : `출력 중… ${ex.percent}%`); return; }
     $('exportBtn').disabled = !window.seqHasClips?.();
@@ -475,18 +535,21 @@
     const el = $('xJobTimeline');
     if (!ex) { el.innerHTML = '<b>타임라인 출력</b><span class="faint">실행 중 아님</span>'; return; }
     const phase = ex.phase === 'verify' ? '출력 검증(ffprobe, 최종 이름 전)' : ex.phase === 'finalize' ? '마무리(오디오 트랙·타임코드, 영상 다시 인코드 안 함)' : ex.phase === 'report' ? '보고서·SHA-256' : 'MPEG-2 인코드';
+    if (ex.origin === 'restore') { el.innerHTML = `<b>타임라인 출력</b><span class="faint">${ex.finished ? '실행 중 아님' : '복구 결과 정제본 출력 중 — 끝난 뒤 출력할 수 있습니다'}</span>`; return; }
     el.innerHTML = `<b>타임라인 출력</b>${!ex.finished ? `${esc(phase)} ${ex.percent ?? 0}%` : ex.ok ? `<span class="badge ok">완료</span> ${Math.round(ex.seconds)}초` : '<span class="badge bad">실패 또는 중지</span>'}`;
   }
 
   // 출력 검증 결과: 프리셋과 다른 항목은 빨간색, 읽지 못한 항목은 흐리게
-  function showVerify(ex) {
+  function showVerify(ex) { $('exVerify').innerHTML = verifyHtml(ex); }
+  window.binVerifyHtml = (ex) => verifyHtml(ex);
+  function verifyHtml(ex) {
     const v = ex.verify;
-    if (!v) { $('exVerify').innerHTML = ''; return; }
-    if (v.error) { $('exVerify').innerHTML = `<div class="status err">출력 검증을 하지 못했습니다: ${esc(v.error)}</div>`; return; }
+    if (!v) return '';
+    if (v.error) return `<div class="status err">출력 검증을 하지 못했습니다: ${esc(v.error)}</div>`;
     const head = v.ok ? `<div class="status ok">검증 통과 · ${v.checks.length}개 항목이 프리셋(${esc(ex.preset?.name)})과 일치</div>`
       : `<div class="status err">검증 결과 프리셋과 다른 항목 ${v.fails}개${v.unknown ? ` · 확인 못 한 항목 ${v.unknown}개` : ''} — 파일은 남겨 두었습니다. 아래를 확인하세요.</div>`;
     const rows = v.checks.map((c) => `<div class="${c.status}">${c.status === 'ok' ? '✓' : c.status === 'fail' ? '✕' : '?'} ${esc(c.label)}</div><div class="${c.status}">${esc(c.actual ?? '—')}</div><div class="faint">기대 ${esc(c.expected)}</div>`).join('');
-    $('exVerify').innerHTML = `${head}<details${v.ok ? '' : ' open'}><summary class="small muted">검증 항목 · 보고서 ${esc(ex.reportPath || '')}</summary><div class="verify">${rows}</div></details>`;
+    return `${head}<details${v.ok ? '' : ' open'}><summary class="small muted">검증 항목 · 보고서 ${esc(ex.reportPath || '')}</summary><div class="verify">${rows}</div></details>`;
   }
 
   // ---------------- 시작

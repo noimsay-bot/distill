@@ -285,7 +285,7 @@ body.mode-export .ws-export { display: grid; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .chip { padding: 1px 8px; border-radius: 99px; border: 1px solid var(--button-border); cursor: pointer; font-size: 11px; background: var(--control-well); }
 .chip.on { border-color: var(--accent); color: var(--hot-text); }
-.chip .x { margin-left: 5px; color: var(--text-faint); }
+.chip .x { margin-left: 5px; color: var(--text-faint); padding: 0 2px; }
 .chip .x:hover { color: var(--danger); }
 
 /* 상태줄 · 포커스 */
@@ -683,8 +683,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
     <section class="fc-panel" id="pExSettings">
       <div class="fc-tabs"><span class="tab on">설정</span></div>
       <div class="fc-body">
-        <div class="xsec on" data-x="timeline">
-          <div class="sect" style="margin-top:4px">타임라인 출력 (XDCAM MPEG-2)</div>
+        <div class="sect" style="margin-top:4px">정제본 MXF (XDCAM MPEG-2) · 편집 타임라인·복구 클립 공통</div>
           <div class="row">
             <label class="row small" style="gap:5px;cursor:pointer"><input type="checkbox" id="dateOn">오늘 날짜</label>
             <input type="text" id="phrase" style="flex:1" placeholder="문구 (예: [정제본_영상취재])">
@@ -696,8 +695,9 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
             <span class="small muted">영상취재</span><input type="text" id="camera" style="flex:1;width:0" placeholder="저장됨">
             <span class="small muted" style="margin-left:4px">취재기자</span><input type="text" id="reporter" style="flex:1;width:0" placeholder="매번 입력">
           </div>
-          <div class="pdesc" style="margin-top:3px">파일 이름: 날짜 · 문구 · 내용_취재기자 영상취재 (예: 20261018 방통위 브리핑_윤재영 정철원). 문구·이름은 비우면 빠집니다.</div>
-          <div class="row" style="margin-top:6px"><span class="small muted" style="width:52px">저장 위치</span><input type="text" id="outDir" style="flex:1"><button class="btn icon" id="revealBtn" title="폴더 열기">📂</button></div>
+          <div class="pdesc" style="margin-top:3px">파일 이름: 문구 · 날짜 · 내용_취재기자 영상취재 (예: [정제본_영상취재] 20261018 방통위 브리핑_윤재영 정철원). 문구·이름은 비우면 빠집니다.</div>
+          <div class="row" style="margin-top:6px"><span class="small muted" style="width:52px">저장 위치</span><input type="text" id="outDir" style="flex:1;width:0" placeholder="폴더 선택을 누르거나 경로 입력"><button class="btn small" id="outDirPick" title="저장할 폴더를 고릅니다. 고른 폴더는 바꿀 때까지 기억합니다.">폴더 선택…</button><button class="btn icon" id="revealBtn" title="폴더 열기">📂</button></div>
+          <div class="status" id="outDirStatus"></div>
           <div class="fname" id="fname"></div>
           <div class="row" style="margin-top:6px"><span class="small muted" style="width:52px">프리셋</span><select id="presetSel" style="flex:1;width:0"></select><button class="btn small" id="presetEditBtn" title="프리셋 값 보기·새 프리셋 만들기">편집</button></div>
           <div class="hint" id="presetDesc" style="margin-top:3px"></div>
@@ -716,17 +716,19 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
             <div class="row" style="margin-top:6px"><button class="btn small primary" id="pfSave">새 프리셋으로 저장</button><button class="btn small" id="pfUpdate">이 프리셋 고치기</button><button class="btn small" id="pfDelete">삭제</button><span style="flex:1"></span><button class="btn small" id="pfClose">닫기</button></div>
             <div class="status" id="pfStatus"></div>
           </div>
-          <div class="hint" style="margin-top:4px">기본 프리셋은 실제 인제스트된 정제본(EDIUS 출력)을 분석한 형식입니다. 이 앱 출력의 인제스트 수용은 아직 확인 전입니다. 출력 뒤 ffprobe로 다시 읽어 프리셋과 대조한 보고서(.export_report.json)를 같은 폴더에 씁니다.</div>
-        </div>
+          <div class="hint" style="margin-top:4px">기본 프리셋은 실제 인제스트된 정제본(D 드라이브 [정제본_영상취재], EDIUS 출력)을 분석한 형식입니다. 이 앱 출력의 인제스트 수용은 아직 확인 전입니다. 출력 뒤 ffprobe로 다시 읽어 프리셋과 대조한 보고서(.export_report.json)를 같은 폴더에 씁니다.</div>
         <div class="xsec" data-x="restore">
-          <div class="sect" style="margin-top:4px">복구 렌더 (지금 클립)</div>
-          <input type="text" id="outPath" style="width:100%" placeholder="출력 경로 (.wav / .mov / .mkv / .mxf)">
-          <div class="row small" style="margin-top:6px">
-            <label class="row" style="gap:5px;cursor:pointer"><input type="checkbox" id="outRemoved">제거된 성분 WAV도</label>
-            <label class="row" style="gap:5px;cursor:pointer"><input type="checkbox" id="outOverwrite">덮어쓰기</label>
-            <label class="row" style="gap:5px;cursor:pointer" title="타임라인 위 작업 구간(I·O)의 프레임만 처리합니다. 결과는 구간 첫 프레임이 0초입니다."><input type="checkbox" id="outRange">작업 구간만</label>
+          <div class="sect" style="margin-top:8px">복구 렌더 (지금 클립)</div>
+          <div class="row"><span class="small muted" style="width:52px">출력</span><select id="rMode" style="flex:1;width:0"><option value="mxf">정제본 MXF — 위 이름·저장 위치·프리셋</option><option value="file">복구 결과 파일만 — .mov / .mkv / .wav (경로 직접)</option></select></div>
+          <div id="rFileOpts" style="display:none;margin-top:6px">
+            <input type="text" id="outPath" style="width:100%" placeholder="출력 경로 (.wav / .mov / .mkv / .mxf)">
+            <div class="row small" style="margin-top:6px">
+              <label class="row" style="gap:5px;cursor:pointer"><input type="checkbox" id="outRemoved">제거된 성분 WAV도</label>
+              <label class="row" style="gap:5px;cursor:pointer"><input type="checkbox" id="outOverwrite">덮어쓰기</label>
+            </div>
           </div>
-          <div class="hint" style="margin-top:6px">흔들림 보정을 쓰면 무손실 .mkv(FFV1), 음성만이면 영상은 그대로 복사합니다. 보고서(.restoration_report.json)를 함께 씁니다.</div>
+          <div class="row small" style="margin-top:6px"><label class="row" style="gap:5px;cursor:pointer" title="타임라인 위 작업 구간(I·O)의 프레임만 처리합니다. 결과는 구간 첫 프레임이 0초입니다."><input type="checkbox" id="outRange">작업 구간만</label></div>
+          <div class="hint" id="rModeHint" style="margin-top:6px"></div>
         </div>
       </div>
     </section>
