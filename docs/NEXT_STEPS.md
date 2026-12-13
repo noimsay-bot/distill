@@ -77,10 +77,10 @@
 ## 0. 다른 PC에서 시작하기
 
 ```
-git clone https://github.com/noimsay-bot/news-editor.git
-cd news-editor
+git clone https://github.com/noimsay-bot/distill.git
+cd distill
 npm test                     # 2026-10-26 이 PC: 263개 중 261 통과 / 2 실패(기존·부하) / 0 건너뜀 (부하 없으면 약 6분, 맨 위 참고)
-node app/server.mjs          # 화면: http://localhost:4310 (뉴스 원본 편집기.bat, tools/launch.ps1과 같음)
+node app/server.mjs          # 화면: http://localhost:4310 (DISTILL.bat, tools/launch.ps1과 같음)
 ```
 
 - **Node** 20 이상(작업 PC는 Node 24). npm 의존성 없음(`npm install` 불필요).

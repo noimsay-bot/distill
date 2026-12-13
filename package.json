@@ -1,5 +1,5 @@
 {
-  "name": "news-restoration-studio",
+  "name": "distill",
   "version": "0.1.0",
   "private": true,
   "description": "방송 취재 원본 복구·컷편집 도구 (비생성형, 오프라인)",
