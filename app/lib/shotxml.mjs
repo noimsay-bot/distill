@@ -132,6 +132,13 @@ export function clipChannels(tracks, chOff) {
   return { channels: { mute: tracks?.mute || [], off }, tag: `_x${cut.join('-')}` };
 }
 
+// 구간 내보내기(D-154)의 샷 MLT 꼬리표: 트랙 상태마다 다른 파일 — 트랙 상태가 다른 구간끼리, 출력 중에 화면이 새로 만드는 것과 겹쳐 쓰지 않게.
+// 상태가 같으면 이름도 같다(파일이 계속 늘지 않음)
+export function rangeTag(tracks) {
+  const bits = (a) => (Array.isArray(a) ? a : []).slice(0, 64).map((x) => (x ? 1 : 0)).join('').replace(/0+$/, '') || '0';
+  return `_t${bits(tracks?.mute)}-${bits(tracks?.off)}`;
+}
+
 // 편집 타임라인의 채널 상태(A1~A4): off = 비활성(배치에서 빼고 같은 역할의 다른 채널로 대신), mute = 음소거(자리는 두고 무음)
 // state = { off: [bool…], mute: [bool…] } — 채널 번호는 0부터
 // empty: 녹음된 소리가 없는 채널 번호 Set(channel_presence.mjs emptyCandidates, D-139) — 그런 채널은 대신 넣지 않는다

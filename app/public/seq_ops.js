@@ -139,6 +139,22 @@ window.SeqOps = (() => {
     clips.forEach((c, i) => { const e = s + len(c); if (e > a && s < b) out.push(i); s = e; });
     return out;
   }
+  // 타임라인 In~Out(끝 포함, 없는 쪽은 null = 처음/끝) → 내보낼 구간 [a, b](끝 포함). 타임라인 밖은 잘라 낸다. 남는 것이 없으면 null (D-154)
+  function ioSpan(clips, tIn, tOut) {
+    const n = total(clips), a = Math.max(0, tIn ?? 0), b = Math.min(n - 1, tOut ?? n - 1);
+    return n && a <= b ? [a, b] : null;
+  }
+  // 구간 [a, b](끝 포함)에 든 클립만, 구간에 맞춰 in/out을 줄여서(D-154 구간 내보내기). 받은 배열은 그대로
+  function sliceRange(clips, a, b) {
+    const out = [];
+    let s = 0;
+    for (const c of clips) {
+      const L = len(c), x = Math.max(a, s), y = Math.min(b, s + L - 1);
+      if (x <= y) out.push({ ...c, in: c.in + x - s, out: c.in + y - s });
+      s += L;
+    }
+    return out;
+  }
   // 고른 것 지우기(D-143): ids = 통째로 지울 클립(뒤를 당김), chans = { 클립 id: [채널 번호…] } 그 클립에서만 뺄 음성 채널.
   // 채널을 빼면 clip.chOff에 더한다(원본은 그대로 — 재생·출력에서만 뺌). 반환: 새 배열, 바뀐 것이 없으면 null
   function deleteSelection(clips, ids, chans = {}) {
@@ -155,5 +171,5 @@ window.SeqOps = (() => {
     }
     return n ? out : null;
   }
-  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims, clipsInSpan, deleteSelection };
+  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims, clipsInSpan, deleteSelection, ioSpan, sliceRange };
 })();

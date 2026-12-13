@@ -86,16 +86,19 @@ export function buildProject(items, opts) {
   x.push('  </producer>');
   x.push('  <playlist id="background">', `    <entry producer="black" in="0" out="${total - 1}"/>`, '  </playlist>');
 
-  const emitted = new Set(); // 같은 샷을 여러 번 쓰면(자르기) producer는 한 번만
+  // 같은 샷을 여러 번 쓰면(자르기) producer는 한 번만. 샷 MLT가 다르면(조각마다 뺀 채널이 다름, D-143) producer도 따로 — 예전에는 첫 조각의 채널이 모두에 쓰였다(D-154)
+  const emitted = new Map(); // 샷 MLT 경로 → producer id
   const track = (id, name, list, blank) => {
     const entries = [];
     if (blank > 0) entries.push(`    <blank length="${blank}"/>`);
     for (const it of list) {
-      const pid = `clip_${it.shot.name}`;
+      const known = emitted.get(it.mltPath);
+      let pid = known || `clip_${it.shot.name}`;
+      if (!known) for (let n = 2, used = new Set(emitted.values()); used.has(pid); n++) pid = `clip_${it.shot.name}_${n}`;
       const [a, b] = range(it);
       entries.push(`    <entry producer="${pid}" in="${a}" out="${b}"/>`);
-      if (emitted.has(pid)) continue;
-      emitted.add(pid);
+      if (known) continue;
+      emitted.set(it.mltPath, pid);
       x.push(`  <producer id="${pid}" in="0" out="${it.shot.frames - 1}">`);
       x.push(`    <property name="length">${it.shot.frames}</property>`);
       x.push(`    <property name="resource">${esc(fwd(it.mltPath))}</property>`);

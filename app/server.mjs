@@ -26,9 +26,10 @@ import { createRestoreService } from './lib/restore_api.mjs';
 import { createEdgeShakeService } from './lib/edge_shake_api.mjs';
 import { hashGate } from './lib/restore_source.mjs';
 import { linkRestored, restoredPreview, restoredShot, shotsForSource } from './lib/restored_clip.mjs';
+import { createExportBatch } from './lib/export_batch.mjs';
 import { DEFAULT_PRESET, checkSupported, describePreset, ffmpegCaps, finalizeArgs, finalizeMxf, presetArgs, validatePreset, verifyExport } from './lib/export_preset.mjs';
 import { sha256File } from '../engine/hash.mjs';
-import { applyChannelState, basePlan, writeShotMlt, clipChannels } from './lib/shotxml.mjs';
+import { applyChannelState, basePlan, writeShotMlt, clipChannels, rangeTag } from './lib/shotxml.mjs';
 import { emptyCandidates } from './lib/channel_presence.mjs';
 import * as voice from './lib/voice.mjs';
 
@@ -352,7 +353,9 @@ async function arrange(body) {
 // 컷편집 시퀀스(화면 타임라인) → 한 트랙 MLT. 출력(/api/export)은 이 프로젝트를 그대로 렌더한다.
 // clips: [{ name, kind: 'sync'|'sketch', in, out, restored? }] — in/out은 샷 기준 프레임(out 포함)
 // restored = /api/sequence/restored가 돌려준 연결 정보: 그 클립은 원본 대신 복구 결과 파일을 쓴다(같은 in/out)
-async function buildSequence(body) {
+// tag = 파일 이름 앞말, shotTag = 샷 MLT 이름 꼬리표. state는 건드리지 않는다(부르는 쪽이 정한다)
+async function makeSequence(body, tag, shotTag = '') {
+  const channelsOf = (c) => { const o = clipChannels(body.tracks, c.chOff); return { ...o, tag: (o.tag || '') + shotTag }; };
   const lib = state.lib;
   if (!lib) throw new Error('먼저 빈에 소스를 불러오세요.');
   const clips = Array.isArray(body.clips) ? body.clips : [];
@@ -371,12 +374,12 @@ async function buildSequence(body) {
       if (r && !(a >= r.in && b < r.out)) throw new Error(`${i + 1}번째 클립(${a}~${b})이 복구한 구간(${r.in}~${r.out - 1}) 밖을 씁니다. 클립을 구간 안으로 줄이거나 원본으로 되돌리세요.`);
       const rs = await restoredShot(shot, c.restored, shotDir(shot), { ffmpeg: FFMPEG });
       rememberRestored(c.restored);
-      const { mltPath } = await shotForTimeline(rs, kind, clipChannels(body.tracks, c.chOff));
+      const { mltPath } = await shotForTimeline(rs, kind, channelsOf(c));
       const off = r ? (c.restored.shift ?? r.in) : 0; // 음성만 구간 결과는 0(D-119)
       items.push({ shot: { ...rs, name: `${shot.id}_r${c.restored.sha256.slice(0, 8)}` }, kind: 'sync', analysis: state.analysis[shot.id], mltPath, range: [a - off, b - off], caption: `${i + 1}. ${shot.label} (복구)` });
       continue;
     }
-    const { mltPath } = await shotForTimeline(shot, kind, clipChannels(body.tracks, c.chOff));
+    const { mltPath } = await shotForTimeline(shot, kind, channelsOf(c));
     items.push({ shot: { ...shot, name: shot.id }, kind: 'sync', analysis: state.analysis[shot.id], mltPath, range: [a, b], caption: `${i + 1}. ${shot.label}` });
   }
   const result = buildProject(items, {});
@@ -384,15 +387,26 @@ async function buildSequence(body) {
   const pad = (n) => String(n).padStart(2, '0');
   const dir = path.join(DATA_DIR, 'timelines');
   fs.mkdirSync(dir, { recursive: true });
-  // 복구 결과 정제본 출력(body.restoreExport): 편집 타임라인의 출력용 MLT(state.project)는 건드리지 않고 따로 둔다
-  const file = path.join(dir, `${body.restoreExport ? 'restored' : 'sequence'}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.mlt`);
+  const file = path.join(dir, `${tag}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.mlt`);
   fs.writeFileSync(file, result.xml);
   const project = { path: file, createdAt: Date.now(), total: result.total, clips: items.length, fromSequence: true,
     clipList: clips.map((c, i) => ({ index: i + 1, shot: String(c.name), label: lib.shot(String(c.name))?.label, in: Math.round(Number(c.in)), out: Math.round(Number(c.out)), restored: c.restored ? { file: c.restored.file, sha256: c.restored.sha256, effects: c.restored.effects, report: c.restored.report } : null })) };
-  if (body.restoreExport) { project.origin = 'restore'; state.restoreProject = project; }
-  else state.project = project;
   return project;
 }
+async function buildSequence(body) {
+  // 복구 결과 정제본 출력(body.restoreExport): 편집 타임라인의 출력용 MLT(state.project)는 건드리지 않고 따로 둔다
+  if (body.restoreExport) return (state.restoreProject = { ...await makeSequence(body, 'restored'), origin: 'restore' });
+  return (state.project = await makeSequence(body, 'sequence'));
+}
+// 구간 내보내기(D-154): 구간마다 출력용 MLT. 화면의 타임라인 위치(range, 프레임·끝 포함)는 보고서에 남긴다
+async function rangeProject(item, i) {
+  const project = await makeSequence(item, `range${String(i + 1).padStart(3, '0')}`, rangeTag(item.tracks));
+  const a = Number(item.range?.in), b = Number(item.range?.out);
+  if (!(Number.isInteger(a) && Number.isInteger(b) && a >= 0 && b - a + 1 === project.total)) throw new Error('구간 길이가 클립과 맞지 않습니다. 구간을 다시 잡으세요.');
+  return { ...project, origin: 'range', range: { in_frame: a, out_frame_inclusive: b } };
+}
+const exportTarget = (outDir, filename) => { const name = sanitizeName(String(filename || '')); return { name, path: path.join(outDir, `${name}.mxf`) }; };
+const exportBatch = createExportBatch({ targetOf: exportTarget, exists: (f) => fs.existsSync(f), prepare: rangeProject, run: beginExport, busy: () => !!state.exportJob && !state.exportJob.finished });
 
 // 복구 결과 연결: 클립에 붙일 정보를 만든다(검사만, 시퀀스는 화면이 바꾼다)
 const RESTORED_LINKS = path.join(DATA_DIR, 'restored-links.json');
@@ -470,13 +484,18 @@ async function startExport(body) {
   // body.restore = 복구 결과 정제본 출력(buildSequence restoreExport로 만든 한 클립 MLT). 인코드·마무리·검증·보고서는 타임라인 출력과 같다
   const source = body.restore ? state.restoreProject : state.project;
   if (!source) throw new Error(body.restore ? '복구 결과로 만든 출력 타임라인이 없습니다. 다시 렌더하세요.' : '먼저 타임라인을 구성하세요.');
-  if (state.exportJob && !state.exportJob.finished) throw new Error('이미 출력 중입니다.');
+  if (exportBatch.running()) throw new Error('구간 내보내기 중입니다. 끝난 뒤 다시 하세요.');
+  const { job } = await beginExport(source, body);
+  return { target: job.target, savedInShotcut: job.savedInShotcut };
+}
+// 출력 하나를 시작한다 → { job, done }. done은 검증·보고서까지 끝나면(실패해도) 풀린다. 결과는 job.ok
+async function beginExport(source, body) {
   const preset = presetById(body.presetId ?? settings.presetId) || DEFAULT_PRESET;
   checkSupported(preset, await ffmpegCaps(FFMPEG));
+  if (state.exportJob && !state.exportJob.finished) throw new Error('이미 출력 중입니다.');
   const outDir = body.outDir || settings.outDir;
   fs.mkdirSync(outDir, { recursive: true });
-  const base = sanitizeName(body.filename || '') || '출력';
-  const target = path.join(outDir, `${base}.mxf`);
+  const target = exportTarget(outDir, exportTarget(outDir, body.filename).name || '출력').path;
   if (fs.existsSync(target) && !body.overwrite) {
     const e = new Error('같은 이름의 파일이 있습니다.');
     e.code = 'EXISTS';
@@ -484,7 +503,7 @@ async function startExport(body) {
     throw e;
   }
   const saved = fs.statSync(source.path).mtimeMs > source.createdAt + 1000;
-  const job = { target, origin: body.restore ? 'restore' : 'timeline', percent: 0, finished: false, ok: false, savedInShotcut: saved, startedAt: Date.now(), preset: { id: preset.id, name: preset.name, desc: describePreset(preset) } };
+  const job = { target, origin: source.origin || 'timeline', percent: 0, finished: false, ok: false, savedInShotcut: saved, startedAt: Date.now(), preset: { id: preset.id, name: preset.name, desc: describePreset(preset) } };
   const project = source;
   state.exportJob = job;
   // 영문 임시 파일로 출력한 뒤 한글 파일명으로 옮긴다.
@@ -500,7 +519,7 @@ async function startExport(body) {
   let lap = performance.now();
   const mark = (k) => { const now = performance.now(); job.timings_ms[k] = Math.round(now - lap); lap = now; };
   job.abort = new AbortController();
-  exportXdcam(project.path, encoded, (p) => (job.percent = Math.min(99, p)), { args: presetArgs(preset), onSpawn: (p) => (job.proc = p) }).then(async (r) => {
+  const done = exportXdcam(project.path, encoded, (p) => (job.percent = Math.min(99, p)), { args: presetArgs(preset), onSpawn: (p) => (job.proc = p) }).then(async (r) => {
     mark('encode');
     let ok = r.ok && !job.abort.signal.aborted;
     if (ok) {
@@ -546,13 +565,13 @@ async function startExport(body) {
         if (verifyError) throw verifyError;
         job.reportPath = target.replace(/\.mxf$/i, '') + '.export_report.json';
         const report = {
-          tool: `News Restoration Studio — ${body.restore ? '복구 결과 정제본 출력' : '타임라인 출력'}`, finished_at: new Date().toISOString(), no_generation: true,
+          tool: `News Restoration Studio — ${{ restore: '복구 결과 정제본 출력', range: '타임라인 구간 출력' }[project.origin] || '타임라인 출력'}`, finished_at: new Date().toISOString(), no_generation: true,
           note: '방송사 송출 규격 미확정 · 수신/인제스트 시스템 미검증. 아래 값은 이 파일을 ffprobe로 다시 읽어 프리셋과 대조한 결과입니다.',
           output: { path: target, size: fs.statSync(target).size, sha256: await sha256File(target), seconds: job.seconds },
           preset: { ...preset, desc: describePreset(preset), melt_args: presetArgs(preset), finalize_args: finalizeArgs(preset, 'melt.mxf', 'out.mxf').slice(4, -1) },
           not_reproduced: ['SMPTE 436M ANC 데이터 트랙(레퍼런스는 빈 트랙) — 만들지 않음'],
           verification: verify,
-          timeline: { mlt: project.path, frames: project.total, from_sequence: !!project.fromSequence, origin: project.origin || 'timeline', clips: project.clipList || null },
+          timeline: { mlt: project.path, frames: project.total, from_sequence: !!project.fromSequence, origin: project.origin || 'timeline', ...(project.range && { range: project.range }), clips: project.clipList || null },
           // 단계별 시간(D-088): melt 인코드 · 마무리(영상 stream-copy, 트랙·타임코드) · 검증(최종 이름 붙이기 전 임시 파일) · 이름 바꾸기
           timings_ms: job.timings_ms, temp_files: job.temp,
         };
@@ -569,8 +588,8 @@ async function startExport(body) {
     job.percent = ok ? 100 : job.percent;
     if (!ok) job.log = r.log.slice(-3000);
     job.proc = undefined;
-  });
-  return { target, savedInShotcut: saved };
+  }).catch((e) => { Object.assign(job, { finished: true, ok: false, phase: undefined, proc: undefined, log: e.message }); }); // 뜻밖의 파일 오류로 '출력 중'에 멈춰 있지 않게
+  return { job, done };
 }
 
 // 출력 경로 상태(내보내기 화면 요약): 폴더가 있는지 · 남은 공간 · 같은 이름 파일 · 작업 폴더와 같은 드라이브인지. 읽기만 한다(만들거나 쓰지 않음)
@@ -673,6 +692,7 @@ const server = http.createServer(async (req, res) => {
         job: state.job,
         project: state.project,
         exportJob: exportView(),
+        exportBatch: exportBatch.view(),
         engine: { shotcutDir: SHOTCUT_DIR, ok: fs.existsSync(MELT) },
         rules: RULES,
         voice: voiceStatus(),
@@ -682,6 +702,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, {
         job: state.job,
         exportJob: exportView(),
+        exportBatch: exportBatch.view(),
         analysis: state.job && !state.job.finished ? state.analysis : undefined,
         voice: voiceStatus(),
       });
@@ -722,6 +743,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
     if (p === '/api/export' && req.method === 'POST') return send(res, 200, await startExport(await readBody(req)));
+    if (p === '/api/export/batch' && req.method === 'POST') return send(res, 200, await exportBatch.start(await readBody(req)));
     if (p === '/api/path-status' && req.method === 'POST') { const b = await readBody(req); return send(res, 200, pathStatus(b.path, !!b.file)); }
     if (p === '/api/presets' && req.method === 'GET') return send(res, 200, await presetsView());
     if (p === '/api/presets/save' && req.method === 'POST') return send(res, 200, await savePreset(await readBody(req)));
@@ -741,6 +763,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, await presetsView());
     }
     if (p === '/api/export/cancel' && req.method === 'POST') {
+      exportBatch.cancel();
       state.exportJob?.proc?.kill();
       state.exportJob?.abort?.abort();
       return send(res, 200, { ok: true });
@@ -834,6 +857,7 @@ async function shutdown(reason) {
   if (closing) return;
   closing = true;
   console.log(`${reason} — 서버를 끝냅니다.`);
+  exportBatch.cancel();
   if (state.exportJob && !state.exportJob.finished) { try { state.exportJob.abort?.abort(); state.exportJob.proc?.kill(); } catch {} }
   await Promise.race([restoreApi.close().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
   process.exit(0);

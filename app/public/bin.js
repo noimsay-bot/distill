@@ -433,6 +433,7 @@
   window.binExportTarget = () => ({ filename: fileBase(), outDir: $('outDir').value, presetId: P.selected, preset: curPreset() });
   // ---------------- 출력 프리셋(기본 = EDIUS JTBC 값, 사용자 프리셋은 설정에 저장)
   const P = { list: [], selected: null };
+  window.binPickOutDir = () => $('outDirPick').onclick();
   const curPreset = () => P.list.find((p) => p.id === P.selected) || P.list[0];
   function showPresets(v) {
     P.list = v.presets;
@@ -482,13 +483,14 @@
   }
   $('exportBtn').onclick = () => doExport(false);
   let lastExport = null;
-  window.binExportRunning = () => !!lastExport && !lastExport.finished;
+  window.binExportRunning = () => (!!lastExport && !lastExport.finished) || !!window.xqRunning?.();
+  window.binUpdateExport = (ex) => updateExport(ex);
   window.binExportDone = () => { $('reporter').value = ''; renderName(); renderExportSummary(); };
   $('xCancelBtn').onclick = () => api('/api/export/cancel', {});
   function updateExport(ex) {
     lastExport = ex;
     renderTimelineJob(ex);
-    if (ex.origin === 'restore') return; // 복구 결과 정제본 출력은 복구 쪽(restore.js)이 보인다
+    if (ex.origin !== 'timeline') return; // 복구 결과 정제본 출력은 복구 쪽(restore.js)이, 구간 내보내기는 export_queue.js가 보인다
     $('exProgress').firstElementChild.style.width = `${ex.percent}%`;
     if (!ex.finished) { status($('exStatus'), ex.phase === 'verify' ? '출력 파일 검증 중(ffprobe)…' : ex.phase === 'finalize' ? '마무리 중(오디오 트랙·타임코드)…' : ex.phase === 'report' ? '보고서·출력 SHA-256…' : `출력 중… ${ex.percent}%`); return; }
     $('exportBtn').disabled = !window.seqHasClips?.();
@@ -539,6 +541,7 @@
     if (!ex) { el.innerHTML = '<b>타임라인 출력</b><span class="faint">실행 중 아님</span>'; return; }
     const phase = ex.phase === 'verify' ? '출력 검증(ffprobe, 최종 이름 전)' : ex.phase === 'finalize' ? '마무리(오디오 트랙·타임코드, 영상 다시 인코드 안 함)' : ex.phase === 'report' ? '보고서·SHA-256' : 'MPEG-2 인코드';
     if (ex.origin === 'restore') { el.innerHTML = `<b>타임라인 출력</b><span class="faint">${ex.finished ? '실행 중 아님' : '복구 결과 정제본 출력 중 — 끝난 뒤 출력할 수 있습니다'}</span>`; return; }
+    if (ex.origin === 'range') { el.innerHTML = `<b>타임라인 출력</b><span class="faint">${window.xqRunning?.() ? '구간 내보내기 중 — 끝난 뒤 출력할 수 있습니다' : '실행 중 아님'}</span>`; return; }
     el.innerHTML = `<b>타임라인 출력</b>${!ex.finished ? `${esc(phase)} ${ex.percent ?? 0}%` : ex.ok ? `<span class="badge ok">완료</span> ${Math.round(ex.seconds)}초` : '<span class="badge bad">실패 또는 중지</span>'}`;
   }
 

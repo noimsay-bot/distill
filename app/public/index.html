@@ -291,6 +291,22 @@ body.mode-export .ws-export { display: grid; }
 .chip .x { margin-left: 5px; color: var(--text-faint); padding: 0 2px; }
 .chip .x:hover { color: var(--danger); }
 
+/* ---- 구간 내보내기 창(F11, D-154) ---- */
+.exqdlg { width: 760px; max-width: 94vw; max-height: 88vh; overflow: auto; }
+.exqdlg .form { display: grid; grid-template-columns: 66px 1fr; gap: 7px 10px; align-items: center; margin-top: 8px; }
+.exqdlg .form .fname { margin: 0; }
+.exqdlg .warn { color: #f0c08a; }
+.exqdlg .mono { font-family: var(--mono); }
+.exqdlg .acts { display: flex; gap: 8px; margin-top: 10px; }
+.exqdlg .acts .btn { padding: 7px 14px; }
+.exq-list { max-height: 34vh; overflow: auto; }
+.exq-row { display: flex; gap: 8px; padding: 7px 8px; border: 1px solid var(--separator); border-radius: 6px; margin-bottom: 5px; }
+.exq-row.running { border-color: var(--focus); }
+.exq-row .n { width: 18px; text-align: right; color: var(--text-faint); padding-top: 4px; }
+.exq-row .b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.exq-row input[type=text] { flex: 1; width: 0; }
+.exq-row .run { color: var(--hot-text); }
+
 /* 상태줄 · 포커스 */
 .fc-status { display: flex; align-items: center; gap: 12px; padding: 0 12px; font-size: 11px; color: var(--text-faint); background: var(--header-bg); border-top: 1px solid var(--separator); white-space: nowrap; overflow: hidden; }
 .fc-status .grow { flex: 1; }
@@ -309,7 +325,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
     </nav>
     <div class="fc-title" id="projName"></div>
     <div class="right"><span id="dirty"></span><span id="integrity"></span><span class="engine small" id="engine"><span class="dot"></span>엔진 확인 중</span>
-      <button class="hbtn pri" id="exportOpen" title="내보내기(Alt+3): 편집 타임라인 MPEG-2 출력 · 복구 클립 렌더">내보내기</button>
+      <button class="hbtn pri" id="exportOpen" title="내보내기 화면(Alt+3): 타임라인 전체 출력 · 복구 클립 렌더 · 이름 규칙·프리셋. In~Out 구간은 F11">내보내기</button>
       <button class="hbtn" id="exitBtn" title="작업 저장 여부를 묻고 프로그램을 끝냅니다">종료</button></div>
     <dialog id="exitDlg" class="exitdlg">
       <div class="sect" style="margin-top:0">종료</div>
@@ -322,6 +338,24 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
       <div class="row" style="justify-content:space-between"><b>편집 단축키 (EDIUS 기본 배치)</b><button class="btn small" onclick="this.closest('dialog').close()">닫기</button></div>
       <div class="hint">편집 화면에서 듣습니다. 이 타임라인은 클립 사이에 빈틈이 없어 지우면 늘 뒤를 당깁니다. 한글 입력 상태에서도 됩니다.</div>
       <div id="seqKeysBody"></div>
+    </dialog>
+    <!-- 구간 내보내기(F11): 지금 In~Out을 바로 / 목록에 모아 순서대로 -->
+    <dialog id="exqDlg" class="exitdlg exqdlg" aria-label="내보내기">
+      <div class="row" style="justify-content:space-between"><b>내보내기</b><button class="btn small" id="exqClose" type="button">편집으로 돌아가기 (Esc)</button></div>
+      <div class="sect">지금 구간</div>
+      <div id="exqNow"></div>
+      <div class="form">
+        <label for="exqContent" class="small muted">내용</label><div class="row"><input type="text" id="exqContent" style="flex:1;width:0" placeholder="내용 (예: 방통위 브리핑)"><label for="exqReporter" class="small muted">취재기자</label><input type="text" id="exqReporter" style="width:120px" placeholder="매번 입력"></div>
+        <span class="small muted">파일 이름</span><div class="fname" id="exqName"></div>
+        <span class="small muted">저장 위치</span><div class="row"><span class="mono small" id="exqDir" style="flex:1;word-break:break-all"></span><button class="btn small" id="exqPick" type="button">폴더 선택…</button></div>
+        <span class="small muted">프리셋</span><div class="row"><span class="small" id="exqPreset" style="flex:1"></span><button class="btn small" id="exqRules" type="button" title="문구·날짜·영상취재 이름과 프리셋은 내보내기 화면에서 바꿉니다">문구·날짜·프리셋 바꾸기…</button></div>
+      </div>
+      <div class="acts"><button class="btn" id="exqOnce" type="button">이 구간만 바로 내보내기</button><button class="btn primary" id="exqAdd" type="button">목록에 추가</button></div>
+      <div class="sect">내보낼 목록 <span class="faint small" id="exqCount"></span></div>
+      <div class="exq-list" id="exqList"></div>
+      <div class="acts"><button class="btn primary" id="exqAll" type="button" disabled>모두 내보내기</button><button class="btn" id="exqStop" type="button" style="display:none">중지</button><span style="flex:1"></span><button class="btn" id="exqClear" type="button" disabled>끝난 것 치우기</button></div>
+      <div class="progress" id="exqBar" style="display:none"><div></div></div>
+      <div class="status" id="exqStatus"></div>
     </dialog>
   </header>
 
@@ -678,9 +712,10 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           <button data-x="timeline" class="on">편집 타임라인<span class="hint">XDCAM MPEG-2 · MXF</span></button>
           <button data-x="restore">복구 클립<span class="hint" id="xRestoreName">열린 복구 작업 없음</span></button>
         </div>
+        <button class="btn" id="xqOpen" type="button" style="width:100%;margin-top:6px" title="타임라인 In~Out 구간을 하나 또는 여러 개 내보냅니다">구간 내보내기… (F11)</button>
         <div class="sect">작업</div>
         <div class="xjobs"><div id="xJobTimeline"><b>타임라인 출력</b><span class="faint">실행 중 아님</span></div><div id="xJobRestore"><b>복구 렌더</b><span class="faint">실행 중 아님</span></div></div>
-        <div class="hint">대기열은 없습니다. 출력은 누르면 바로 하나씩 실행하고, 진행률·중지·실패 이유는 서버 작업 상태를 그대로 보입니다.</div>
+        <div class="hint">편집 타임라인 전체와 복구 클립은 누르면 바로 하나씩 실행합니다. 여러 구간을 차례로 내보내려면 구간 내보내기(F11)의 목록을 쓰세요.</div>
       </div>
     </section>
     <section class="fc-panel" id="pExSettings">
@@ -742,7 +777,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
         <div class="xsec on" data-x="timeline">
           <div class="sect">요약</div>
           <div class="kv" id="xSumTimeline"></div>
-          <div class="row" style="margin-top:8px"><button class="autobtn" id="exportBtn" style="margin:0" disabled>타임라인 MPEG-2 출력</button><button class="btn" id="xCancelBtn" style="display:none">중지</button></div>
+          <div class="row" style="margin-top:8px"><button class="autobtn" id="exportBtn" style="margin:0" disabled>타임라인 전체 MPEG-2 출력</button><button class="btn" id="xCancelBtn" style="display:none">중지</button></div>
           <div class="progress" id="exProgress" style="display:none"><div></div></div>
           <div class="status" id="exStatus">파일 서랍에서 클립을 타임라인에 넣고 컷편집한 뒤 출력하세요.</div>
           <div id="exVerify"></div>
@@ -771,6 +806,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
 <script src="/static/seq_ops.js"></script>
 <script src="/static/seq.js"></script>
 <script src="/static/bin.js"></script>
+<script src="/static/export_queue.js"></script>
 <script src="/static/layout.js"></script>
 </body>
 </html>

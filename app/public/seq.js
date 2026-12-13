@@ -151,7 +151,16 @@
     changed();
   };
   // 출력 전에 서버에 시퀀스를 넘겨 MLT를 만든다
-  window.seqBuild = () => api('/api/sequence/build', { clips: Q.clips.map((c) => ({ name: c.name, kind: c.kind, in: c.in, out: c.out, restored: c.restored, ...(c.chOff?.length && { chOff: c.chOff }) })), tracks: T });
+  const forServer = (clips) => clips.map((c) => ({ name: c.name, kind: c.kind, in: c.in, out: c.out, restored: c.restored, ...(c.chOff?.length && { chOff: c.chOff }) }));
+  window.seqBuild = () => api('/api/sequence/build', { clips: forServer(Q.clips), tracks: T });
+  // 구간 내보내기(D-154, export_queue.js): 지금 In~Out(없으면 전체)의 위치, 그 구간의 클립·트랙 상태 사본
+  window.seqRange = () => { const r = O.ioSpan(Q.clips, Q.tIn, Q.tOut); return { total: total(), hasIO: Q.tIn != null || Q.tOut != null, in: r?.[0] ?? null, out: r?.[1] ?? null }; };
+  window.seqSnapshot = (a, b) => ({ range: { in: a, out: b }, clips: forServer(O.sliceRange(Q.clips, a, b)), tracks: JSON.parse(JSON.stringify(T)) });
+  window.seqTc = tc;
+  window.seqMsg = (text) => msg(text);
+  window.seqStop = () => stopPlay();
+  // 목록의 구간을 타임라인 In~Out으로 다시 잡고 그 처음으로
+  window.seqShowRange = (a, b) => { Q.tIn = a; Q.tOut = b; saveIO(); goTl(a); };
   // 복구 결과 정제본 출력(D-148): 그 샷 하나(복구한 구간 전체)로 된 출력용 MLT. 채널 배치는 편집 타임라인과 같게 —
   // 트랙 끄기(T)와, 타임라인에 그 샷 클립이 있으면 첫 클립의 채널 빼기(chOff)를 따른다. 편집 타임라인의 출력용 MLT는 바꾸지 않는다(서버가 따로 둔다)
   window.seqBuildRestored = (name, link) => {
@@ -1250,7 +1259,7 @@
       [['Shift+ArrowRight'], '10프레임 앞으로', () => goCur(curPos() + 10)],
       [['KeyA', 'Ctrl+ArrowLeft', 'PageUp'], '이전 편집점(클립 경계)', () => editJump(-1)],
       [['KeyS', 'Ctrl+ArrowRight', 'PageDown'], '다음 편집점(클립 경계)', () => editJump(1)],
-      [['Home'], '처음으로', () => goCur(0)],
+      [['Home'], '맨 앞으로', () => goCur(0)],
       [['End'], '끝으로', () => goCur(Q.mon === 'tl' ? total() : (Q.src?.frames || 1) - 1)],
       [['KeyQ', 'Shift+KeyI'], 'In 점으로', () => goIO('in')],
       [['KeyW', 'Shift+KeyO'], 'Out 점으로', () => goIO('out')],
@@ -1294,6 +1303,9 @@
       [['Alt+PageDown'], '뒤 클립 고르기', () => selectStep(1)],
       [['Ctrl+KeyZ'], '되돌리기', undo],
       [['Ctrl+KeyY', 'Ctrl+Shift+KeyZ'], '다시 실행', redo],
+    ]],
+    ['내보내기', [
+      [['F11'], '내보내기 창: In~Out(없으면 전체)을 바로 내보내거나 목록에 추가해 한꺼번에', null], // 키는 export_queue.js가 받는다(다른 화면에서도)
     ]],
     ['화면', [
       [['Tab'], '소스 ↔ 타임라인 모니터', () => setMon(Q.mon === 'tl' ? 'src' : 'tl')],
@@ -1342,9 +1354,14 @@
     $('seqKeysBody').innerHTML = KEYMAP.map(([title, rows]) => `<div class="sect">${title}</div><div class="kv keys">${rows.map(([keys, d]) => `<div>${keys.length > 4 ? 'Ctrl + 1 ~ 9' : keys.map((k) => `<kbd>${esc(keyLabel(k))}</kbd>`).join(' ')}</div><div>${esc(d)}</div>`).join('')}</div>`).join('');
     $('seqKeysDlg').showModal();
   };
+  // 위치 막대·확대 막대·체크 칸을 마우스로 쓰면 포커스가 거기 남는다 — 글 칸이 아니므로 단축키는 그대로 듣게 한다(D-154: 막대를 끌고 바로 누른 I·O·X·Home이 걸러졌다).
+  // 키보드(Tab)로 간 막대는 화살표로 움직일 수 있게 예전처럼 단축키를 쉰다
+  let byMouse = null;
+  addEventListener('pointerdown', (e) => { byMouse = e.target.matches?.('input[type=range], input[type=checkbox]') ? e.target : null; }, true);
+  addEventListener('focusin', (e) => { if (e.target !== byMouse) byMouse = null; });
   document.addEventListener('keydown', (e) => {
     if (window.getMode?.() !== 'edit' || document.querySelector('dialog[open]')) return;
-    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName) && document.activeElement !== byMouse) return;
     const fn = ACTIONS.get(comboOf(e));
     if (!fn) return;
     e.preventDefault();
