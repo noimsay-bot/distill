@@ -9,12 +9,13 @@ using Microsoft.Win32;
 static class Install {
   public const string AppName = "DISTILL";
   public const string ExeName = "DISTILL.exe";
+  public const string ManualName = "DISTILL 사용설명서.pdf"; // tools/package.mjs의 MANUAL과 같아야 한다
   // 예전 이름(D-158에서 바꿈). 데이터 폴더·설치 폴더·등록 키·뮤텍스는 예전 그대로 NewsEditor — 덮어 설치하면 설정·작업 기록이 이어진다
   public const string OldAppName = "뉴스 편집기";
   public const string OldExeName = "뉴스 편집기.exe";
   // 시험 설치(NRS_SETUP_TEST_ROOT)는 따로 — 실제로 실행 중인 DISTILL과 섞이지 않게
   public static string MutexName { get { return TestRoot != null ? @"Local\NewsEditor.App.Test" : @"Local\NewsEditor.App"; } }
-  public const string Version = "0.1.1";
+  public const string Version = "0.1.2";
   // 사용자 데이터 폴더(설정·작업 기록·로그) — 제거해도 남는다
   public static string DataDir {
     get {
@@ -30,6 +31,7 @@ static class Install {
   public static string DesktopDir { get { return TestRoot != null ? Sub("Desktop") : Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); } }
   public static string StartMenuDir { get { return TestRoot != null ? Sub("StartMenu") : Environment.GetFolderPath(Environment.SpecialFolder.Programs); } }
   public static string DesktopLink { get { return Path.Combine(DesktopDir, AppName + ".lnk"); } }
+  public static string ManualLink { get { return Path.Combine(DesktopDir, AppName + " 사용설명서.lnk"); } }
   public static string StartMenuLink { get { return Path.Combine(StartMenuDir, AppName + ".lnk"); } }
   // 사용자별 설치(관리자 권한 필요 없음): %LOCALAPPDATA%\Programs\NewsEditor
   public static string DefaultInstallDir {
@@ -41,7 +43,7 @@ static class Install {
   public static string UninstallKey { get { return (TestRoot != null ? @"Software\NewsEditorSetupTest" : @"Software\Microsoft\Windows\CurrentVersion") + @"\Uninstall\NewsEditor"; } }
 
   // 바로 가기(.lnk): Windows에 들어 있는 WScript.Shell로 만든다
-  public static void CreateShortcut(string lnk, string target, string args, string desc) {
+  public static void CreateShortcut(string lnk, string target, string args, string desc, string icon = null) {
     var type = Type.GetTypeFromProgID("WScript.Shell");
     object shell = Activator.CreateInstance(type);
     object sc = type.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
@@ -49,9 +51,17 @@ static class Install {
     st.InvokeMember("TargetPath", BindingFlags.SetProperty, null, sc, new object[] { target });
     st.InvokeMember("Arguments", BindingFlags.SetProperty, null, sc, new object[] { args ?? "" });
     st.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc, new object[] { Path.GetDirectoryName(target) });
-    st.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { target + ",0" });
+    st.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { icon ?? target + ",0" });
     st.InvokeMember("Description", BindingFlags.SetProperty, null, sc, new object[] { desc });
     st.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
+  }
+
+  // 바탕 화면의 아이콘 둘: 프로그램, 사용설명서(D-161 — 설치 폴더를 찾아 들어가지 않아도 보이게)
+  public static void CreateDesktopShortcuts(string dir) {
+    CreateShortcut(DesktopLink, Path.Combine(dir, ExeName), "", "DISTILL — 방송 취재 원본 컷편집·복구");
+    string manual = Path.Combine(dir, ManualName);
+    // 프로그램 아이콘과 헷갈리지 않게 Windows의 도움말(물음표) 그림을 쓴다
+    if (File.Exists(manual)) CreateShortcut(ManualLink, manual, "", "DISTILL 사용설명서", Path.Combine(Environment.SystemDirectory, "shell32.dll") + ",23");
   }
 
   // 예전 이름의 바로 가기 지우기: 이 설치 폴더의 옛 실행 파일을 가리키는 것만(다른 곳에 둔 폴더째 배포본의 아이콘은 건드리지 않음)
@@ -83,7 +93,7 @@ static class Install {
     string sys = Environment.SystemDirectory;
     string d = Path.GetFullPath(dir).TrimEnd('\\');
     return "\"" + Path.Combine(sys, "conhost.exe") + "\" --headless \"" + Path.Combine(sys, "cmd.exe") + "\" /d /c rmdir /s /q \"" + d + "\" & if not exist \"" + d + "\" ("
-      + "del /f /q \"" + DesktopLink + "\" \"" + StartMenuLink + "\" & reg delete \"HKCU\\" + UninstallKey + "\" /f)";
+      + "del /f /q \"" + DesktopLink + "\" \"" + ManualLink + "\" \"" + StartMenuLink + "\" & reg delete \"HKCU\\" + UninstallKey + "\" /f)";
   }
 
   public static void Register(string dir, long sizeKb) {

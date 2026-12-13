@@ -5,12 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { execFileSync, execSync } from 'node:child_process';
-import { APP_EXE, buildInstaller, buildPackage, checkLicensedVersions, FALLBACK_BAT, findCsc, findShotcut, launcherText, LICENSE_FILES, LICENSED_VERSIONS, parseArgs, SEPARATION_EXE, verifyPackage, WEBVIEW2_FILES } from '../tools/package.mjs';
+import { APP_EXE, buildInstaller, buildPackage as build, checkLicensedVersions, checkManual, FALLBACK_BAT, findCsc, findShotcut, launcherText, LICENSE_FILES, LICENSED_VERSIONS, MANUAL, parseArgs, SEPARATION_EXE, verifyPackage, WEBVIEW2_FILES } from '../tools/package.mjs';
 import { DFN_SHA256 } from '../engine/separation.mjs';
 
 const hasSep = fs.existsSync(path.join(import.meta.dirname, '..', SEPARATION_EXE)); // git에 없는 파일 — 받지 않은 PC에서는 빼고 시험
 
-let dir, fakeShotcut, fakeNode;
+let dir, fakeShotcut, fakeNode, fakeManual;
+const buildPackage = (o) => build({ manual: fakeManual, ...o }); // 설명서 PDF도 git에 없는 파일 — 가짜로
 before(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nrs-pkg-t-'));
   fakeShotcut = path.join(dir, 'Shotcut');
@@ -18,6 +19,8 @@ before(() => {
   for (const f of ['ffmpeg.exe', 'ffprobe.exe', 'melt.exe', 'COPYING.txt', 'lib/mlt/plugin.dll']) fs.writeFileSync(path.join(fakeShotcut, f), `fake ${f}`);
   fakeNode = path.join(dir, 'node.exe');
   fs.writeFileSync(fakeNode, 'fake node');
+  fakeManual = path.join(dir, 'manual.pdf');
+  fs.writeFileSync(fakeManual, '%PDF-1.7 fake');
 });
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -50,6 +53,24 @@ test('PKG 라이선스·소스 안내(D-156): 글의 버전 = 고정한 버전, 
   assert.ok(!fs.existsSync(out), '거부했는데 배포본이 남음');
 });
 
+test('PKG 사용설명서(D-161): 없거나, PDF가 아니거나, PPT가 더 새것이면 거부. 실행 파일이 여는 이름과 같음', async () => {
+  checkManual(fakeManual);
+  const pdf = path.join(dir, 'm2.pdf'), pptx = path.join(dir, 'm2.pptx');
+  const out = path.join(dir, 'dist-man');
+  await assert.rejects(buildPackage({ out, shotcut: fakeShotcut, node: fakeNode, name: 'M', exe: false, separation: false, licenseCheck: false, manual: pdf }), /사용설명서 PDF가 없습니다/);
+  assert.ok(!fs.existsSync(out), '거부했는데 배포본이 남음');
+  fs.writeFileSync(pdf, 'x');
+  assert.throws(() => checkManual(pdf), /PDF가 아닙니다/);
+  fs.writeFileSync(pdf, '%PDF-1.7');
+  fs.writeFileSync(pptx, 'x');
+  fs.utimesSync(pdf, 1000, 1000);
+  assert.throws(() => checkManual(pdf), /PPT가 PDF보다 새것/);
+  fs.utimesSync(pptx, 900, 900);
+  checkManual(pdf);
+  const cs = fs.readFileSync(path.join(import.meta.dirname, '..', 'tools', 'launcher', 'Common.cs'), 'utf8');
+  assert.equal(cs.match(/ManualName = "([^"]+)"/)[1], MANUAL);
+});
+
 test('PKG 배포본: 코드·도구·안내·manifest, 음성 분리 엔진(해시 고정), 해시 일치 → 파일이 바뀌면 거부', async (t) => {
   const out = path.join(dir, 'dist');
   const exe = process.platform === 'win32' && !!findCsc();
@@ -67,7 +88,7 @@ test('PKG 배포본: 코드·도구·안내·manifest, 음성 분리 엔진(해�
     assert.ok(!fs.readdirSync(dest).some((f) => /^build-\d+\.exe$/.test(f)), '컴파일 중간 파일이 남음');
   } else t.diagnostic('csc.exe 없음 — 실행 파일 확인 건너뜀');
   assert.match(fs.readFileSync(path.join(dest, '배포본_안내.txt'), 'utf8'), /DISTILL\.exe/);
-  for (const f of [FALLBACK_BAT, 'app/public/icon.ico', 'app/public/icon.svg', 'app/public/icon-small.svg', '배포본_안내.txt', 'package-manifest.json', 'THIRD_PARTY_NOTICES.md', 'app/server.mjs', 'app/public/index.html', 'engine/render.mjs', 'cli/restoration-cli.mjs', 'runtime/node.exe', 'runtime/shotcut/melt.exe', 'runtime/shotcut/COPYING.txt', 'runtime/shotcut/lib/mlt/plugin.dll']) assert.ok(has(f), f);
+  for (const f of [FALLBACK_BAT, MANUAL, 'app/public/icon.ico', 'app/public/icon.svg', 'app/public/icon-small.svg', '배포본_안내.txt', 'package-manifest.json', 'THIRD_PARTY_NOTICES.md', 'app/server.mjs', 'app/public/index.html', 'engine/render.mjs', 'cli/restoration-cli.mjs', 'runtime/node.exe', 'runtime/shotcut/melt.exe', 'runtime/shotcut/COPYING.txt', 'runtime/shotcut/lib/mlt/plugin.dll']) assert.ok(has(f), f);
   for (const f of LICENSE_FILES) assert.ok(manifest.files.some((x) => x.path === `licenses/${f}`), `manifest에 licenses/${f}`);
   // D-155: 음성 분리 엔진은 고정한 해시 그대로, app/bin의 다른 실행 파일은 넣지 않는다
   const bins = manifest.files.filter((f) => /^app\/bin\/.*\.exe$/i.test(f.path));
@@ -105,6 +126,11 @@ test('PKG 설치 파일: 풀기·바로 가기·등록, 다시 설치하면 프�
     const inst = path.join(root, 'Programs', 'NewsEditor');
     for (const f of [APP_EXE, 'app/server.mjs', 'runtime/node.exe', 'runtime/shotcut/melt.exe', 'WebView2Loader.dll', FALLBACK_BAT]) assert.ok(fs.existsSync(path.join(inst, f)), f);
     assert.ok(fs.existsSync(path.join(root, 'Desktop', 'DISTILL.lnk')), '바탕 화면 아이콘');
+    // D-161: 바탕 화면의 사용설명서가 설치 폴더의 PDF를 연다
+    const manualLink = path.join(root, 'Desktop', 'DISTILL 사용설명서.lnk');
+    const target = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[Text.Encoding]::UTF8; (New-Object -ComObject WScript.Shell).CreateShortcut('${manualLink}').TargetPath`], { encoding: 'utf8', windowsHide: true }).trim();
+    assert.ok(fs.existsSync(manualLink) && fs.existsSync(target) && path.basename(target) === MANUAL, `바탕 화면 사용설명서: ${target}`);
+    assert.ok(!fs.existsSync(path.join(root, 'LocalAppData', 'NewsEditor', 'manual-opened.txt')), '설치만 했는데 설명서를 이미 연 것으로 적힘');
     assert.ok(fs.existsSync(path.join(root, 'StartMenu', 'DISTILL.lnk')), '시작 메뉴');
     assert.match(query('InstallLocation'), /Programs\\NewsEditor/);
     // 제거는 Windows의 cmd가(창 없이) — 우리 프로그램이 지우지 않는다
@@ -144,6 +170,7 @@ test('PKG 설치 파일: 풀기·바로 가기·등록, 다시 설치하면 프�
     execFileSync('reg.exe', ['add', reg, '/v', 'InstallLocation', '/d', inst, '/f'], { windowsHide: true, stdio: 'ignore' });
     execSync(un, { windowsHide: true, timeout: 60000, stdio: 'ignore' });
     assert.ok(!fs.existsSync(inst), '설치 폴더가 남음');
+    assert.ok(!fs.existsSync(manualLink), '사용설명서 아이콘이 남음');
     assert.ok(!fs.existsSync(path.join(root, 'Desktop', 'DISTILL.lnk')) && !fs.existsSync(path.join(root, 'StartMenu', 'DISTILL.lnk')), '아이콘이 남음');
     assert.throws(() => query('InstallLocation'), '등록이 남음');
     assert.ok(fs.existsSync(path.join(root, 'LocalAppData', 'NewsEditor', 'keep.txt')), '사용자 데이터가 지워짐');

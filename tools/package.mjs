@@ -9,7 +9,8 @@
 //   runtime/node.exe         이 PC의 Node 실행 파일(버전은 manifest에)
 //   runtime/shotcut/         Shotcut 설치 폴더 전체(ffmpeg·ffprobe·melt와 그 DLL·MLT 플러그인 — 라이선스 파일 포함)
 //   licenses/                Node 라이선스 글, Shotcut·FFmpeg·Node 소스 코드 받는 곳(D-156), WebView2 라이선스
-//   배포본_안내.txt, THIRD_PARTY_NOTICES.md, 사용설명서.md
+//   배포본_안내.txt, THIRD_PARTY_NOTICES.md
+//   DISTILL 사용설명서.pdf   그림 있는 설명서(D-161, tools/make_manual.ps1이 PPT에서 만듦). 처음 실행할 때 한 번 열리고, 바탕 화면 바로 가기가 이것을 연다
 //   package-manifest.json    파일마다 크기·SHA-256, 커밋, 도구 버전(같은 배포본인지 확인용)
 //   app/bin/deep-filter.exe  소리 나누기용 음성 분리 엔진(DeepFilterNet3, D-155) — 고정한 SHA-256과 같을 때만 넣는다. --no-separation이면 뺀다
 // 넣지 않는 것: app/bin의 다른 실행 파일, 시험·문서 원본, 사내 영상(test-media 등).
@@ -25,7 +26,15 @@ import { DFN_SHA256, DFN_VERSION } from '../engine/separation.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CODE_DIRS = ['app', 'engine', 'cli'];
-const TOP_FILES = ['package.json', 'THIRD_PARTY_NOTICES.md', '사용설명서.md'];
+const TOP_FILES = ['package.json', 'THIRD_PARTY_NOTICES.md'];
+export const MANUAL = 'DISTILL 사용설명서.pdf'; // tools/launcher/Common.cs의 ManualName과 같아야 한다
+// 그림 있는 사용설명서(D-161): git에 없는 파일이라 빠뜨리기 쉽다 — 없거나 PPT를 고친 뒤 다시 만들지 않았으면 배포본을 만들지 않는다
+export function checkManual(pdf, pptx = pdf.replace(/\.pdf$/i, '.pptx')) {
+  const again = 'tools/make_manual.ps1로 만드세요';
+  if (!fs.existsSync(pdf)) throw new Error(`사용설명서 PDF가 없습니다: ${pdf} — ${again}`);
+  if (fs.readFileSync(pdf).subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error(`사용설명서가 PDF가 아닙니다: ${pdf} — ${again}`);
+  if (fs.existsSync(pptx) && fs.statSync(pptx).mtimeMs > fs.statSync(pdf).mtimeMs) throw new Error(`사용설명서 PPT가 PDF보다 새것입니다: ${pptx} — ${again}`);
+}
 const EXCLUDE = [/^app\/bin\/.*\.exe$/i]; // 실행 파일은 아래 SEPARATION_EXE만 해시를 확인하고 따로 넣는다
 export const SEPARATION_EXE = 'app/bin/deep-filter.exe';
 export const APP_EXE = 'DISTILL.exe';
@@ -154,6 +163,7 @@ function readmeText(m) {
     `버전 ${m.version} · 커밋 ${m.git_commit}${m.git_dirty ? ' (커밋 안 된 변경 포함)' : ''} · 만든 때 ${m.built_at}`,
     '',
     '설치: "DISTILL Setup …exe"를 실행하면 이 사용자에게 설치되고(관리자 권한 필요 없음) 바탕 화면·시작 메뉴에 아이콘이 생깁니다.',
+    '사용설명서: 바탕 화면의 "DISTILL 사용설명서" 또는 이 폴더의 "DISTILL 사용설명서.pdf". 처음 실행할 때 한 번 저절로 열립니다.',
     '      제거는 Windows 설정 → 앱 → 설치된 앱 → DISTILL.',
     '실행: "DISTILL.exe" — 자체 프로그램 창이 뜹니다(브라우저·터미널 창 없음). 처음 실행 때 바탕 화면 아이콘이 없으면 만듭니다.',
     '      창을 닫으면 프로그램이 꺼집니다. 작업을 이어 하려면 화면의 \'종료\' 버튼으로 저장 여부를 고른 뒤 끄세요.',
@@ -188,6 +198,8 @@ export async function buildPackage(opts) {
     if (!fs.existsSync(sepExe)) throw new Error(`음성 분리 엔진이 없습니다: ${SEPARATION_EXE} (빼고 만들려면 --no-separation)`);
     if ((await sha256(sepExe)) !== DFN_SHA256) throw new Error(`음성 분리 엔진 파일이 검증한 것과 다릅니다(SHA-256): ${SEPARATION_EXE}`);
   }
+  const manual = opts.manual || path.join(REPO, MANUAL);
+  checkManual(manual);
   const nodeVersion = toolVersion(nodeExe, ['--version'])?.replace(/^v/, '') || null;
   const ffmpegVersion = toolVersion(path.join(shotcut, 'ffmpeg.exe'), ['-hide_banner', '-version']);
   const shotcutVer = shotcutVersion(shotcut);
@@ -196,7 +208,7 @@ export async function buildPackage(opts) {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'));
   const git = (args) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8' }).trim();
   const commit = git(['rev-parse', '--short=12', 'HEAD']);
-  const dirty = git(['status', '--porcelain', '--', ...CODE_DIRS, ...TOP_FILES]) !== '';
+  const dirty = git(['status', '--porcelain', '--', ...CODE_DIRS, ...TOP_FILES, 'tools']) !== '';
   const name = opts.name || `DISTILL-${pkg.version}-${commit}`;
   const dest = path.resolve(opts.out, name);
   if (fs.existsSync(dest)) throw new Error(`이미 있습니다: ${dest} (지우거나 --name으로 다른 이름을 주세요)`);
@@ -220,6 +232,7 @@ export async function buildPackage(opts) {
     fs.writeFileSync(path.join(tmp, FALLBACK_BAT), launcherText());
     fs.mkdirSync(path.join(tmp, 'licenses'), { recursive: true });
     for (const f of LICENSE_FILES) fs.copyFileSync(path.join(LICENSES_DIR, f), path.join(tmp, 'licenses', f));
+    fs.copyFileSync(manual, path.join(tmp, MANUAL));
     if (opts.exe !== false) compileLauncher(path.join(tmp, APP_EXE));
     const manifest = {
       name, version: pkg.version, git_commit: commit, git_dirty: dirty, built_at: new Date().toISOString(),

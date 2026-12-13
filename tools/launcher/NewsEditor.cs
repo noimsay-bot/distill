@@ -4,6 +4,7 @@
 //  - 한 번에 하나: 다시 실행하면 떠 있는 창을 앞으로.
 //  - 닫기(X): 저장 안 한 복구 작업이나 렌더·출력 중이면 먼저 묻는다. 화면의 '종료'는 그대로 닫힌다.
 //  - 처음 실행할 때 바탕 화면 아이콘이 없으면 만든다(설치 파일로 설치했으면 설치 때 이미 만듦).
+//  - 처음 실행할 때 사용설명서(PDF)를 한 번 연다(D-161).
 //  - WebView2 런타임이 없는 PC: 알린 뒤 Edge·Chrome 앱 창(서버 --app)으로 연다.
 // 엔진 출력은 %LOCALAPPDATA%\NewsEditor\logs\app.log(지난번 것 app.prev.log).
 // 빌드: tools/package.mjs가 Windows의 .NET Framework 4 컴파일러(csc.exe)로 Common.cs와 함께 컴파일(아이콘·WebView2 DLL 참조).
@@ -24,8 +25,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("DISTILL")]
 [assembly: AssemblyProduct("DISTILL")]
 [assembly: AssemblyDescription("DISTILL — 방송 취재 원본 복구·컷편집(오프라인)")]
-[assembly: AssemblyVersion("0.1.1.0")]
-[assembly: AssemblyFileVersion("0.1.1.0")]
+[assembly: AssemblyVersion("0.1.2.0")]
+[assembly: AssemblyFileVersion("0.1.2.0")]
 
 static class NewsEditorApp {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attrs, string name);
@@ -114,6 +115,7 @@ static class NewsEditorApp {
       if (String.IsNullOrEmpty(wv)) {
         MessageBox.Show("이 PC에 Microsoft Edge WebView2 런타임이 없어 프로그램 창을 만들 수 없습니다.\nEdge 앱 창으로 엽니다(Windows 업데이트나 IT 부서를 통해 WebView2 런타임을 설치하면 프로그램 창으로 열립니다).",
           Install.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        ShowManualOnce();
         return Engine.RunBlocking("--app");
       }
       Trace("webview2 " + wv);
@@ -134,12 +136,25 @@ static class NewsEditorApp {
     try {
       string flag = Path.Combine(DataDir, "desktop-shortcut.txt");
       if (File.Exists(flag) || File.Exists(Install.DesktopLink)) return;
-      Install.CreateShortcut(Install.DesktopLink, ExePath, "", "DISTILL — 방송 취재 원본 컷편집·복구");
+      Install.CreateDesktopShortcuts(Root);
       Directory.CreateDirectory(DataDir);
       File.WriteAllText(flag, Install.DesktopLink + "\r\n");
     } catch { }
   }
 
+  // 사용설명서: 이 사용자가 처음 실행할 때 한 번만. 직접 열면 PDF를 보여 주는 프로그램(브라우저 등)이 작업 개체(Job)에 들어가 이 프로그램을 끌 때 같이 꺼진다 —
+  // 떠 있는 Windows 탐색기에 열어 달라고 넘긴다
+  public static void ShowManualOnce() {
+    try {
+      string flag = Path.Combine(DataDir, "manual-opened.txt");
+      string manual = Path.Combine(Root, Install.ManualName);
+      if (File.Exists(flag) || !File.Exists(manual)) return;
+      string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+      using (Process.Start(new ProcessStartInfo(explorer, "\"" + manual + "\"") { UseShellExecute = false })) { }
+      Directory.CreateDirectory(DataDir);
+      File.WriteAllText(flag, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + Install.Version + "\r\n");
+    } catch { }
+  }
 }
 
 // 편집 엔진(포함된 node + 서버): 창 없이, 출력은 로그 파일로
@@ -291,7 +306,7 @@ class MainForm : Form {
       c.NewWindowRequested += (o, a) => { a.Handled = true; };                          // 새 창 열지 않음
       c.ContextMenuRequested += (o, a) => { if (!a.ContextMenuTarget.IsEditable) a.Handled = true; }; // 글 칸에서만 복사·붙여넣기 메뉴
       c.ProcessFailed += (o, a) => { if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited || a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) try { c.Reload(); } catch { } };
-      c.NavigationCompleted += (o, a) => { if (a.IsSuccess) { pageReady = true; splash.Visible = false; web.Visible = true; } };
+      c.NavigationCompleted += (o, a) => { if (!a.IsSuccess) return; bool first = !pageReady; pageReady = true; splash.Visible = false; web.Visible = true; if (first) NewsEditorApp.ShowManualOnce(); };
       if (File.Exists(ThemeFile)) await TellTheme(); // 아직 고른 적이 없으면 화면의 기본값(다크)
       webReady = true;
       if (pendingUrl != null) web.CoreWebView2.Navigate(pendingUrl);

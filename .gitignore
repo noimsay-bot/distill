@@ -12,6 +12,9 @@ shotcut/
 # DaVinci Resolve 매뉴얼 텍스트 추출본 (Blackmagic 저작물 — 분석 요약 문서만 보관)
 research/resolve_manual.txt
 
+# 사용설명서 PDF(tools/make_manual.ps1이 PPT에서 만듦 — 취재 화면이 들어 있어 설치 파일에만 넣는다)
+DISTILL 사용설명서.pdf
+
 # 외부 실행 파일 (tools/get-deep-filter.ps1로 공식 배포본을 받아 해시 검증)
 app/bin/*.exe
 

@@ -1,6 +1,6 @@
 // DISTILL 설치 파일(D-153) — 'DISTILL Setup <버전>.exe'. 프로그램 묶음(zip)을 안에 담고 있다.
 //  - 사용자별 설치(관리자 권한 필요 없음), 기본 위치 %LOCALAPPDATA%\Programs\NewsEditor
-//  - 바탕 화면 아이콘·시작 메뉴, 'Windows 설정 → 앱'에 등록(거기서 제거 — Common.cs UninstallCommand)
+//  - 바탕 화면 아이콘(프로그램·사용설명서)·시작 메뉴, 'Windows 설정 → 앱'에 등록(거기서 제거 — Common.cs UninstallCommand)
 //  - 다시 설치(새 버전)는 그 폴더의 프로그램 파일만 바꾼다. 설정·작업 기록(%LOCALAPPDATA%\NewsEditor)은 그대로
 //  - '--auto': 창 없이 기본값으로 설치(시험용). 시험은 NRS_SETUP_TEST_ROOT로 실제 바탕 화면·레지스트리를 건드리지 않는다(Common.cs)
 using System;
@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("DISTILL 설치")]
 [assembly: AssemblyProduct("DISTILL")]
-[assembly: AssemblyVersion("0.1.1.0")]
-[assembly: AssemblyFileVersion("0.1.1.0")]
+[assembly: AssemblyVersion("0.1.2.0")]
+[assembly: AssemblyFileVersion("0.1.2.0")]
 
 static class SetupMain {
   [STAThread]
@@ -65,7 +65,7 @@ static class Installer {
     Install.Register(dir, bytes / 1024);
     Install.RemoveOldShortcuts(dir);
     if (startMenu) Install.CreateShortcut(Install.StartMenuLink, exe, "", "DISTILL — 방송 취재 원본 컷편집·복구");
-    if (desktop) Install.CreateShortcut(Install.DesktopLink, exe, "", "DISTILL — 방송 취재 원본 컷편집·복구");
+    if (desktop) Install.CreateDesktopShortcuts(dir);
     // 프로그램이 처음 실행 때 바탕 화면 아이콘을 다시 만들지 않게(사용자가 지운 아이콘은 그대로 둔다)
     try {
       string data = Install.DataDir;
@@ -106,7 +106,7 @@ class SetupForm : Form {
         if (d.ShowDialog(this) == DialogResult.OK) dirBox.Text = Path.Combine(d.SelectedPath, "NewsEditor");
       }
     };
-    desk.Text = "바탕 화면에 아이콘 만들기"; desk.Checked = true; desk.Location = new Point(20, 148); desk.AutoSize = true;
+    desk.Text = "바탕 화면에 DISTILL과 사용설명서 아이콘 만들기"; desk.Checked = true; desk.Location = new Point(20, 148); desk.AutoSize = true;
     menu.Text = "시작 메뉴에 등록"; menu.Checked = true; menu.Location = new Point(20, 172); menu.AutoSize = true;
     launch.Text = "설치가 끝나면 실행"; launch.Checked = true; launch.Location = new Point(20, 196); launch.AutoSize = true;
     bar.Location = new Point(20, 228); bar.Width = 500; bar.Height = 14; bar.Maximum = 1000;
