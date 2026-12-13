@@ -33,6 +33,7 @@ import { DEFAULT_PRESET, checkSupported, describePreset, ffmpegCaps, finalizeArg
 import { sha256File } from '../engine/hash.mjs';
 import { applyChannelState, basePlan, writeShotMlt, clipChannels, rangeTag } from './lib/shotxml.mjs';
 import { emptyCandidates } from './lib/channel_presence.mjs';
+import { createChannelSoundService } from './lib/channel_sound.mjs';
 import * as voice from './lib/voice.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -659,6 +660,8 @@ const restoreApi = createRestoreService({ workDir: DATA_DIR, speeds, getShot: (n
 const edgeShake = createEdgeShakeService({ getShot: (name) => state.lib?.shot(name) || null, shotDir, quiet: () => screenQuiet(5000) });
 // 싱크/스케치 판정(D-157, 'SYNC/SK 모음')
 const clipKind = createClipKindService({ getShot: (name) => state.lib?.shot(name) || null, shotDir, ffmpeg: FFMPEG });
+// CH5 이후 채널에 소리가 있는지(D-162, 타임라인 음성 줄)
+const channelSound = createChannelSoundService({ getShot: (name) => state.lib?.shot(name) || null, shotDir, ffmpeg: FFMPEG });
 
 const exportView = () => { const j = state.exportJob; return j && { ...j, proc: undefined, abort: undefined, clock: undefined, remaining_ms: j.finished ? null : exportRemaining(j.clock) }; };
 const batchView = () => {
@@ -747,6 +750,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/arrange' && req.method === 'POST') return send(res, 200, await arrange(await readBody(req)));
     if (p === '/api/sequence/build' && req.method === 'POST') return send(res, 200, await buildSequence(await readBody(req)));
     if (p === '/api/sequence/clip-kind' && req.method === 'POST') return send(res, 200, await clipKind.kindOf(String((await readBody(req)).name)));
+    if (p === '/api/sequence/channel-sound' && req.method === 'POST') return send(res, 200, await channelSound.soundOf(String((await readBody(req)).name)));
     if (p.startsWith('/api/sequence/edge-shake/') && req.method === 'POST') { const r = await edgeShake.route(p, await readBody(req)); if (r) return send(res, 200, r); }
     if (p === '/api/sequence/restored' && req.method === 'POST') return send(res, 200, await linkRestoredClip(await readBody(req)));
     // 파일로 연 복구 작업의 원본 → 그 파일 하나로 된 빈 샷 이름들(타임라인 클립에 넣을 대상 찾기)

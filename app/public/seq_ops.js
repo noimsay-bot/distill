@@ -179,5 +179,17 @@ window.SeqOps = (() => {
     const out = [...sketch, ...sync];
     return { clips: out, at: total(sketch), sketch: sketch.length, sync: sync.length, moved: out.some((c, i) => c !== all[i]) };
   }
-  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims, clipsInSpan, deleteSelection, ioSpan, sliceRange, gatherKinds };
+  // 음성 줄로 보일 채널 번호(0부터, D-162): CH1~CH4는 늘, CH5부터는 소리가 있는 클립이 하나라도 있을 때만.
+  // countOf(clip) = 그 클립의 채널 수, soundOf(clip) = 소리가 있는 채널 번호들. 아직 모르면(null) 숨기지 않는다
+  function audioRows(clips, countOf, soundOf) {
+    const rows = new Set([0, 1, 2, 3]);
+    for (const c of clips) {
+      const n = countOf(c);
+      if (n <= 4) continue;
+      const sound = soundOf(c);
+      for (let ch = 4; ch < n; ch++) if (!sound || sound.includes(ch)) rows.add(ch);
+    }
+    return [...rows].sort((a, b) => a - b);
+  }
+  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims, clipsInSpan, deleteSelection, ioSpan, sliceRange, gatherKinds, audioRows };
 })();

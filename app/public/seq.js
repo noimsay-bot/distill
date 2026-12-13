@@ -508,13 +508,24 @@
   // ---------------------------------------------------------------- 타임라인 그리기
   const RULER = 22;
   let VH = store.get('nrs.seqvh', 56); // 영상 줄 높이(Ctrl+↑/↓)
-  // 음성 줄: 최소 4개(P2 CH1~CH4), 타임라인 클립 중 채널이 더 많은 파일이 있으면 그만큼(D-127 — 파일의 모든 음성 채널)
-  const nAudio = () => Math.max(4, ...Q.clips.map((c) => shotOf(c.name)?.channels?.length || 0));
+  // 음성 줄: CH1~CH4는 늘, CH5부터는 타임라인 클립 중 그 채널에 소리가 있는 것이 있을 때만(D-127 → D-162).
+  // 소리가 있는지는 서버가 한 번 재고, 재기 전이거나 재지 못했으면 줄을 숨기지 않는다
+  const chSound = new Map(); // 샷 key → 소리가 있는 채널 번호들 | null(재는 중·재지 못함)
+  let soundQueue = Promise.resolve();
+  function soundOf(cl) {
+    const shot = shotOf(cl.name);
+    if (!chSound.has(shot.key)) {
+      chSound.set(shot.key, null);
+      soundQueue = soundQueue.then(() => api('/api/sequence/channel-sound', { name: shot.name })).then((r) => { chSound.set(shot.key, r.sound); draw(); }).catch(() => {});
+    }
+    return chSound.get(shot.key);
+  }
+  const audioRows = () => O.audioRows(Q.clips, (c) => shotOf(c.name)?.channels?.length || 0, soundOf);
   const chOf = (cl) => shotOf(cl.name)?.channels?.length ?? 4; // 이 클립이 가진 채널 수
   function layout(H) {
     const rows = [{ k: 'ruler', y: 0, h: RULER }, { k: 'V1', y: RULER, h: VH }];
-    const ah = Math.max(18, Math.floor((H - RULER - VH) / nAudio()));
-    for (let c = 0; c < nAudio(); c++) rows.push({ k: `A${c + 1}`, ch: c, y: RULER + VH + c * ah, h: ah });
+    const chs = audioRows(), ah = Math.max(18, Math.floor((H - RULER - VH) / chs.length));
+    chs.forEach((ch, i) => rows.push({ k: `A${ch + 1}`, ch, y: RULER + VH + i * ah, h: ah }));
     return rows;
   }
   function fitScale(W) { return W / viewTotal(); }
