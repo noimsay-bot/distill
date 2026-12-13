@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Windows 배포본 만들기(M5, D-058 · D-153): 프로그램 폴더와 설치 파일(오프라인).
-//   node tools/package.mjs [--out dist] [--shotcut <Shotcut 폴더>] [--node <node.exe>] [--name 폴더이름] [--verify] [--installer] [--no-exe]
+//   node tools/package.mjs [--out dist] [--shotcut <Shotcut 폴더>] [--node <node.exe>] [--name 폴더이름] [--verify] [--installer] [--no-exe] [--no-separation]
 // 만드는 것: <out>/<name>/  (--installer면 그 폴더를 담은 <out>/뉴스 편집기 설치 <버전>-<커밋>.exe 도)
 //   뉴스 편집기.exe          프로그램(D-153): 자체 창(WebView2)에 화면, 편집 엔진은 창 없이 뒤에서. 처음 실행 때 바탕 화면 아이콘
 //   Microsoft.Web.WebView2.*.dll, WebView2Loader.dll   자체 창용 Microsoft WebView2 SDK(서명됨, licenses/WebView2-*.txt)
@@ -8,9 +8,11 @@
 //   app/ engine/ cli/        앱·엔진·CLI 코드(저장소에서 추적 중인 파일 + 무시되지 않은 새 파일)
 //   runtime/node.exe         이 PC의 Node 실행 파일(버전은 manifest에)
 //   runtime/shotcut/         Shotcut 설치 폴더 전체(ffmpeg·ffprobe·melt와 그 DLL·MLT 플러그인 — 라이선스 파일 포함)
+//   licenses/                Node 라이선스 글, Shotcut·FFmpeg·Node 소스 코드 받는 곳(D-156), WebView2 라이선스
 //   배포본_안내.txt, THIRD_PARTY_NOTICES.md, 사용설명서.md
 //   package-manifest.json    파일마다 크기·SHA-256, 커밋, 도구 버전(같은 배포본인지 확인용)
-// 넣지 않는 것: 연구용 DeepFilterNet(app/bin/*.exe — 제품 기본 사용 승인 전), 시험·문서 원본, 사내 영상(test-media 등).
+//   app/bin/deep-filter.exe  소리 나누기용 음성 분리 엔진(DeepFilterNet3, D-155) — 고정한 SHA-256과 같을 때만 넣는다. --no-separation이면 뺀다
+// 넣지 않는 것: app/bin의 다른 실행 파일, 시험·문서 원본, 사내 영상(test-media 등).
 // 생성형 처리 금지 감사(engine/safety.mjs)를 먼저 돌려 걸리면 만들지 않는다.
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -19,16 +21,33 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditRepository } from '../engine/safety.mjs';
+import { DFN_SHA256, DFN_VERSION } from '../engine/separation.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CODE_DIRS = ['app', 'engine', 'cli'];
 const TOP_FILES = ['package.json', 'THIRD_PARTY_NOTICES.md', '사용설명서.md'];
-const EXCLUDE = [/^app\/bin\/.*\.exe$/i];
+const EXCLUDE = [/^app\/bin\/.*\.exe$/i]; // 실행 파일은 아래 SEPARATION_EXE만 해시를 확인하고 따로 넣는다
+export const SEPARATION_EXE = 'app/bin/deep-filter.exe';
 export const APP_EXE = '뉴스 편집기.exe';
 export const FALLBACK_BAT = 'support/브라우저로 열기(문제 해결).bat';
 const LAUNCHER_DIR = path.join(REPO, 'tools', 'launcher');
 const WEBVIEW2 = path.join(LAUNCHER_DIR, 'webview2');
 export const WEBVIEW2_FILES = ['Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll'];
+
+// D-156: 함께 배포하는 도구의 라이선스 글·소스 안내. 글에 적힌 버전과 실제로 넣는 도구의 버전이 같아야 한다
+const LICENSES_DIR = path.join(REPO, 'tools', 'licenses');
+export const LICENSE_FILES = ['Node-LICENSE.txt', '소스코드_받는곳.txt'];
+export const LICENSED_VERSIONS = { node: '24.22.0', shotcut: '26.9.27', ffmpeg: 'n9.0.2-12-gc867e13549' };
+export function checkLicensedVersions(found) {
+  const bad = Object.entries(LICENSED_VERSIONS).filter(([k, v]) => found[k] !== v);
+  if (bad.length) throw new Error(`라이선스·소스 안내의 버전이 넣으려는 도구와 다릅니다: ${bad.map(([k, v]) => `${k} 안내 ${v} / 실제 ${found[k] || '확인 못 함'}`).join(', ')} — tools/licenses의 글과 LICENSED_VERSIONS를 새 버전에 맞게 고치세요`);
+}
+// Shotcut 버전은 shotcut.exe의 파일 정보에서 읽는다(실행하면 창이 뜬다)
+function shotcutVersion(dir) {
+  const exe = path.join(dir, 'shotcut.exe');
+  if (!fs.existsSync(exe)) return null;
+  return toolVersion('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-Item -LiteralPath '${exe.replace(/'/g, "''")}').VersionInfo.ProductVersion`]) || null;
+}
 
 // 실행 파일 만들기: Windows에 들어 있는 .NET Framework 4 컴파일러(csc.exe)로 tools/launcher/*.cs를 컴파일(아이콘·매니페스트 포함)
 export function findCsc(windir = process.env.WINDIR || 'C:\\Windows') {
@@ -67,12 +86,13 @@ export function buildInstaller(dest, outFile) {
 export const installerName = (version, commit) => `뉴스 편집기 설치 ${version}-${commit.slice(0, 7)}.exe`;
 
 export function parseArgs(argv) {
-  const o = { out: path.join(REPO, 'dist'), shotcut: null, node: process.execPath, name: null, verify: false, exe: true, installer: false };
+  const o = { out: path.join(REPO, 'dist'), shotcut: null, node: process.execPath, name: null, verify: false, exe: true, installer: false, separation: true };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--verify') o.verify = true;
     else if (a === '--no-exe') o.exe = false;
     else if (a === '--installer') o.installer = true;
+    else if (a === '--no-separation') o.separation = false;
     else if (['--out', '--shotcut', '--node', '--name'].includes(a)) o[a.slice(2)] = argv[++i];
     else throw new Error(`알 수 없는 인수: ${a}`);
   }
@@ -146,10 +166,13 @@ function readmeText(m) {
     '포트: 기본 4310. 다른 프로그램이 쓰고 있으면 4311~4320 중 빈 포트로 엽니다(NRS_PORT 환경 변수로 지정 가능).',
     '확인: package-manifest.json 에 파일마다 SHA-256이 있습니다. 복사한 뒤 바뀌었는지 확인할 때 씁니다.',
     '',
-    `포함된 도구: Node ${m.tools.node} · ${m.tools.ffmpeg || 'ffmpeg 버전 확인 못 함'} · ${m.tools.melt || 'melt 버전 확인 못 함'}`,
-    '라이선스: THIRD_PARTY_NOTICES.md 와 runtime\\shotcut 의 COPYING.txt·LICENSE 를 함께 배포해야 합니다.',
-    '          Shotcut·FFmpeg(GPL)를 함께 배포하므로, 사내 배포 전에 라이선스 의무(소스 제공 등)를 확인하세요(미확정 — DECISIONS D-058).',
-    '포함하지 않은 것: 연구용 DeepFilterNet(기본 사용 승인 전), 시험 파일, 사내 영상.',
+    `포함된 도구: Node ${m.tools.node} · Shotcut ${m.tools.shotcut || '버전 확인 못 함'} · ${m.tools.ffmpeg || 'ffmpeg 버전 확인 못 함'} · ${m.tools.melt || 'melt 버전 확인 못 함'}`,
+    '라이선스: Shotcut·FFmpeg(GPL)·Node.js의 라이선스와 소스 코드 받는 곳은 licenses\\소스코드_받는곳.txt, 그 밖은 THIRD_PARTY_NOTICES.md.',
+    '          다른 사람에게 나눠 줄 때는 설치 파일이나 이 폴더를 통째로 주세요(라이선스 글이 함께 가야 합니다).',
+    m.tools.separation
+      ? `음성 분리 엔진: ${m.tools.separation} — 소리 나누기에 씁니다(이 PC 안에서만 동작, 기본 꺼짐). Microsoft Visual C++ 2015-2022 재배포 패키지(x64)가 필요합니다. 없는 PC에서는 화면에 안내가 나오고 소리 나누기만 꺼집니다.`
+      : '음성 분리 엔진: 들어 있지 않음 — 소리 나누기를 쓸 수 없습니다.',
+    '포함하지 않은 것: 시험 파일, 사내 영상.',
     '',
   ].join('\r\n');
 }
@@ -160,6 +183,16 @@ export async function buildPackage(opts) {
   const shotcut = findShotcut(opts.shotcut);
   const nodeExe = path.resolve(opts.node);
   if (!fs.existsSync(nodeExe)) throw new Error(`node.exe가 없습니다: ${nodeExe}`);
+  const sepExe = path.join(REPO, SEPARATION_EXE);
+  if (opts.separation !== false) {
+    if (!fs.existsSync(sepExe)) throw new Error(`음성 분리 엔진이 없습니다: ${SEPARATION_EXE} (빼고 만들려면 --no-separation)`);
+    if ((await sha256(sepExe)) !== DFN_SHA256) throw new Error(`음성 분리 엔진 파일이 검증한 것과 다릅니다(SHA-256): ${SEPARATION_EXE}`);
+  }
+  const nodeVersion = toolVersion(nodeExe, ['--version'])?.replace(/^v/, '') || null;
+  const ffmpegVersion = toolVersion(path.join(shotcut, 'ffmpeg.exe'), ['-hide_banner', '-version']);
+  const shotcutVer = shotcutVersion(shotcut);
+  // licenseCheck: false는 가짜 도구로 만드는 시험에서만
+  if (opts.licenseCheck !== false) checkLicensedVersions({ node: nodeVersion, shotcut: shotcutVer, ffmpeg: ffmpegVersion?.match(/^ffmpeg version (\S+)/)?.[1] });
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'));
   const git = (args) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8' }).trim();
   const commit = git(['rev-parse', '--short=12', 'HEAD']);
@@ -176,22 +209,30 @@ export async function buildPackage(opts) {
       fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true });
       fs.copyFileSync(path.join(REPO, f), path.join(tmp, f));
     }
+    if (opts.separation !== false) {
+      fs.mkdirSync(path.dirname(path.join(tmp, SEPARATION_EXE)), { recursive: true });
+      fs.copyFileSync(sepExe, path.join(tmp, SEPARATION_EXE));
+    }
     fs.mkdirSync(path.join(tmp, 'runtime'), { recursive: true });
     fs.copyFileSync(nodeExe, path.join(tmp, 'runtime', 'node.exe'));
     fs.cpSync(shotcut, path.join(tmp, 'runtime', 'shotcut'), { recursive: true });
     fs.mkdirSync(path.dirname(path.join(tmp, FALLBACK_BAT)), { recursive: true });
     fs.writeFileSync(path.join(tmp, FALLBACK_BAT), launcherText());
+    fs.mkdirSync(path.join(tmp, 'licenses'), { recursive: true });
+    for (const f of LICENSE_FILES) fs.copyFileSync(path.join(LICENSES_DIR, f), path.join(tmp, 'licenses', f));
     if (opts.exe !== false) compileLauncher(path.join(tmp, APP_EXE));
     const manifest = {
       name, version: pkg.version, git_commit: commit, git_dirty: dirty, built_at: new Date().toISOString(),
       tools: {
-        node: process.versions.node === toolVersion(nodeExe, ['--version'])?.replace(/^v/, '') ? process.versions.node : toolVersion(nodeExe, ['--version']),
-        ffmpeg: toolVersion(path.join(shotcut, 'ffmpeg.exe'), ['-hide_banner', '-version']),
+        node: nodeVersion,
+        shotcut: shotcutVer,
+        ffmpeg: ffmpegVersion,
         melt: toolVersion(path.join(shotcut, 'melt.exe'), ['--version']),
+        separation: opts.separation !== false ? DFN_VERSION : null,
         shotcut_dir: shotcut,
       },
       no_generation_audit: { findings: 0 },
-      excluded: ['app/bin/*.exe (연구용 DeepFilterNet — 기본 사용 승인 전)'],
+      excluded: opts.separation !== false ? [] : [`${SEPARATION_EXE} (--no-separation)`],
       files: [],
     };
     fs.writeFileSync(path.join(tmp, '배포본_안내.txt'), readmeText(manifest));
@@ -220,6 +261,7 @@ export async function verifyPackage(dest, { port = 4399 } = {}) {
   // 실행기(.bat)와 같은 환경 변수. 데이터 폴더는 시험용 임시 폴더로(사용자의 설정·작업 목록을 건드리지 않게)
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'nrs-pkg-data-'));
   const env = { ...process.env, SHOTCUT_DIR: shotcut, NRS_FFMPEG: path.join(shotcut, 'ffmpeg.exe'), NRS_FFPROBE: path.join(shotcut, 'ffprobe.exe'), LOCALAPPDATA: data };
+  delete env.NRS_DEEP_FILTER; // 배포본 안의 엔진을 보게
   const child = spawn(path.join(dest, 'runtime', 'node.exe'), ['server.mjs', '--no-open', '--port', String(port)], { cwd: path.join(dest, 'app'), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   child.stdout.on('data', (d) => (log += d));
@@ -235,7 +277,15 @@ export async function verifyPackage(dest, { port = 4399 } = {}) {
     const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
     if (!st.engine?.ok || !same(st.engine.shotcutDir, shotcut)) throw new Error(`배포본 서버가 포함된 Shotcut을 쓰지 않습니다: ${JSON.stringify(st.engine)}`);
     if (!page.includes('<html')) throw new Error('배포본 화면(index.html)을 받지 못했습니다.');
-    return { files: manifest.files.length, engine: st.engine, log: log.trim() };
+    // 음성 분리 엔진: 넣었으면 배포본 안의 것이 실제로 켜져야 한다
+    let sep = null;
+    for (let i = 0; i < 80; i++) {
+      sep = (await (await fetch(`http://127.0.0.1:${port}/api/restore/state`)).json()).capabilities?.separation;
+      if (sep && !sep.checking) break;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    if (!!manifest.tools.separation !== !!sep?.available) throw new Error(`음성 분리 엔진 상태가 manifest와 다릅니다: ${JSON.stringify(sep)}`);
+    return { files: manifest.files.length, engine: st.engine, separation: sep, log: log.trim() };
   } finally {
     child.kill();
     await new Promise((r) => child.once('exit', r).once('error', r));
@@ -252,7 +302,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log(`파일 ${manifest.files.length}개 · ${(manifest.total_bytes / 1048576).toFixed(0)}MB · ${((Date.now() - t) / 1000).toFixed(1)}초${manifest.git_dirty ? ' · 커밋 안 된 변경 포함' : ''}`);
     if (opts.verify) {
       const v = await verifyPackage(dest);
-      console.log(`확인: manifest 해시 ${v.files}개 일치 · 포함된 node로 서버 실행 · 엔진 ${v.engine.shotcutDir}`);
+      console.log(`확인: manifest 해시 ${v.files}개 일치 · 포함된 node로 서버 실행 · 엔진 ${v.engine.shotcutDir} · 음성 분리 ${v.separation.available ? '켜짐' : '없음'}`);
     }
     if (opts.installer) {
       const t2 = Date.now();

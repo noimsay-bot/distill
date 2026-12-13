@@ -5,7 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { execFileSync, execSync } from 'node:child_process';
-import { APP_EXE, buildInstaller, buildPackage, FALLBACK_BAT, findCsc, findShotcut, launcherText, parseArgs, verifyPackage, WEBVIEW2_FILES } from '../tools/package.mjs';
+import { APP_EXE, buildInstaller, buildPackage, checkLicensedVersions, FALLBACK_BAT, findCsc, findShotcut, launcherText, LICENSE_FILES, LICENSED_VERSIONS, parseArgs, SEPARATION_EXE, verifyPackage, WEBVIEW2_FILES } from '../tools/package.mjs';
+import { DFN_SHA256 } from '../engine/separation.mjs';
+
+const hasSep = fs.existsSync(path.join(import.meta.dirname, '..', SEPARATION_EXE)); // git에 없는 파일 — 받지 않은 PC에서는 빼고 시험
 
 let dir, fakeShotcut, fakeNode;
 before(() => {
@@ -24,6 +27,8 @@ test('PKG 인수·Shotcut 찾기·실행기', () => {
   assert.equal(parseArgs([]).exe, true);
   assert.equal(parseArgs(['--no-exe']).exe, false);
   assert.equal(parseArgs(['--installer']).installer, true);
+  assert.equal(parseArgs([]).separation, true);
+  assert.equal(parseArgs(['--no-separation']).separation, false);
   assert.equal(findShotcut(fakeShotcut), path.resolve(fakeShotcut));
   const bat = launcherText();
   assert.ok(bat.includes('\r\n') && !/[^\r]\n/.test(bat), '.bat 줄바꿈은 CRLF');
@@ -31,10 +36,24 @@ test('PKG 인수·Shotcut 찾기·실행기', () => {
   for (const s of ['SHOTCUT_DIR=%ROOT%runtime\\shotcut', 'NRS_FFMPEG=', 'NRS_FFPROBE=', '"%ROOT%runtime\\node.exe" server.mjs']) assert.ok(bat.includes(s), s);
 });
 
-test('PKG 배포본: 코드·도구·안내·manifest, 연구용 exe 제외, 해시 일치 → 파일이 바뀌면 거부', async (t) => {
+test('PKG 라이선스·소스 안내(D-156): 글의 버전 = 고정한 버전, 도구 버전이 다르거나 모르면 거부', async () => {
+  const dirL = path.join(import.meta.dirname, '..', 'tools', 'licenses');
+  const src = fs.readFileSync(path.join(dirL, '소스코드_받는곳.txt'), 'utf8');
+  const { node, shotcut, ffmpeg } = LICENSED_VERSIONS;
+  for (const s of [`Shotcut ${shotcut}`, `/v${shotcut}/shotcut-src-${shotcut}.txz`, `FFmpeg ${ffmpeg}`, `/FFmpeg/tree/${ffmpeg.match(/-g([0-9a-f]+)$/)[1]}`, `Node.js ${node}`, `/node/tree/v${node}`, 'COPYING.txt', 'Node-LICENSE.txt']) assert.ok(src.includes(s), s);
+  assert.match(fs.readFileSync(path.join(dirL, 'Node-LICENSE.txt'), 'utf8'), /^Node\.js is licensed for use as follows:/);
+  checkLicensedVersions({ ...LICENSED_VERSIONS });
+  assert.throws(() => checkLicensedVersions({ ...LICENSED_VERSIONS, node: '99.0.0' }), /node 안내 .* 실제 99\.0\.0/);
+  assert.throws(() => checkLicensedVersions({ ...LICENSED_VERSIONS, shotcut: null }), /shotcut 안내 .* 확인 못 함/);
+  const out = path.join(dir, 'dist-lic');
+  await assert.rejects(buildPackage({ out, shotcut: fakeShotcut, node: fakeNode, name: 'L', exe: false, separation: false }), /라이선스·소스 안내의 버전/);
+  assert.ok(!fs.existsSync(out), '거부했는데 배포본이 남음');
+});
+
+test('PKG 배포본: 코드·도구·안내·manifest, 음성 분리 엔진(해시 고정), 해시 일치 → 파일이 바뀌면 거부', async (t) => {
   const out = path.join(dir, 'dist');
   const exe = process.platform === 'win32' && !!findCsc();
-  const { dest, manifest } = await buildPackage({ out, shotcut: fakeShotcut, node: fakeNode, name: 'T', exe });
+  const { dest, manifest } = await buildPackage({ out, shotcut: fakeShotcut, node: fakeNode, name: 'T', exe, separation: hasSep, licenseCheck: false });
   assert.equal(dest, path.join(out, 'T'));
   assert.equal(fs.readdirSync(out).length, 1, '임시 폴더가 남음');
   const has = (f) => fs.existsSync(path.join(dest, f));
@@ -49,13 +68,18 @@ test('PKG 배포본: 코드·도구·안내·manifest, 연구용 exe 제외, 해
   } else t.diagnostic('csc.exe 없음 — 실행 파일 확인 건너뜀');
   assert.match(fs.readFileSync(path.join(dest, '배포본_안내.txt'), 'utf8'), /뉴스 편집기\.exe/);
   for (const f of [FALLBACK_BAT, 'app/public/icon.ico', 'app/public/icon.svg', '배포본_안내.txt', 'package-manifest.json', 'THIRD_PARTY_NOTICES.md', 'app/server.mjs', 'app/public/index.html', 'engine/render.mjs', 'cli/restoration-cli.mjs', 'runtime/node.exe', 'runtime/shotcut/melt.exe', 'runtime/shotcut/COPYING.txt', 'runtime/shotcut/lib/mlt/plugin.dll']) assert.ok(has(f), f);
-  assert.ok(!manifest.files.some((f) => /^app\/bin\/.*\.exe$/i.test(f.path)), '연구용 DeepFilterNet이 들어감');
+  for (const f of LICENSE_FILES) assert.ok(manifest.files.some((x) => x.path === `licenses/${f}`), `manifest에 licenses/${f}`);
+  // D-155: 음성 분리 엔진은 고정한 해시 그대로, app/bin의 다른 실행 파일은 넣지 않는다
+  const bins = manifest.files.filter((f) => /^app\/bin\/.*\.exe$/i.test(f.path));
+  assert.deepEqual(bins.map((f) => [f.path, f.sha256]), hasSep ? [[SEPARATION_EXE, DFN_SHA256]] : []);
+  assert.ok(has('app/bin/DeepFilterNet-LICENSE-MIT.txt') && has('app/bin/README.txt'), '엔진 라이선스');
+  assert.match(fs.readFileSync(path.join(dest, '배포본_안내.txt'), 'utf8'), hasSep ? /음성 분리 엔진: deep-filter 0\.5\.6/ : /음성 분리 엔진: 들어 있지 않음/);
   assert.ok(!manifest.files.some((f) => /^(tests|test-media|docs|p2-render|p2-test)\//.test(f.path)), '시험·문서·사내 영상이 들어감');
   assert.equal(manifest.no_generation_audit.findings, 0);
   assert.match(manifest.git_commit, /^[0-9a-f]{12}$/);
   for (const f of manifest.files.slice(0, 20)) assert.match(f.sha256, /^[0-9a-f]{64}$/);
   // 같은 이름으로 다시 만들면 덮어쓰지 않는다
-  await assert.rejects(buildPackage({ out, shotcut: fakeShotcut, node: fakeNode, name: 'T', exe: false }), /이미 있습니다/);
+  await assert.rejects(buildPackage({ out, shotcut: fakeShotcut, node: fakeNode, name: 'T', exe: false, separation: hasSep, licenseCheck: false }), /이미 있습니다/);
   // 복사한 뒤 파일이 바뀌면 확인에서 거부(서버를 띄우기 전에)
   fs.appendFileSync(path.join(dest, 'engine', 'render.mjs'), '\n// changed\n');
   await assert.rejects(verifyPackage(dest), /manifest와 다릅니다: engine\/render\.mjs/);
@@ -65,7 +89,8 @@ test('PKG 배포본: 코드·도구·안내·manifest, 연구용 exe 제외, 해
 // 실제 바탕 화면·레지스트리는 건드리지 않는다(NRS_SETUP_TEST_ROOT → 임시 폴더, HKCU\Software\NewsEditorSetupTest)
 test('PKG 설치 파일: 풀기·바로 가기·등록, 다시 설치하면 프로그램 파일만 바뀜', { skip: process.platform !== 'win32' || !findCsc() }, async () => {
   const out = path.join(dir, 'dist-setup');
-  const { dest } = await buildPackage({ out, shotcut: fakeShotcut, node: fakeNode, name: 'S', exe: true });
+  const { dest } = await buildPackage({ out, shotcut: fakeShotcut, node: fakeNode, name: 'S', exe: true, separation: false, licenseCheck: false });
+  assert.ok(!fs.existsSync(path.join(dest, SEPARATION_EXE)), '--no-separation인데 엔진이 들어감');
   const setup = path.join(out, 'setup-test.exe');
   buildInstaller(dest, setup);
   assert.ok(!fs.readdirSync(out).some((f) => /^payload-/.test(f)), '중간 zip이 남음');

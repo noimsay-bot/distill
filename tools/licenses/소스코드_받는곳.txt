@@ -1,0 +1,41 @@
+함께 들어 있는 프로그램의 라이선스와 소스 코드
+(Licenses and source code of bundled programs)
+
+뉴스 편집기에는 아래 프로그램이 고치지 않은 그대로 들어 있습니다.
+누구나 아래 주소에서 같은 버전의 소스 코드를 무료로 받을 수 있습니다.
+
+
+1. Shotcut 26.9.27 (FFmpeg, MLT 포함) - 폴더: runtime\shotcut
+
+   라이선스: GNU General Public License 버전 3
+   라이선스 글: runtime\shotcut\COPYING.txt
+
+   소스 코드(Shotcut 공식 배포, Shotcut·FFmpeg·MLT 등을 묶은 파일):
+     https://github.com/mltframework/shotcut/releases/download/v26.9.27/shotcut-src-26.9.27.txz
+     SHA-256: c20cef9e5e23acbbd2ba20a46e53919b923839a7f577584c0f9ec18aefa06576
+   배포 페이지:
+     https://github.com/mltframework/shotcut/releases/tag/v26.9.27
+   빌드 방법과 FFmpeg에 적용된 패치(scripts 폴더):
+     https://github.com/mltframework/shotcut/tree/v26.9.27/scripts
+
+   FFmpeg n9.0.2-12-gc867e13549 (GPL 버전 3 이상으로 빌드됨):
+     https://github.com/FFmpeg/FFmpeg/tree/c867e135494d97b27158d17837d254bbbb8d4f7b
+
+   x264, x265 등 MSYS2에서 가져온 라이브러리(라이브러리마다 원본 소스 주소와 패치가 있음):
+     https://github.com/msys2/MINGW-packages
+
+   GPL에 따라 이 프로그램들을 자유롭게 쓰고, 고치고, 다시 나눠 줄 수 있습니다.
+   다시 나눠 줄 때는 라이선스 글과 이 안내를 함께 넣어 주세요.
+   이 프로그램들에는 어떤 보증도 없습니다(no warranty).
+
+
+2. Node.js 24.22.0 - 파일: runtime\node.exe
+
+   라이선스: MIT License 와 포함된 라이브러리 각각의 라이선스
+   라이선스 글: licenses\Node-LICENSE.txt
+   소스 코드:
+     https://github.com/nodejs/node/tree/v24.22.0
+     https://nodejs.org/dist/v24.22.0/node-v24.22.0.tar.gz
+
+
+그 밖의 저작물(DeepFilterNet, WebView2, FilmCraft, 글꼴)은 THIRD_PARTY_NOTICES.md 를 보세요.
