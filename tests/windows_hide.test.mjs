@@ -1,4 +1,4 @@
-// 터미널 창이 뜨지 않게(D-153): 실행 파일(뉴스 편집기.exe)은 서버를 콘솔 없이 띄운다. 콘솔 없는 프로세스가 콘솔 프로그램(ffmpeg·ffprobe·melt·powershell·node)을
+// 터미널 창이 뜨지 않게(D-153): 실행 파일(DISTILL.exe)은 서버를 콘솔 없이 띄운다. 콘솔 없는 프로세스가 콘솔 프로그램(ffmpeg·ffprobe·melt·powershell·node)을
 // windowsHide 없이 띄우면 Windows가 새 터미널 창을 만든다 — 앱·엔진의 모든 프로세스 실행에 windowsHide: true가 있어야 한다.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

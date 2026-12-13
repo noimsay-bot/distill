@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 뉴스 편집기 실행 파일·설치 파일 공통(D-153): 관리자 권한 요청 안 함(사용자별 설치), 화면 배율에 맞춰 선명하게, Windows 10·11 -->
+<!-- DISTILL 실행 파일·설치 파일 공통(D-153): 관리자 권한 요청 안 함(사용자별 설치), 화면 배율에 맞춰 선명하게, Windows 10·11 -->
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <assemblyIdentity version="0.1.0.0" name="NewsEditor.App"/>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">

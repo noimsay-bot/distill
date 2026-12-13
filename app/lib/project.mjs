@@ -72,7 +72,7 @@ export function buildProject(items, opts) {
 
   const x = [];
   x.push('<?xml version="1.0" encoding="utf-8"?>');
-  x.push('<mlt LC_NUMERIC="C" version="7.40.0" title="뉴스 원본 편집기" producer="main_bin">');
+  x.push('<mlt LC_NUMERIC="C" version="7.40.0" title="DISTILL" producer="main_bin">');
   x.push(PROFILE_XML);
   x.push('  <playlist id="main_bin">', '    <property name="xml_retain">1</property>', '  </playlist>');
   x.push(`  <producer id="black" in="0" out="${total - 1}">`);
@@ -116,7 +116,7 @@ export function buildProject(items, opts) {
   track('playlist0', 'V1 싱크', sync, 0);
   track('playlist1', 'V2 스케치', sketch, syncLen);
 
-  x.push(`  <tractor id="tractor0" title="뉴스 원본 편집기" in="0" out="${total - 1}">`);
+  x.push(`  <tractor id="tractor0" title="DISTILL" in="0" out="${total - 1}">`);
   x.push('    <property name="shotcut">1</property>');
   x.push('    <property name="shotcut:projectAudioChannels">2</property>');
   x.push('    <track producer="background"/>', '    <track producer="playlist0"/>', '    <track producer="playlist1"/>');

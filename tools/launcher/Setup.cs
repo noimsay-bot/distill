@@ -1,4 +1,4 @@
-// 뉴스 편집기 설치 파일(D-153) — '뉴스 편집기 설치 <버전>.exe'. 프로그램 묶음(zip)을 안에 담고 있다.
+// DISTILL 설치 파일(D-153) — 'DISTILL Setup <버전>.exe'. 프로그램 묶음(zip)을 안에 담고 있다.
 //  - 사용자별 설치(관리자 권한 필요 없음), 기본 위치 %LOCALAPPDATA%\Programs\NewsEditor
 //  - 바탕 화면 아이콘·시작 메뉴, 'Windows 설정 → 앱'에 등록(거기서 제거 — Common.cs UninstallCommand)
 //  - 다시 설치(새 버전)는 그 폴더의 프로그램 파일만 바꾼다. 설정·작업 기록(%LOCALAPPDATA%\NewsEditor)은 그대로
@@ -11,8 +11,8 @@ using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("뉴스 편집기 설치")]
-[assembly: AssemblyProduct("뉴스 편집기")]
+[assembly: AssemblyTitle("DISTILL 설치")]
+[assembly: AssemblyProduct("DISTILL")]
 [assembly: AssemblyVersion("0.1.0.0")]
 [assembly: AssemblyFileVersion("0.1.0.0")]
 
@@ -35,10 +35,11 @@ static class Installer {
   public static void Run(string dir, bool desktop, bool startMenu, Action<double, string> progress) {
     dir = Path.GetFullPath(dir.Trim());
     Mutex m;
-    if (Install.TestRoot == null && Mutex.TryOpenExisting(Install.MutexName, out m)) { m.Dispose(); throw new Exception("뉴스 편집기가 실행 중입니다. 프로그램을 종료한 뒤 다시 설치하세요."); }
+    if (Install.TestRoot == null && Mutex.TryOpenExisting(Install.MutexName, out m)) { m.Dispose(); throw new Exception("DISTILL(예전 이름: 뉴스 편집기)이 실행 중입니다. 프로그램을 종료한 뒤 다시 설치하세요."); }
     string exe = Path.Combine(dir, Install.ExeName);
     if (Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).GetEnumerator().MoveNext()) {
-      if (!File.Exists(exe)) throw new Exception("고른 폴더에 다른 파일이 있습니다. 빈 폴더나 새 폴더를 고르세요:\n" + dir);
+      // 예전 이름(뉴스 편집기.exe)으로 설치한 폴더에도 덮어 설치한다(D-158)
+      if (!File.Exists(exe) && !File.Exists(Path.Combine(dir, Install.OldExeName))) throw new Exception("고른 폴더에 다른 파일이 있습니다. 빈 폴더나 새 폴더를 고르세요:\n" + dir);
       if (progress != null) progress(0, "이전 버전을 지우는 중…");
       Directory.Delete(dir, true); // 이 폴더는 이 프로그램만 쓴다(설정·작업 기록은 다른 곳)
     }
@@ -62,8 +63,9 @@ static class Installer {
     if (!File.Exists(exe)) throw new Exception("설치 파일이 잘못되었습니다(" + Install.ExeName + " 없음).");
     if (progress != null) progress(1, "바로 가기·등록…");
     Install.Register(dir, bytes / 1024);
-    if (startMenu) Install.CreateShortcut(Install.StartMenuLink, exe, "", "뉴스 편집기 — 방송 취재 원본 컷편집·복구");
-    if (desktop) Install.CreateShortcut(Install.DesktopLink, exe, "", "뉴스 편집기 — 방송 취재 원본 컷편집·복구");
+    Install.RemoveOldShortcuts(dir);
+    if (startMenu) Install.CreateShortcut(Install.StartMenuLink, exe, "", "DISTILL — 방송 취재 원본 컷편집·복구");
+    if (desktop) Install.CreateShortcut(Install.DesktopLink, exe, "", "DISTILL — 방송 취재 원본 컷편집·복구");
     // 프로그램이 처음 실행 때 바탕 화면 아이콘을 다시 만들지 않게(사용자가 지운 아이콘은 그대로 둔다)
     try {
       string data = Install.DataDir;

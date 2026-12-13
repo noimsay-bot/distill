@@ -1,5 +1,5 @@
 @echo off
-title News Editor
+title DISTILL
 cd /d "%~dp0app"
 node server.mjs
 pause

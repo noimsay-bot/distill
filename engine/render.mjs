@@ -484,7 +484,7 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
   for (const s of project.sources) if (s.audio && (await sha256File(s.audio.path)) !== s.audio.sha256) after[s.id] = `${after[s.id]} (음성 파일 바뀜)`;
   mark('hash_after');
   const report = {
-    tool: 'News Restoration Studio engine',
+    tool: 'DISTILL engine',
     engine_version: ENGINE_VERSION,
     ffmpeg_version: await ffmpegVersion(),
     started_at: startedAt,

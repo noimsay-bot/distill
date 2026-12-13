@@ -1,4 +1,4 @@
-# 뉴스 원본 편집기
+# DISTILL
 
 JTBC 영상취재 원본(P2·스마트폰·고프로·오스모·드론)을 빠르게 정리하고 최대한 복구해 JTBC 인제스트 규격(XDCAM HD422 MPEG-2 50M MXF)으로 출력하는 도구.
 편집·출력 엔진은 설치된 Shotcut(MLT/FFmpeg)을 그대로 쓰고, 이 저장소는 그 위의 보조 프로그램(Node.js, 외부 의존성 없음)이다.
@@ -26,9 +26,9 @@ node cli/restoration-cli.mjs self-test
 3. 음성 복구 도구: `powershell -ExecutionPolicy Bypass -File tools\get-deep-filter.ps1`
 
 ## 실행
-바탕화면 아이콘 "뉴스 원본 편집기" → `tools/launch.ps1`: 4310 포트의 예전 서버(node)를 끄고 이 폴더의 최신 코드로 서버를 다시 띄운 뒤 크롬으로 엽니다(서버 창은 최소화, 닫으면 종료).
+개발용 바로 가기 → `tools/launch.ps1`: 4310 포트의 예전 서버(node)를 끄고 이 폴더의 최신 코드로 서버를 다시 띄운 뒤 크롬으로 엽니다(서버 창은 최소화, 닫으면 종료).
 
-`뉴스 원본 편집기.bat` → 브라우저에서 `http://localhost:4310`
+`DISTILL.bat` → 브라우저에서 `http://localhost:4310`
 
 ## 구성
 | 경로 | 내용 |

@@ -175,7 +175,7 @@ function renderXRestore() {
     ['켠 효과', fx.length ? fx.map((f) => FX_NAMES[f.id] || f.id).join(' · ') : '없음(원본과 같은 신호)'],
     ...(mxf ? [
       ['출력', mxfTarget() ? `<span class="mono">${esc(mxfTarget())}</span>` : '<span class="warn">저장 위치를 고르세요</span>'],
-      ['형식', v ? `정제본 MXF · ${esc(window.binExportTarget?.().preset?.desc || '')}` : '<span class="warn">영상이 없는 원본은 정제본 MXF로 만들 수 없습니다 — \'복구 결과 파일만\'을 고르세요</span>'],
+      ['형식', v ? `MXF 파일 · ${esc(window.binExportTarget?.().preset?.desc || '')}` : '<span class="warn">영상이 없는 원본은 MXF 파일로 만들 수 없습니다 — \'복구 결과 파일만\'을 고르세요</span>'],
       ['복구 결과', `앱 작업 폴더에 먼저 만듭니다(${vfx.length ? '영상 효과가 있어 무손실 FFV1 .mkv' : $('outRange').checked ? '음성만 .wav — 영상은 원본 그대로' : '영상 스트림 복사 .mov'}). 편집 타임라인에 넣을 때도 이 결과를 씁니다.`],
     ] : [
       ['출력', out ? `<span class="mono">${esc(out)}</span>` : '<span class="warn">출력 경로를 입력하세요</span>'],
@@ -187,8 +187,8 @@ function renderXRestore() {
   const target = mxf ? mxfTarget() : out;
   if (target) checkPath(target, (st) => { const el = $('xPathR'); if (el) el.innerHTML = window.pathStatusText(st, mxf); });
   $('rModeHint').textContent = mxf
-    ? '렌더를 누르면 ① 복구 결과를 앱 작업 폴더에 만들고 ② 타임라인 출력과 같은 방법으로 정제본 MXF(XDCAM MPEG-2 · 모노 트랙 2개 · 드롭프레임 타임코드)를 저장 위치에 씁니다. 출력 뒤 ffprobe로 다시 읽어 대조한 보고서(.export_report.json)도 같이 씁니다.'
-    : '흔들림 보정 등 영상 효과를 쓰면 무손실 .mkv(FFV1), 음성만이면 영상은 그대로 복사합니다. 보고서(.restoration_report.json)를 함께 씁니다. 이 파일은 정제본 형식이 아닙니다.';
+    ? '렌더를 누르면 ① 복구 결과를 앱 작업 폴더에 만들고 ② 타임라인 출력과 같은 방법으로 MXF 파일(XDCAM MPEG-2 · 모노 트랙 2개 · 드롭프레임 타임코드)를 저장 위치에 씁니다. 출력 뒤 ffprobe로 다시 읽어 대조한 보고서(.export_report.json)도 같이 씁니다.'
+    : '흔들림 보정 등 영상 효과를 쓰면 무손실 .mkv(FFV1), 음성만이면 영상은 그대로 복사합니다. 보고서(.restoration_report.json)를 함께 씁니다. 이 파일은 방송용 MXF가 아닙니다.';
 }
 const mxfTarget = () => { const t = window.binExportTarget?.(); return t?.outDir ? `${t.outDir.replace(/[\\/]+$/, '')}\\${t.filename}.mxf` : ''; };
 function showRMode() { $('rFileOpts').style.display = rMode() === 'file' ? '' : 'none'; renderXRestore(); }
@@ -588,14 +588,14 @@ function renderAudioPanel() {
   $('ambHint').textContent = wet >= 100 ? '다 뺌' : wet <= 0 ? '원음 그대로' : `빼낸 소리 ${(20 * Math.log10(1 - wet / 100)).toFixed(1)} dB (원음 혼합 ${wet}%)`;
   $('voicePreset').disabled = !(S.capabilities?.separation?.available);
   const cap = S.capabilities?.separation;
-  setHtml($('sepStatus'), cap ? (cap.available ? `<span class="faint">엔진: ${esc(cap.message)}</span>` : `<span style="color:#f1867b">${esc(cap.message)}</span>`) : '');
+  setHtml($('sepStatus'), cap ? (cap.available ? `<span class="faint">엔진: ${esc(cap.message)}</span>` : `<span style="color:var(--err-text)">${esc(cap.message)}</span>`) : '');
   fillParams('d', DYN_PARAMS, p);
   $('limitOn').checked = p.limit_db != null;
   $('limitDb').value = p.limit_db ?? -1;
   $('limitDb').disabled = p.limit_db == null;
   renderChannels();
   const n = nChannels(), on = selectedChannels().includes(waveCh), own = !!f.params.channel_params?.[waveCh];
-  $('aEditCh').innerHTML = n > 1 ? `<b>CH${waveCh + 1} 설정</b> · ${on ? '복구 켜짐' : '<span style="color:#f1867b">이 채널은 복구 꺼짐(원본 그대로)</span>'} · ${own ? '이 채널만의 값' : '공통 값 사용 중(고치면 이 채널만 바뀜)'} — 위 CH 탭으로 채널을 바꿉니다.` : '';
+  $('aEditCh').innerHTML = n > 1 ? `<b>CH${waveCh + 1} 설정</b> · ${on ? '복구 켜짐' : '<span style="color:var(--err-text)">이 채널은 복구 꺼짐(원본 그대로)</span>'} · ${own ? '이 채널만의 값' : '공통 값 사용 중(고치면 이 채널만 바뀜)'} — 위 CH 탭으로 채널을 바꿉니다.` : '';
   $('notch').value = String(p.notch_hz || 0);
   $('notchH').value = p.notch_harmonics || 0;
   renderMatch(p);
@@ -847,7 +847,7 @@ $('findSpeakers').onclick = () => guarded($('fxStatus'), async () => {
     const line = nr ? `가까운 목소리(낮출 후보) ${nr.seconds}초 ${nr.segments}덩어리 · ${nr.level_db}dB · ${nr.pitch_hz}Hz / 먼 목소리 ${fr.seconds}초 ${fr.segments}덩어리 · ${fr.level_db}dB · ${fr.pitch_hz}Hz — 크기 차 ${r.level_gap_db}dB, 확신도 <b>${conf}</b>` : '말 덩어리가 너무 적어 나눌 수 없습니다.';
     // 자동으로 적용하지 않는다: 핀 마이크에서는 가까운(큰) 목소리가 인터뷰이라 거꾸로 낮출 수 있고, 실제 녹음에서 두 사람이 섞였다(D-124)
     const low = r.confidence === 'low';
-    setHtml($('duckInfo'), line + (!nr ? '' : (low ? `<div style="color:#f1867b">두 목소리가 잘 갈리지 않아 이 제안은 믿기 어렵습니다 — 기자 구간을 파형에서 골라 '선택 → 낮추기'로 넣는 것을 권합니다.</div>` : '')
+    setHtml($('duckInfo'), line + (!nr ? '' : (low ? `<div style="color:var(--err-text)">두 목소리가 잘 갈리지 않아 이 제안은 믿기 어렵습니다 — 기자 구간을 파형에서 골라 '선택 → 낮추기'로 넣는 것을 권합니다.</div>` : '')
       + `<div class="faint">카메라 마이크 채널에서 쓰세요. 핀 마이크 채널에서는 가까운 목소리가 인터뷰이입니다.</div><button class="btn small" data-spkapply>${low ? '그래도 ' : ''}제안 적용(${r.ranges.length}곳) — 적용 뒤 목록에서 고치세요</button>`));
   } catch (e) { $('duckInfo').textContent = ''; throw e; } finally { btn.disabled = !audioFilter(); }
 });
@@ -1422,7 +1422,7 @@ function tick() {
   if (playing) raf = requestAnimationFrame(tick);
 }
 
-const COLORS = { orig: '#b0b0b0', processed: '#5895ec', removed: '#e3a948' };
+const COLORS = { orig: '--orig', processed: '--proc', removed: '--rem' };
 function fitCanvas(c) {
   const r = c.getBoundingClientRect(), d = devicePixelRatio || 1;
   if (c.width !== Math.round(r.width * d) || c.height !== Math.round(r.height * d)) { c.width = Math.max(1, Math.round(r.width * d)); c.height = Math.max(1, Math.round(r.height * d)); }
@@ -1433,9 +1433,9 @@ function drawWave(k) {
   g.clearRect(0, 0, c.width, c.height);
   const peaks = S.preview?.channel_peaks?.[waveCh]?.[k] || S.preview?.peaks?.[k];
   const mid = c.height / 2;
-  g.fillStyle = '#262626'; g.fillRect(0, mid, c.width, 1);
+  g.fillStyle = uiColor('--wave-mid'); g.fillRect(0, mid, c.width, 1);
   if (!peaks) return;
-  g.fillStyle = COLORS[k];
+  g.fillStyle = uiColor(COLORS[k]);
   // 세 파형 모두 같은 세로 배율(±1.0 = 높이 전체) — 레벨을 과장하지 않는다
   for (let x = 0; x < c.width; x++) {
     const p = peaks[Math.floor((x / c.width) * peaks.length)];
@@ -1645,7 +1645,7 @@ async function runAuto(tool) {
     note.innerHTML = `<b>자동 값 적용</b> — ${esc(s.explain)}${s.warnings.length ? '<br>' + s.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}`;
     updateStabPlan();
   } catch (e) {
-    note.innerHTML = `<span style="color:#f1867b">${esc(e.message)}</span>`;
+    note.innerHTML = `<span style="color:var(--err-text)">${esc(e.message)}</span>`;
   } finally {
     btn.disabled = false;
   }
@@ -1718,7 +1718,7 @@ async function autoChannel(note) {
   }
   if (r) setHtml($('burstInfo'), burstMsg(r, add));
   const q = add.filter((x) => x.quiet).length;
-  note.innerHTML = autoNotes[ch] = `<b>${tag}자동 복구 적용</b> — 이 채널만 재서 맞췄습니다(다른 채널은 그대로).<br><b>잡음 줄이기</b> 강도 ${s.params.strength} (신호 대 잡음 ${s.measured.snr_db}dB)<br><b>잡소리 구간</b> ${bErr ? `<span style="color:#f1867b">찾지 못함: ${esc(bErr)}</span>` : add.length ? `${add.length}곳 넣음${q ? ` (말 없음 ${q}곳)` : ''} — '목록 보기·듣기'에서 시각을 눌러 들어 보고 말소리면 ✕로 지우세요.` : '갑자기 솟은 곳이 없습니다.'}${s.warnings.length ? '<br>' + s.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}<details class="small"><summary>잰 내용 자세히</summary>${esc(s.explain)}</details>`;
+  note.innerHTML = autoNotes[ch] = `<b>${tag}자동 복구 적용</b> — 이 채널만 재서 맞췄습니다(다른 채널은 그대로).<br><b>잡음 줄이기</b> 강도 ${s.params.strength} (신호 대 잡음 ${s.measured.snr_db}dB)<br><b>잡소리 구간</b> ${bErr ? `<span style="color:var(--err-text)">찾지 못함: ${esc(bErr)}</span>` : add.length ? `${add.length}곳 넣음${q ? ` (말 없음 ${q}곳)` : ''} — '목록 보기·듣기'에서 시각을 눌러 들어 보고 말소리면 ✕로 지우세요.` : '갑자기 솟은 곳이 없습니다.'}${s.warnings.length ? '<br>' + s.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}<details class="small"><summary>잰 내용 자세히</summary>${esc(s.explain)}</details>`;
 }
 
 // ---------------------------------------------------------------- 음성 채널 (P2 4채널 등): 처리할 채널 · 파형/재생 채널
@@ -1908,15 +1908,15 @@ async function updateStabPlan() {
     if (seq !== stabPlanSeq) return;
     const w = Math.max(100, Math.round(canvas.clientWidth * devicePixelRatio)), h = Math.round(130 * devicePixelRatio);
     canvas.width = w; canvas.height = h;
-    ctx.fillStyle = '#171b22'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = uiColor('--plot-bg'); ctx.fillRect(0, 0, w, h);
     const pts = plan.points, end = pts.at(-1)?.[0] || 1;
     for (const [axis, cols] of [[0, [1, 3]], [1, [2, 4]]]) {
       const vals = pts.flatMap((p) => cols.map((c) => p[c]));
       const lo = Math.min(...vals), hi = Math.max(...vals), span = Math.max(1, hi - lo);
       const top = (axis * 65 + 8) * devicePixelRatio, height = 49 * devicePixelRatio;
-      ctx.strokeStyle = '#3b4350'; ctx.beginPath(); ctx.moveTo(0, top + height); ctx.lineTo(w, top + height); ctx.stroke();
+      ctx.strokeStyle = uiColor('--plot-axis'); ctx.beginPath(); ctx.moveTo(0, top + height); ctx.lineTo(w, top + height); ctx.stroke();
       cols.forEach((col, j) => {
-        ctx.strokeStyle = j ? '#3fc4b0' : '#f0a040'; ctx.lineWidth = devicePixelRatio;
+        ctx.strokeStyle = j ? uiColor('--plot-result') : uiColor('--plot-orig'); ctx.lineWidth = devicePixelRatio;
         ctx.beginPath();
         pts.forEach((p, i) => { const x = (p[0] / end) * (w - 1), y = top + (1 - (p[col] - lo) / span) * height;
           if (i === 0 || p[5]) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
@@ -1927,7 +1927,7 @@ async function updateStabPlan() {
     const x = plan.excluded, hr = plan.headroom, fr = (rs) => rs.map(([a, b]) => `${a}~${b}`).join(', ');
     setHtml($('sPlanInfo'), !['nrs-stabilize-2', 'nrs-stabilize-3', 'nrs-stabilize-4'].includes(plan.algorithm) ? '' : [
       x && `보정 제외 — 자동(의도한 동작): ${x.auto.length ? fr(x.auto) : '없음'} · 수동: ${x.manual.length ? fr(x.manual) : '없음'}${x.long_fail.length ? ` · 분석 실패(보정 해제): ${fr(x.long_fail)}` : ''}${x.bridged_fail.length ? ` · 짧은 분석 실패 이어 붙임: ${fr(x.bridged_fail)}` : ''}`,
-      hr && (hr.protect ? `헤드룸 보호: 검출 ${hr.auto} · 직접 지정 ${hr.manual} · 확인 불가 ${hr.unknown}${hr.absent ? ` · 사람 없음 확인 ${hr.absent}` : ''}${plan.units === 'field' ? '(필드)' : '(프레임)'}${hr.original_cut ? ` · <b>원본부터 머리가 잘린 곳 ${hr.original_cut}</b>(더 자르지 않음)` : ''} · <b>헤드룸 때문에 보정을 줄인 곳 ${hr.limited}</b>${hr.violations ? ` · <span style="color:#f1867b">지킬 수 없는 곳 ${hr.violations} — 최대 크롭을 낮추세요</span>` : ''}${hr.worst_margin_px != null ? ` · 머리 위 여유(원본 대비 최악) ${hr.worst_margin_px >= -1e-6 ? '줄지 않음' : `<span style="color:#f1867b">${hr.worst_margin_px}px</span>${plan.algorithm === 'nrs-stabilize-2' ? ' — v2는 높이 0.2%까지 허용, v3로 바꾸면 자르지 않음' : ''}`}` : ''}${hr.unknown ? ' · 확인 불가 구간은 위 가장자리를 자르지 않아 세로 보정이 거의 없습니다' : ''}${plan.heads_error ? ` · 얼굴 검출 실패: ${esc(plan.heads_error)}` : ''}` : '<span style="color:#f1867b">헤드룸 보호 꺼짐</span>'),
+      hr && (hr.protect ? `헤드룸 보호: 검출 ${hr.auto} · 직접 지정 ${hr.manual} · 확인 불가 ${hr.unknown}${hr.absent ? ` · 사람 없음 확인 ${hr.absent}` : ''}${plan.units === 'field' ? '(필드)' : '(프레임)'}${hr.original_cut ? ` · <b>원본부터 머리가 잘린 곳 ${hr.original_cut}</b>(더 자르지 않음)` : ''} · <b>헤드룸 때문에 보정을 줄인 곳 ${hr.limited}</b>${hr.violations ? ` · <span style="color:var(--err-text)">지킬 수 없는 곳 ${hr.violations} — 최대 크롭을 낮추세요</span>` : ''}${hr.worst_margin_px != null ? ` · 머리 위 여유(원본 대비 최악) ${hr.worst_margin_px >= -1e-6 ? '줄지 않음' : `<span style="color:var(--err-text)">${hr.worst_margin_px}px</span>${plan.algorithm === 'nrs-stabilize-2' ? ' — v2는 높이 0.2%까지 허용, v3로 바꾸면 자르지 않음' : ''}`}` : ''}${hr.unknown ? ' · 확인 불가 구간은 위 가장자리를 자르지 않아 세로 보정이 거의 없습니다' : ''}${plan.heads_error ? ` · 얼굴 검출 실패: ${esc(plan.heads_error)}` : ''}` : '<span style="color:var(--err-text)">헤드룸 보호 꺼짐</span>'),
     ].filter(Boolean).map((t) => `<div>${t}</div>`).join(''));
   } catch (e) { if (seq === stabPlanSeq) $('stabSummary').textContent = e.message; }
 }
@@ -1998,16 +1998,16 @@ function drawTimeline() {
   if (heads !== tlHeadsHtml) $('tlHeads').innerHTML = tlHeadsHtml = heads; // 같으면 DOM을 건드리지 않는다(레이아웃 재계산 방지)
   const d = duration();
   TimelineView.sync('tl', T, d);
-  if (!S.project || !d) { g.fillStyle = '#9aa5b3'; g.font = `${13 * dpr}px "Malgun Gothic", sans-serif`; g.fillText('파일을 열면 클립이 표시됩니다.', 12 * dpr, H / 2); return; }
+  if (!S.project || !d) { g.fillStyle = uiColor('--tl-text-faint'); g.font = `${13 * dpr}px "Malgun Gothic", sans-serif`; g.fillText('파일을 열면 클립이 표시됩니다.', 12 * dpr, H / 2); return; }
   const span = TimelineView.span(d, T.zoom);
   const x = (t) => TimelineView.toX(t, W, T, d);
   // 눈금자
   const ruler = rows[0];
-  g.fillStyle = '#0a101a'; g.fillRect(0, 0, W, ruler.h);
+  g.fillStyle = uiColor('--tl-ruler'); g.fillRect(0, 0, W, ruler.h);
   const fps = fpsOf() || 30;
   const steps = [1 / fps, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800];
   const step = steps.find((s) => (s / span) * W >= 85 * dpr) || 3600;
-  g.strokeStyle = '#9aa5b3'; g.fillStyle = '#bdc5d0'; g.font = `${12 * dpr}px Consolas, monospace`; g.lineWidth = 1;
+  g.strokeStyle = uiColor('--tl-ruler-tick'); g.fillStyle = uiColor('--tl-ruler-text'); g.font = `${12 * dpr}px Consolas, monospace`; g.lineWidth = 1;
   for (let t = Math.floor(T.scroll / step) * step; t <= Math.min(d, T.scroll + span) + 1e-9; t += step) {
     const xx = Math.round(x(t)) + 0.5;
     g.beginPath(); g.moveTo(xx, ruler.h - 8 * dpr); g.lineTo(xx, ruler.h); g.stroke();
@@ -2015,13 +2015,13 @@ function drawTimeline() {
     for (let k = 1; k < 4; k++) { const sx = Math.round(x(t + (k * step) / 4)) + 0.5; if (sx < W) { g.beginPath(); g.moveTo(sx, ruler.h - 4 * dpr); g.lineTo(sx, ruler.h); g.stroke(); } }
   }
   // 작업 구간(I/O) — 미리듣기 범위
-  g.fillStyle = '#6e6e6e'; g.fillRect(x(T.in), ruler.h - 5 * dpr, Math.max(2, x(T.out) - x(T.in)), 5 * dpr);
+  g.fillStyle = uiColor('--tl-work'); g.fillRect(x(T.in), ruler.h - 5 * dpr, Math.max(2, x(T.out) - x(T.in)), 5 * dpr);
   for (const r of rows.slice(1)) {
-    g.fillStyle = '#0b111b'; g.fillRect(0, r.y, W, r.h);
-    g.fillStyle = '#000'; g.fillRect(0, r.y + r.h - 1, W, 1);
+    g.fillStyle = uiColor('--tl-track'); g.fillRect(0, r.y, W, r.h);
+    g.fillStyle = uiColor('--tl-line'); g.fillRect(0, r.y + r.h - 1, W, 1);
     const top = r.y + 3 * dpr, hh = r.h - 7 * dpr;
     if (r.k === 'V1') {
-      g.fillStyle = '#17405a'; g.fillRect(0, top, W, hh);
+      g.fillStyle = uiColor('--tl-video'); g.fillRect(0, top, W, hh);
       // 썸네일
       const n = T.thumbs.length;
       if (n) {
@@ -2032,19 +2032,19 @@ function drawTimeline() {
           if (th.img.complete && th.img.naturalWidth) g.drawImage(th.img, left, top + 12 * dpr, iw, ih);
         }
       }
-      g.fillStyle = '#e6e6e6'; g.font = `${12 * dpr}px "Malgun Gothic", sans-serif`;
+      g.fillStyle = uiColor('--tl-text'); g.font = `${12 * dpr}px "Malgun Gothic", sans-serif`;
       g.fillText(source().path.split(/[\\/]/).pop(), 4 * dpr, top + 9 * dpr);
     } else if (r.k.startsWith('A') && r.ch >= (source()?.metadata.has_audio ? nChannels() : 0)) {
       // 원본(복구 대상 음성)에 없는 채널: 빈 줄. 음성 스트림이 여럿인 파일은 첫 스트림만 복구 대상이다
-      g.fillStyle = '#0d1420'; g.fillRect(0, top, W, hh);
-      g.fillStyle = '#5d6b7e'; g.font = `${12 * dpr}px "Malgun Gothic", sans-serif`;
+      g.fillStyle = uiColor('--tl-track'); g.fillRect(0, top, W, hh);
+      g.fillStyle = uiColor('--tl-text-faint'); g.font = `${12 * dpr}px "Malgun Gothic", sans-serif`;
       g.fillText(`CH${r.ch + 1} — ${(S.info?.audio?.length || 0) > 1 ? '다른 음성 스트림(복구 대상 아님)' : '원본에 없음'}`, 4 * dpr, top + 10 * dpr);
     } else if (r.k.startsWith('A')) {
-      g.fillStyle = '#10302f'; g.fillRect(0, top, W, hh);
+      g.fillStyle = uiColor('--tl-audio'); g.fillRect(0, top, W, hh);
       const pk = S.overview?.channel_peaks?.[r.ch] || (r.ch === 0 ? S.overview?.peaks : null);
       const mid = top + hh / 2;
       if (pk) {
-        g.fillStyle = '#4fd1c5';
+        g.fillStyle = uiColor('--tl-wave');
         for (let px = 0; px < W; px++) {
           const p = pk[Math.floor(TimelineView.toTime(px, W, T, d) / d * pk.length)];
           if (!p) continue;
@@ -2053,10 +2053,10 @@ function drawTimeline() {
         }
       }
       const ap = chParams(r.ch);
-      if (ap?.noise_profile) { g.fillStyle = '#4ea1ff'; g.fillRect(x(ap.noise_profile.start_sec), top, Math.max(2, x(ap.noise_profile.end_sec) - x(ap.noise_profile.start_sec)), 4 * dpr); }
-      g.fillStyle = '#e34850';
+      if (ap?.noise_profile) { g.fillStyle = uiColor('--io'); g.fillRect(x(ap.noise_profile.start_sec), top, Math.max(2, x(ap.noise_profile.end_sec) - x(ap.noise_profile.start_sec)), 4 * dpr); }
+      g.fillStyle = uiColor('--danger');
       for (const b of ap?.bypass_ranges || []) g.fillRect(x(b.start_sec), top + hh - 4 * dpr, Math.max(2, x(b.end_sec) - x(b.start_sec)), 4 * dpr);
-      g.fillStyle = '#e6e6e6'; g.font = `${12 * dpr}px "Malgun Gothic", sans-serif`;
+      g.fillStyle = uiColor('--tl-text'); g.font = `${12 * dpr}px "Malgun Gothic", sans-serif`;
       const on = audioFilter()?.enabled && selectedChannels().includes(r.ch);
       g.fillText(`CH${r.ch + 1}${on ? ' · 음성 복구 ●' : ''}`, 4 * dpr, top + 10 * dpr);
     }
@@ -2065,7 +2065,7 @@ function drawTimeline() {
   if (T.sel && rows.length > 1) {
     const y0 = rows[1].y, y1 = rows[rows.length - 1].y + rows[rows.length - 1].h;
     const lw = 3 * dpr;
-    g.strokeStyle = '#f0f04f'; g.lineWidth = lw;
+    g.strokeStyle = uiColor('--tl-pick'); g.lineWidth = lw;
     g.strokeRect(lw / 2, y0 + lw / 2, W - lw, y1 - y0 - lw);
   }
   // 재생 헤드를 빼고 그린 그림을 보관 — 재생 중에는 이것을 복사하고 헤드만 그린다
@@ -2079,9 +2079,9 @@ let tlStaticOk = false, tlHeadsHtml = '';
 function drawTlHead(g, W, H, dpr) {
   const d = duration();
   const px = Math.round(TimelineView.toX(T.t, W, T, d)) + 0.5;
-  g.strokeStyle = '#e5484d'; g.lineWidth = 1 * dpr;
+  g.strokeStyle = uiColor('--playhead'); g.lineWidth = 1 * dpr;
   g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H); g.stroke();
-  g.fillStyle = '#e5484d';
+  g.fillStyle = uiColor('--playhead');
   g.beginPath(); g.moveTo(px - 6 * dpr, 0); g.lineTo(px + 6 * dpr, 0); g.lineTo(px + 6 * dpr, 8 * dpr); g.lineTo(px, 14 * dpr); g.lineTo(px - 6 * dpr, 8 * dpr); g.closePath(); g.fill();
   const tc = tcOf(T.t);
   if ($('tlTc').textContent !== tc) $('tlTc').textContent = tc;
@@ -2174,10 +2174,10 @@ async function shotForSource(src) {
 }
 async function renderMxf(range) {
   const src = source(), t = window.binExportTarget?.();
-  if (!src?.metadata.has_video) throw new Error('영상이 없는 원본은 정제본 MXF로 만들 수 없습니다. 출력을 \'복구 결과 파일만\'으로 바꾸세요.');
+  if (!src?.metadata.has_video) throw new Error('영상이 없는 원본은 MXF 파일로 만들 수 없습니다. 출력을 \'복구 결과 파일만\'으로 바꾸세요.');
   if (!t?.outDir) throw new Error('저장 위치를 고르세요(폴더 선택…).');
   const shot = await shotForSource(src);
-  if (!shot) throw new Error('이 원본이 파일 서랍(빈)에 없어 정제본으로 내보낼 수 없습니다. 파일 서랍에 원본을 불러오거나 출력을 \'복구 결과 파일만\'으로 바꾸세요.');
+  if (!shot) throw new Error('이 원본이 파일 서랍(빈)에 없어 MXF 파일로 내보낼 수 없습니다. 파일 서랍에 원본을 불러오거나 출력을 \'복구 결과 파일만\'으로 바꾸세요.');
   const target = mxfTarget();
   const st = await api('/api/path-status', { path: target, file: true });
   if (st.error) throw new Error(st.error);
@@ -2191,7 +2191,7 @@ async function renderMxf(range) {
   apply(v, { meta: false });
   pollJob();
 }
-const MXF_PHASE = { link: '복구 결과 확인·연결', build: '출력 타임라인 구성', export: '정제본 MXF 인코드', finalize: '마무리(오디오 트랙·타임코드)', verify: '출력 검증(ffprobe)', report: '보고서·SHA-256' };
+const MXF_PHASE = { link: '복구 결과 확인·연결', build: '출력 타임라인 구성', export: 'MXF 인코드', finalize: '마무리(오디오 트랙·타임코드)', verify: '출력 검증(ffprobe)', report: '보고서·SHA-256' };
 async function continueMxf(j) {
   const w = M.want;
   try {
@@ -2208,7 +2208,7 @@ async function continueMxf(j) {
       if (!M.ex || M.ex.finished) break;
       await new Promise((r) => setTimeout(r, 600));
     }
-    if (!M.ex?.ok) throw new Error(M.ex?.log ? '정제본 출력 실패 또는 중지됨. 로그는 서버 창을 확인하세요.' : '정제본 출력 실패 또는 중지됨.');
+    if (!M.ex?.ok) throw new Error(M.ex?.log ? 'MXF 출력 실패 또는 중지됨. 로그는 서버 창을 확인하세요.' : 'MXF 출력 실패 또는 중지됨.');
     M.phase = 'done';
     window.binExportDone?.();
   } catch (e) { M.phase = 'failed'; M.error = e.message; }
@@ -2218,14 +2218,14 @@ function renderMxfJob(j) {
   const ex = M.ex, running = !['done', 'failed'].includes(M.phase);
   const pct = M.phase === 'render' ? (j?.progress || 0) * 100 : M.phase === 'export' ? (ex?.percent ?? 0) : running ? 99 : 100;
   const step = M.phase === 'render' ? `① 복구 렌더 ${j?.phase === 'hashing' ? '— 원본 확인(SHA-256) 기다리는 중' : ''}${j?.stage ? ' · ' + (STAGE_LABEL[j.stage] || j.stage) : ''}` : M.phase === 'export' ? `② ${MXF_PHASE[ex?.phase] || MXF_PHASE.export}` : `② ${MXF_PHASE[M.phase] || ''}`;
-  setHtml($('xJobRestore'), `<b>복구 렌더 → 정제본</b>${running ? `${esc(step)} ${Math.round(pct)}%` : M.phase === 'done' ? `<span class="badge ok">완료</span> <span class="mono small">${esc(ex.target.split(/[\\/]/).pop())}</span>` : `<span class="badge bad">실패</span> ${esc(M.error)}`}`);
+  setHtml($('xJobRestore'), `<b>복구 렌더 → MXF</b>${running ? `${esc(step)} ${Math.round(pct)}%` : M.phase === 'done' ? `<span class="badge ok">완료</span> <span class="mono small">${esc(ex.target.split(/[\\/]/).pop())}</span>` : `<span class="badge bad">실패</span> ${esc(M.error)}`}`);
   $('cancelBtn').style.display = running ? '' : 'none';
   $('rProgress').style.display = running ? '' : 'none';
   $('rProgress').firstElementChild.style.width = Math.round(pct) + '%';
   if (running) { status($('rStatus'), `${step} … ${Math.round(pct)}%`); return; }
   if (M.phase === 'failed') { status($('rStatus'), M.error, 'err'); return; }
   $('rStatus').className = 'status ok';
-  $('rStatus').innerHTML = `정제본 완료 (${Math.round(ex.seconds)}초) · <span class="mono">${esc(ex.target)}</span> <a href="#" id="openMxf" style="color:var(--hot-text)">폴더 열기</a>`;
+  $('rStatus').innerHTML = `MXF 파일 완료 (${Math.round(ex.seconds)}초) · <span class="mono">${esc(ex.target)}</span> <a href="#" id="openMxf" style="color:var(--hot-text)">폴더 열기</a>`;
   $('openMxf').onclick = (e) => { e.preventDefault(); api('/api/reveal', { path: ex.target }); };
   const r = j?.report;
   setHtml($('report'), `${window.binVerifyHtml?.(ex) || ''}${r ? `<div class="kv" style="margin-top:8px">
@@ -2328,7 +2328,7 @@ const busy = () => (S.job && !S.job.finished) || (M.want && !['done', 'failed'].
 addEventListener('beforeunload', (e) => { if (!exited && (S.workspace?.dirty || busy())) { e.preventDefault(); e.returnValue = ''; } });
 // 앱 창 연결(D-152): 열어 두는 동안 창이 살아 있는 것. 앱 모드에서는 연결이 모두 끊기면 서버가 끝난다
 try { new EventSource('/api/window'); } catch { /* 오래된 브라우저 */ }
-// 프로그램 창(뉴스 편집기.exe, D-153)이 닫기 전에 묻는다: 'busy' = 렌더·출력 중, 'dirty' = 저장 안 한 복구 작업
+// 프로그램 창(DISTILL.exe, D-153)이 닫기 전에 묻는다: 'busy' = 렌더·출력 중, 'dirty' = 저장 안 한 복구 작업
 window.nrsCloseCheck = () => (exited ? '' : busy() ? 'busy' : S.workspace?.dirty ? 'dirty' : '');
 
 // 종료: 작업을 저장하면 다음 실행에 이어서, 저장하지 않으면 불러온 파일·설정을 모두 초기화하고 서버를 끈다
@@ -2351,6 +2351,7 @@ const exitApp = (save) => guarded($('exitStatus'), async () => {
 $('exitSave').onclick = () => exitApp(true);
 $('exitDiscard').onclick = () => exitApp(false);
 addEventListener('resize', () => { specCache = {}; drawAll(); drawTimeline(); showView(); });
+addEventListener('themechange', () => { drawAll(); drawTimeline(); if (S.project) updateStabPlan(); });
 // 화면 칸이 커져 받은 그림(화면 크기로 줄인 것, D-056)보다 넓어지면 정지 상태에서 같은 프레임을 다시 받는다
 let frameSizeTimer = null;
 function refreshFrameSize() {

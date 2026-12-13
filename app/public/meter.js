@@ -62,31 +62,31 @@ window.AudioMeter = (() => {
     const yOf = (v) => top + ((Math.max(FLOOR, Math.min(0, v)) / FLOOR) * (bottom - top));
     // 눈금(FilmCraft처럼 0 ~ −57 dB, 3 dB 간격 숫자는 6 dB마다)
     g.font = '9px "JetBrains Mono", monospace';
-    g.fillStyle = '#8d8d8d';
+    g.fillStyle = uiColor('--meter-text');
     g.textAlign = 'right';
-    for (let v = 0; v >= FLOOR; v -= 6) { const y = yOf(v); g.fillText(String(v), W - 2, y + 3); g.fillStyle = '#2c2c2c'; g.fillRect(0, Math.round(y), W - scaleW - 2, 1); g.fillStyle = '#8d8d8d'; }
+    for (let v = 0; v >= FLOOR; v -= 6) { const y = yOf(v); g.fillText(String(v), W - 2, y + 3); g.fillStyle = uiColor('--meter-line'); g.fillRect(0, Math.round(y), W - scaleW - 2, 1); g.fillStyle = uiColor('--meter-text'); }
     const labels = o?.labels || ['1', '2', '3', '4']; // 음성 채널은 항상 4칸(D-126)
     const n = labels.length, gap = 3, bw = Math.max(4, (W - scaleW - 4 - gap * (n - 1)) / n);
     labels.forEach((lb, i) => {
       const x = 2 + i * (bw + gap);
-      g.fillStyle = '#0c0c0c';
+      g.fillStyle = uiColor('--meter-bg');
       g.fillRect(x, top, bw, bottom - top);
       if (o && o.analysers[i]) {
         const p = o.peaks[i], y = yOf(p);
         if (p > FLOOR) {
           const grd = g.createLinearGradient(0, bottom, 0, top);
-          grd.addColorStop(0, '#2d9d78'); grd.addColorStop(0.7, '#2d9d78'); grd.addColorStop(0.85, '#f0f04f'); grd.addColorStop(1, '#e34850');
+          grd.addColorStop(0, uiColor('--meter-ok')); grd.addColorStop(0.7, uiColor('--meter-ok')); grd.addColorStop(0.85, uiColor('--meter-mid')); grd.addColorStop(1, uiColor('--meter-clip'));
           g.fillStyle = grd;
           g.fillRect(x, y, bw, bottom - y);
         }
         const h = o.holds[i].v;
-        if (h > FLOOR) { g.fillStyle = h >= 0 ? '#e34850' : '#ebebeb'; g.fillRect(x, yOf(h), bw, 1.5); }
+        if (h > FLOOR) { g.fillStyle = h >= 0 ? uiColor('--meter-clip') : uiColor('--meter-hold'); g.fillRect(x, yOf(h), bw, 1.5); }
       }
-      g.fillStyle = '#b0b0b0';
+      g.fillStyle = uiColor('--meter-text');
       g.textAlign = 'center';
       g.fillText(lb, x + bw / 2, bottom + 11);
       const live = o && o.analysers[i];
-      g.fillStyle = live && o.holds[i].v >= 0 ? '#e34850' : '#d1d1d1';
+      g.fillStyle = live && o.holds[i].v >= 0 ? uiColor('--meter-clip') : uiColor('--meter-value');
       g.fillText(live && o.holds[i].v > -Infinity ? o.holds[i].v.toFixed(1) : '—', x + bw / 2, bottom + 23);
       g.textAlign = 'right';
     });
@@ -96,6 +96,7 @@ window.AudioMeter = (() => {
   }
   addEventListener('resize', start);
   window.addEventListener('modechange', start);
+  window.addEventListener('themechange', start);
   // 지금 보이는 측정값(시험·확인용): 채널 이름, 표본 피크와 유지값(dBFS)
   const read = () => { const o = active(); return o ? { labels: o.labels, peak_dbfs: o.peaks.map((p) => Math.round(p * 10) / 10), hold_dbfs: o.holds.map((h) => Math.round(h.v * 10) / 10) } : null; };
   return { attach, detach, start, read };

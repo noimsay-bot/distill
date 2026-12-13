@@ -48,7 +48,7 @@ SOFTWARE.
 - 라이선스 전문: `licenses/Node-LICENSE.txt`(저장소 `tools/licenses/`). 소스 코드: https://github.com/nodejs/node/tree/v24.22.0
 
 ## Microsoft WebView2 SDK 1.0.4370.26 (BSD 3-Clause, Microsoft Corporation)
-- 프로그램 창(`뉴스 편집기.exe`, D-153)이 화면을 그리는 데 쓴다: `Microsoft.Web.WebView2.Core.dll`, `Microsoft.Web.WebView2.WinForms.dll`, `WebView2Loader.dll` — NuGet `Microsoft.Web.WebView2` 1.0.4370.26에서 그대로 가져옴(Microsoft 서명 확인). 저장소 `tools/launcher/webview2/`, 배포본 맨 위 폴더.
+- 프로그램 창(`DISTILL.exe`, D-153)이 화면을 그리는 데 쓴다: `Microsoft.Web.WebView2.Core.dll`, `Microsoft.Web.WebView2.WinForms.dll`, `WebView2Loader.dll` — NuGet `Microsoft.Web.WebView2` 1.0.4370.26에서 그대로 가져옴(Microsoft 서명 확인). 저장소 `tools/launcher/webview2/`, 배포본 맨 위 폴더.
 - 라이선스 전문·고지: `tools/launcher/webview2/LICENSE.txt`·`NOTICE.txt`(배포본 `licenses/WebView2-LICENSE.txt`·`WebView2-NOTICE.txt`). 실제 화면 엔진(WebView2 런타임)은 Windows에 들어 있는 것을 쓰며 함께 배포하지 않는다.
 
 ## DeepFilterNet3 — deep-filter 0.5.6 (MIT License 선택 — 원본은 MIT OR Apache-2.0)

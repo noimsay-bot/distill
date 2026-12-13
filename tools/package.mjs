@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Windows 배포본 만들기(M5, D-058 · D-153): 프로그램 폴더와 설치 파일(오프라인).
 //   node tools/package.mjs [--out dist] [--shotcut <Shotcut 폴더>] [--node <node.exe>] [--name 폴더이름] [--verify] [--installer] [--no-exe] [--no-separation]
-// 만드는 것: <out>/<name>/  (--installer면 그 폴더를 담은 <out>/뉴스 편집기 설치 <버전>-<커밋>.exe 도)
-//   뉴스 편집기.exe          프로그램(D-153): 자체 창(WebView2)에 화면, 편집 엔진은 창 없이 뒤에서. 처음 실행 때 바탕 화면 아이콘
+// 만드는 것: <out>/<name>/  (--installer면 그 폴더를 담은 <out>/DISTILL Setup <버전>-<커밋>.exe 도)
+//   DISTILL.exe              프로그램(D-153): 자체 창(WebView2)에 화면, 편집 엔진은 창 없이 뒤에서. 처음 실행 때 바탕 화면 아이콘
 //   Microsoft.Web.WebView2.*.dll, WebView2Loader.dll   자체 창용 Microsoft WebView2 SDK(서명됨, licenses/WebView2-*.txt)
 //   support/브라우저로 열기(문제 해결).bat   예전 실행기(엔진 창이 보이고 기본 브라우저로 연다 — 로그를 볼 때)
 //   app/ engine/ cli/        앱·엔진·CLI 코드(저장소에서 추적 중인 파일 + 무시되지 않은 새 파일)
@@ -28,7 +28,7 @@ const CODE_DIRS = ['app', 'engine', 'cli'];
 const TOP_FILES = ['package.json', 'THIRD_PARTY_NOTICES.md', '사용설명서.md'];
 const EXCLUDE = [/^app\/bin\/.*\.exe$/i]; // 실행 파일은 아래 SEPARATION_EXE만 해시를 확인하고 따로 넣는다
 export const SEPARATION_EXE = 'app/bin/deep-filter.exe';
-export const APP_EXE = '뉴스 편집기.exe';
+export const APP_EXE = 'DISTILL.exe';
 export const FALLBACK_BAT = 'support/브라우저로 열기(문제 해결).bat';
 const LAUNCHER_DIR = path.join(REPO, 'tools', 'launcher');
 const WEBVIEW2 = path.join(LAUNCHER_DIR, 'webview2');
@@ -83,7 +83,7 @@ export function buildInstaller(dest, outFile) {
     csc(outFile, ['Setup.cs', 'Common.cs'], ['-r:System.IO.Compression.dll', '-r:System.IO.Compression.FileSystem.dll', `-resource:${zip},payload.zip`]);
   } finally { fs.rmSync(zip, { force: true }); }
 }
-export const installerName = (version, commit) => `뉴스 편집기 설치 ${version}-${commit.slice(0, 7)}.exe`;
+export const installerName = (version, commit) => `DISTILL Setup ${version}-${commit.slice(0, 7)}.exe`;
 
 export function parseArgs(argv) {
   const o = { out: path.join(REPO, 'dist'), shotcut: null, node: process.execPath, name: null, verify: false, exe: true, installer: false, separation: true };
@@ -128,12 +128,12 @@ function walk(dir, base = dir) {
 const toolVersion = (exe, args) => { try { return execFileSync(exe, args, { encoding: 'utf8', windowsHide: true }).split(/\r?\n/)[0].trim(); } catch { return null; } };
 
 // 문제 해결용 실행기(.bat): 포함된 도구만 쓰게 경로를 고정한다(설치된 다른 Shotcut·Node에 기대지 않음). 데이터는 %LOCALAPPDATA%\NewsEditor 그대로.
-// 서버 창(로그)이 보이고 기본 브라우저 탭으로 연다 — 평소에는 '뉴스 편집기.exe'를 쓴다
+// 서버 창(로그)이 보이고 기본 브라우저 탭으로 연다 — 평소에는 'DISTILL.exe'를 쓴다
 export function launcherText() {
   return [
     '@echo off',
     'chcp 65001 >nul',
-    'title News Editor',
+    'title DISTILL',
     'set "ROOT=%~dp0..\\"',
     'set "SHOTCUT_DIR=%ROOT%runtime\\shotcut"',
     'set "NRS_FFMPEG=%SHOTCUT_DIR%\\ffmpeg.exe"',
@@ -149,13 +149,13 @@ export function launcherText() {
 
 function readmeText(m) {
   return [
-    '뉴스 편집기 — Windows 배포본',
+    'DISTILL — Windows 배포본',
     '',
     `버전 ${m.version} · 커밋 ${m.git_commit}${m.git_dirty ? ' (커밋 안 된 변경 포함)' : ''} · 만든 때 ${m.built_at}`,
     '',
-    '설치: "뉴스 편집기 설치 …exe"를 실행하면 이 사용자에게 설치되고(관리자 권한 필요 없음) 바탕 화면·시작 메뉴에 아이콘이 생깁니다.',
-    '      제거는 Windows 설정 → 앱 → 설치된 앱 → 뉴스 편집기.',
-    '실행: "뉴스 편집기.exe" — 자체 프로그램 창이 뜹니다(브라우저·터미널 창 없음). 처음 실행 때 바탕 화면 아이콘이 없으면 만듭니다.',
+    '설치: "DISTILL Setup …exe"를 실행하면 이 사용자에게 설치되고(관리자 권한 필요 없음) 바탕 화면·시작 메뉴에 아이콘이 생깁니다.',
+    '      제거는 Windows 설정 → 앱 → 설치된 앱 → DISTILL.',
+    '실행: "DISTILL.exe" — 자체 프로그램 창이 뜹니다(브라우저·터미널 창 없음). 처음 실행 때 바탕 화면 아이콘이 없으면 만듭니다.',
     '      창을 닫으면 프로그램이 꺼집니다. 작업을 이어 하려면 화면의 \'종료\' 버튼으로 저장 여부를 고른 뒤 끄세요.',
     '      처음 실행할 때 Windows가 "PC 보호" 창을 띄우면(서명 없는 프로그램) "추가 정보" → "실행"을 누르세요.',
     '      화면은 Windows에 들어 있는 Microsoft Edge WebView2 런타임으로 그립니다(Windows 11 기본 포함). 없으면 Edge 앱 창으로 엽니다.',
@@ -197,7 +197,7 @@ export async function buildPackage(opts) {
   const git = (args) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8' }).trim();
   const commit = git(['rev-parse', '--short=12', 'HEAD']);
   const dirty = git(['status', '--porcelain', '--', ...CODE_DIRS, ...TOP_FILES]) !== '';
-  const name = opts.name || `NewsEditor-${pkg.version}-${commit}`;
+  const name = opts.name || `DISTILL-${pkg.version}-${commit}`;
   const dest = path.resolve(opts.out, name);
   if (fs.existsSync(dest)) throw new Error(`이미 있습니다: ${dest} (지우거나 --name으로 다른 이름을 주세요)`);
   // 임시 폴더에 다 만든 뒤 이름을 바꾼다 — 도중에 실패하면 반쯤 만든 배포본이 남지 않게

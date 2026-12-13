@@ -297,7 +297,7 @@
     const s = Q.src;
     $('srcInOut').textContent = s ? `${tc(Q.srcIn)} ~ ${tc(Q.srcOut)} (${tc(Q.srcOut - Q.srcIn + 1)})` : '—';
     const n = Math.max(1, (s?.frames || 1) - 1), a = (Q.srcIn / n) * 100, b = (Q.srcOut / n) * 100;
-    $('srcScrub').style.background = s ? `linear-gradient(90deg, transparent ${a}%, rgba(88,149,236,.35) ${a}%, rgba(88,149,236,.35) ${b}%, transparent ${b}%)` : '';
+    $('srcScrub').style.background = s ? `linear-gradient(90deg, transparent ${a}%, var(--io-band) ${a}%, var(--io-band) ${b}%, transparent ${b}%)` : '';
   }
   $('srcAdd').onclick = () => { if (Q.src) { addClip(Q.src, Q.srcIn, Q.srcOut); setMon('tl'); } };
   $('srcScrub').addEventListener('input', () => { if (Q.mon !== 'src') setMon('src', { show: false }); stopPlay(); seekSource(Number($('srcScrub').value)); });
@@ -563,17 +563,17 @@
     $('selRestore').disabled = !Q.sel && !Q.clips.length;
     showProgramPos();
     // 눈금자
-    g.fillStyle = '#0a101a'; g.fillRect(0, 0, W, RULER);
+    g.fillStyle = uiColor('--tl-ruler'); g.fillRect(0, 0, W, RULER);
     const spanSec = W / ppf(W) / FPS;
     const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find((s) => (s / spanSec) * W >= 80) || 1200;
-    g.font = '12px Consolas, monospace'; g.fillStyle = '#bdc5d0'; g.strokeStyle = '#9aa5b3';
+    g.font = '12px Consolas, monospace'; g.fillStyle = uiColor('--tl-ruler-text'); g.strokeStyle = uiColor('--tl-ruler-tick');
     const t0 = Math.floor(Q.scroll / FPS / step) * step;
     for (let s = t0; s * FPS <= Q.scroll + W / ppf(W); s += step) {
       const x = Math.round(xOf(s * FPS, W)) + 0.5;
       g.beginPath(); g.moveTo(x, RULER - 7); g.lineTo(x, RULER); g.stroke();
       g.fillText(tc(s * FPS), x + 3, 11);
     }
-    for (const r of rows.slice(1)) { g.fillStyle = '#0b111b'; g.fillRect(0, r.y, W, r.h); g.fillStyle = '#05080d'; g.fillRect(0, r.y + r.h - 1, W, 1); }
+    for (const r of rows.slice(1)) { g.fillStyle = uiColor('--tl-track'); g.fillRect(0, r.y, W, r.h); g.fillStyle = uiColor('--tl-line'); g.fillRect(0, r.y + r.h - 1, W, 1); }
     // 클립
     let s = 0;
     Q.clips.forEach((cl, i) => {
@@ -588,14 +588,14 @@
         const absent = r.k !== 'V1' && r.ch >= chOf(cl);
         const cut = r.k !== 'V1' && !absent && (cl.chOff?.includes(r.ch) || T.off[r.ch]);
         const chSel = r.k !== 'V1' && Q.pickCh.has(`${cl.id}:${r.ch}`);
-        if (r.k === 'V1') g.fillStyle = missing ? '#5a2020' : cl.restored ? '#1f6f62' : cl.kind === 'sync' ? '#1d4f73' : '#17405a';
-        else g.fillStyle = absent || cut ? '#0b111b' : missing ? '#4a2020' : chSel ? '#2d6f68' : T.mute[r.ch] ? '#3a3424' : cl.kind === 'sync' ? '#13403c' : '#10302f';
+        if (r.k === 'V1') g.fillStyle = missing ? uiColor('--tl-missing') : cl.restored ? uiColor('--tl-restored') : cl.kind === 'sync' ? uiColor('--tl-sync') : uiColor('--tl-video');
+        else g.fillStyle = absent || cut ? uiColor('--tl-track') : missing ? uiColor('--tl-audio-missing') : chSel ? uiColor('--tl-audio-sel') : T.mute[r.ch] ? uiColor('--tl-audio-mute') : cl.kind === 'sync' ? uiColor('--tl-audio-sync') : uiColor('--tl-audio');
         g.fillRect(x0 + 0.5, top, w, hh);
-        if (cut) { g.save(); g.setLineDash([3, 3]); g.strokeStyle = '#3a4656'; g.lineWidth = 1; g.strokeRect(x0 + 1.5, top + 0.5, Math.max(1, w - 2), hh - 1); g.restore(); }
-        if (sel || chSel) { g.strokeStyle = '#ebebeb'; g.lineWidth = 1.5; g.strokeRect(x0 + 1, top + 0.5, Math.max(1, x1 - x0 - 2), hh - 1); }
+        if (cut) { g.save(); g.setLineDash([3, 3]); g.strokeStyle = uiColor('--tl-cut'); g.lineWidth = 1; g.strokeRect(x0 + 1.5, top + 0.5, Math.max(1, w - 2), hh - 1); g.restore(); }
+        if (sel || chSel) { g.strokeStyle = uiColor('--tl-sel'); g.lineWidth = 1.5; g.strokeRect(x0 + 1, top + 0.5, Math.max(1, x1 - x0 - 2), hh - 1); }
         if (r.k === 'V1') {
           g.save(); g.beginPath(); g.rect(x0, top, Math.max(0, x1 - x0 - 2), hh); g.clip();
-          g.fillStyle = '#e6e6e6'; g.font = '12px "Malgun Gothic", sans-serif';
+          g.fillStyle = uiColor('--tl-text'); g.font = '12px "Malgun Gothic", sans-serif';
           const im = icon(cl.name);
           if (im.complete && im.naturalWidth) g.drawImage(im, x0 + 2, top + 14, (im.naturalWidth / im.naturalHeight) * (hh - 16), hh - 16);
           g.fillText(`${i + 1}. ${cl.label}${cl.kind === 'sync' ? ' (싱크)' : ''}${cl.restored ? ' · 복구 결과' : ''}`, x0 + 4, top + 10);
@@ -606,21 +606,21 @@
     // 끌어서 고르는 네모(D-143)
     if (marquee) {
       const a = Math.min(marquee.x0, marquee.x1), b = Math.min(marquee.y0, marquee.y1);
-      g.fillStyle = 'rgba(88,149,236,.15)'; g.fillRect(a, b, Math.abs(marquee.x1 - marquee.x0), Math.abs(marquee.y1 - marquee.y0));
-      g.strokeStyle = '#5895ec'; g.lineWidth = 1; g.strokeRect(a + 0.5, b + 0.5, Math.abs(marquee.x1 - marquee.x0), Math.abs(marquee.y1 - marquee.y0));
+      g.fillStyle = uiColor('--io-fill'); g.fillRect(a, b, Math.abs(marquee.x1 - marquee.x0), Math.abs(marquee.y1 - marquee.y0));
+      g.strokeStyle = uiColor('--io'); g.lineWidth = 1; g.strokeRect(a + 0.5, b + 0.5, Math.abs(marquee.x1 - marquee.x0), Math.abs(marquee.y1 - marquee.y0));
     }
     if (graphReady) applyMonitorGains(); // 지금 클립에서 뺀 채널(D-143)은 모니터에서도 끈다(소리 연결 뒤에만 — 처음 그리기는 그보다 먼저다)
     drawShake(g, rows, W); // 앞뒤 흔들림 제안(D-142): 잘릴 부분 빗금, 짧아지는 클립 주황
     // 타임라인 I/O(눈금자에 띠, 끝 포함)와 시퀀스 마커(D-136)
     if (Q.tIn != null || Q.tOut != null) {
       const a = xOf(Q.tIn ?? 0, W), b = xOf((Q.tOut ?? total() - 1) + 1, W);
-      g.fillStyle = 'rgba(88,149,236,.35)'; g.fillRect(a, RULER - 8, Math.max(1, b - a), 8);
-      g.fillStyle = 'rgba(88,149,236,.10)'; g.fillRect(a, RULER, Math.max(1, b - a), H - RULER);
-      g.fillStyle = '#5895ec';
+      g.fillStyle = uiColor('--io-band'); g.fillRect(a, RULER - 8, Math.max(1, b - a), 8);
+      g.fillStyle = uiColor('--io-fill'); g.fillRect(a, RULER, Math.max(1, b - a), H - RULER);
+      g.fillStyle = uiColor('--io');
       if (Q.tIn != null) g.fillRect(Math.round(a), RULER - 10, 2, H - RULER + 10);
       if (Q.tOut != null) g.fillRect(Math.round(b) - 2, RULER - 10, 2, H - RULER + 10);
     }
-    g.fillStyle = '#f0c040';
+    g.fillStyle = uiColor('--marker');
     for (const m of Q.markers) {
       const x = Math.round(xOf(m, W)) + 0.5;
       if (x < -6 || x > W + 6) continue;
@@ -629,13 +629,13 @@
     // 삽입 표시
     if (dropAt != null) {
       const x = xOf(startOf(dropAt), W);
-      g.fillStyle = '#f0f04f'; g.fillRect(x - 1, RULER, 3, H - RULER);
+      g.fillStyle = uiColor('--tl-pick'); g.fillRect(x - 1, RULER, 3, H - RULER);
     }
     // 재생 헤드
     const px = Math.round(xOf(Q.t, W)) + 0.5;
-    g.strokeStyle = '#e5484d'; g.lineWidth = 1;
+    g.strokeStyle = uiColor('--playhead'); g.lineWidth = 1;
     g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H); g.stroke();
-    g.fillStyle = '#e5484d';
+    g.fillStyle = uiColor('--playhead');
     g.beginPath(); g.moveTo(px - 6, 0); g.lineTo(px + 6, 0); g.lineTo(px + 6, 7); g.lineTo(px, 13); g.lineTo(px - 6, 7); g.closePath(); g.fill();
   }
 
@@ -961,7 +961,7 @@
     const v = rows.find((r) => r.k === 'V1'), last = rows[rows.length - 1];
     const top = v.y + 2, bot = last.y + last.h - 3, hh = bot - top;
     for (const p of props) {
-      const col = p.short ? '240,160,48' : '229,72,77';
+      const col = p.short ? uiColor('--short-rgb') : uiColor('--cut-rgb');
       const seg = (a, b) => {
         const x0 = xOf(a, W), x1 = xOf(b, W);
         if (x1 < 0 || x0 > W) return;
@@ -976,9 +976,9 @@
       if (p.cutOut) seg(p.start + len(p.c) - p.cutOut, p.start + len(p.c));
       if (p.short) {
         const x0 = xOf(p.start, W), x1 = xOf(p.start + len(p.c), W);
-        g.strokeStyle = '#f0a030'; g.lineWidth = 2; g.strokeRect(x0 + 1, v.y + 1, Math.max(1, x1 - x0 - 2), v.h - 3);
+        g.strokeStyle = uiColor('--short'); g.lineWidth = 2; g.strokeRect(x0 + 1, v.y + 1, Math.max(1, x1 - x0 - 2), v.h - 3);
         g.save(); g.beginPath(); g.rect(x0, v.y, Math.max(0, x1 - x0 - 2), v.h); g.clip();
-        g.font = 'bold 11px "Malgun Gothic", sans-serif'; g.fillStyle = '#f0a030';
+        g.font = 'bold 11px "Malgun Gothic", sans-serif'; g.fillStyle = uiColor('--short');
         g.fillText(`자른 뒤 ${(p.remain / FPS).toFixed(1)}초`, x0 + 4, v.y + v.h - 6); g.restore();
       }
     }
@@ -1408,6 +1408,7 @@
   });
 
   addEventListener('resize', draw);
+  addEventListener('themechange', draw);
   window.addEventListener('modechange', (e) => { if (e.detail === 'edit') requestAnimationFrame(draw); else stopPlay(); });
   setMon('tl');
   changed();

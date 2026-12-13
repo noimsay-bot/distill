@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 앱 아이콘 만들기(D-152): app/public/icon.svg 하나를 원본으로, Edge(또는 Chrome) 헤드리스의 canvas로 크기마다 그려
+// 앱 아이콘 만들기(D-152·D-158): app/public/icon.svg(32px 이하는 icon-small.svg)를 원본으로, Edge(또는 Chrome) 헤드리스의 canvas로 크기마다 그려
 //   app/public/icon.ico      실행 파일·바로 가기·작업 표시줄용(16·20·24·32·40·48·64·128·256)
 //   app/public/icon-192.png  창 아이콘(웹 앱 매니페스트)
 // 를 만든다. 만든 파일은 저장소에 넣는다 — 배포본을 만들 때는 이 스크립트가 필요 없다.
@@ -14,6 +14,7 @@ import { findBrowser } from '../app/lib/app_window.mjs';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUB = path.join(REPO, 'app', 'public');
 export const ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256];
+const SMALL_MAX = 32; // 이 크기까지는 작은 판
 
 // PNG 여러 장 → ICO(Windows Vista 이후는 PNG를 그대로 담은 ICO를 읽는다)
 export function buildIco(pngs) {
@@ -58,7 +59,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (!browser) { console.error('Edge·Chrome을 찾지 못했습니다.'); process.exit(1); }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nrs-icon-'));
   try {
-    const pngs = renderPngs(browser, fs.readFileSync(path.join(PUB, 'icon.svg'), 'utf8'), [...ICO_SIZES, 192], dir);
+    const draw = (svg, sizes) => renderPngs(browser, fs.readFileSync(path.join(PUB, svg), 'utf8'), sizes, dir);
+    const pngs = [...draw('icon-small.svg', ICO_SIZES.filter((n) => n <= SMALL_MAX)), ...draw('icon.svg', [...ICO_SIZES.filter((n) => n > SMALL_MAX), 192])];
     fs.writeFileSync(path.join(PUB, 'icon.ico'), buildIco(pngs.filter((p) => ICO_SIZES.includes(p.size))));
     fs.writeFileSync(path.join(PUB, 'icon-192.png'), pngs.find((p) => p.size === 192).data);
     console.log(`아이콘: ${path.join(PUB, 'icon.ico')} (${ICO_SIZES.join('·')}px), icon-192.png`);

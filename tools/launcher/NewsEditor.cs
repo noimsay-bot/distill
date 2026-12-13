@@ -1,4 +1,4 @@
-// 뉴스 편집기(D-153) — 자체 창 프로그램. 배포본·설치 폴더의 '뉴스 편집기.exe'.
+// DISTILL(D-153, 이름은 D-158) — 자체 창 프로그램. 배포본·설치 폴더의 'DISTILL.exe'.
 //  - 화면은 이 프로그램 창 안에 WebView2(Windows에 들어 있는 Microsoft Edge WebView2 런타임)로 그린다. 브라우저 창·주소창·메뉴가 없다.
 //  - 편집 엔진(포함된 node + 서버)은 창 없이 뒤에서 돈다. 이 프로그램이 끝나면(정상·강제 모두) 작업 개체(Job)가 엔진·ffmpeg까지 함께 끝낸다.
 //  - 한 번에 하나: 다시 실행하면 떠 있는 창을 앞으로.
@@ -21,9 +21,9 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly: AssemblyTitle("뉴스 편집기")]
-[assembly: AssemblyProduct("뉴스 편집기")]
-[assembly: AssemblyDescription("뉴스 편집기 — 방송 취재 원본 복구·컷편집(오프라인)")]
+[assembly: AssemblyTitle("DISTILL")]
+[assembly: AssemblyProduct("DISTILL")]
+[assembly: AssemblyDescription("DISTILL — 방송 취재 원본 복구·컷편집(오프라인)")]
 [assembly: AssemblyVersion("0.1.0.0")]
 [assembly: AssemblyFileVersion("0.1.0.0")]
 
@@ -134,7 +134,7 @@ static class NewsEditorApp {
     try {
       string flag = Path.Combine(DataDir, "desktop-shortcut.txt");
       if (File.Exists(flag) || File.Exists(Install.DesktopLink)) return;
-      Install.CreateShortcut(Install.DesktopLink, ExePath, "", "뉴스 편집기 — 방송 취재 원본 컷편집·복구");
+      Install.CreateShortcut(Install.DesktopLink, ExePath, "", "DISTILL — 방송 취재 원본 컷편집·복구");
       Directory.CreateDirectory(DataDir);
       File.WriteAllText(flag, Install.DesktopLink + "\r\n");
     } catch { }
@@ -201,7 +201,9 @@ static class Engine {
 
 class MainForm : Form {
   [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
-  static readonly Color Bg = Color.FromArgb(10, 16, 26);
+  // 화면 색(D-158): 화면의 어두운/밝은 전환을 따라 제목줄과 바탕색을 바꾸고, 다음에 열 때의 색으로 적어 둔다
+  static string ThemeFile { get { return Path.Combine(NewsEditorApp.DataDir, "theme.txt"); } }
+  bool light;
   readonly WebView2 web = new WebView2();
   readonly Label splash = new Label();
   readonly DateTime started = DateTime.Now;
@@ -211,27 +213,56 @@ class MainForm : Form {
   public MainForm() {
     Text = Install.AppName;
     try { Icon = Icon.ExtractAssociatedIcon(NewsEditorApp.ExePath); } catch { }
-    BackColor = Bg;
+    try { light = File.Exists(ThemeFile) && File.ReadAllText(ThemeFile).Trim() == "light"; } catch { }
     MinimumSize = new Size(1100, 700);
     StartPosition = FormStartPosition.CenterScreen;
     Size = new Size(1600, 950);
     WindowState = FormWindowState.Maximized;
     splash.Dock = DockStyle.Fill;
     splash.TextAlign = ContentAlignment.MiddleCenter;
-    splash.ForeColor = Color.FromArgb(150, 165, 190);
     splash.Font = new Font("Malgun Gothic", 12f);
-    splash.Text = "뉴스 편집기를 여는 중…";
+    splash.Text = "DISTILL을 여는 중…";
     web.Dock = DockStyle.Fill;
-    web.DefaultBackgroundColor = Bg;
     web.Visible = false;
     Controls.Add(web);
     Controls.Add(splash);
+    ApplyTheme();
+  }
+
+  void ApplyTheme() {
+    BackColor = light ? Color.FromArgb(243, 240, 237) : Color.FromArgb(20, 16, 14); // fc-theme.css의 --app-bg
+    splash.ForeColor = light ? Color.FromArgb(110, 94, 84) : Color.FromArgb(184, 165, 152);
+    web.DefaultBackgroundColor = BackColor;
+    if (!IsHandleCreated) return;
+    int dark = light ? 0 : 1; // 제목줄(Windows 10 20H1 이후)
+    try { DwmSetWindowAttribute(Handle, 20, ref dark, 4); } catch { }
+  }
+
+  // 화면이 보내는 말: 'theme:light' / 'theme:dark'
+  void OnWebMessage(string msg) {
+    if (msg != "theme:light" && msg != "theme:dark") return;
+    bool now = msg == "theme:light";
+    if (now == light) return;
+    light = now;
+    ApplyTheme();
+    try { File.WriteAllText(ThemeFile, light ? "light" : "dark"); } catch { }
+    var _ = TellTheme();
+  }
+
+  // 창이 기억한 색을 화면 첫 줄보다 먼저 알려 준다(theme.js의 window.nrsHostTheme).
+  // 화면의 저장값은 주소(포트)마다 따로라서, 포트가 바뀌어도 고른 색이 이어지게 창 쪽 값을 앞세운다.
+  string themeScript;
+  async Task TellTheme() {
+    try {
+      string old = themeScript;
+      themeScript = await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.nrsHostTheme='" + (light ? "light" : "dark") + "';");
+      if (old != null) web.CoreWebView2.RemoveScriptToExecuteOnDocumentCreated(old);
+    } catch { }
   }
 
   protected override void OnHandleCreated(EventArgs e) {
     base.OnHandleCreated(e);
-    int on = 1; // 어두운 제목줄(Windows 10 20H1 이후)
-    try { DwmSetWindowAttribute(Handle, 20, ref on, 4); } catch { }
+    ApplyTheme();
   }
 
   protected override async void OnShown(EventArgs e) {
@@ -256,10 +287,13 @@ class MainForm : Form {
       s.IsPasswordAutosaveEnabled = false;
       c.DocumentTitleChanged += (o, a) => { Text = Install.AppName; };
       c.WindowCloseRequested += (o, a) => { allowClose = true; Close(); };            // 화면의 '종료'
+      c.WebMessageReceived += (o, a) => { string m = null; try { m = a.TryGetWebMessageAsString(); } catch { } OnWebMessage(m); };
       c.NewWindowRequested += (o, a) => { a.Handled = true; };                          // 새 창 열지 않음
       c.ContextMenuRequested += (o, a) => { if (!a.ContextMenuTarget.IsEditable) a.Handled = true; }; // 글 칸에서만 복사·붙여넣기 메뉴
       c.ProcessFailed += (o, a) => { if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited || a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) try { c.Reload(); } catch { } };
       c.NavigationCompleted += (o, a) => { if (a.IsSuccess) { pageReady = true; splash.Visible = false; web.Visible = true; } };
+      if (File.Exists(ThemeFile)) await TellTheme(); // 아직 고른 적이 없으면 화면의 기본값(다크)
+      webReady = true;
       if (pendingUrl != null) web.CoreWebView2.Navigate(pendingUrl);
     } catch (Exception ex) {
       NewsEditorApp.Fail("화면을 만들지 못했습니다(WebView2):\n" + ex.Message + "\n\n로그: " + Engine.LogPath);
@@ -268,9 +302,10 @@ class MainForm : Form {
   }
 
   string pendingUrl;
+  bool webReady; // 색을 알려 주는 준비까지 끝난 뒤에 연다
   void Navigate(string url) {
     pendingUrl = url;
-    if (web.CoreWebView2 != null) web.CoreWebView2.Navigate(url);
+    if (webReady) web.CoreWebView2.Navigate(url);
   }
 
   void EngineExited(int code) {

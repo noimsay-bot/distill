@@ -66,8 +66,8 @@ test('PKG 배포본: 코드·도구·안내·manifest, 음성 분리 엔진(해�
     for (const f of [APP_EXE, ...WEBVIEW2_FILES, 'licenses/WebView2-LICENSE.txt', 'licenses/WebView2-NOTICE.txt']) assert.ok(manifest.files.some((x) => x.path === f), `manifest에 ${f}`);
     assert.ok(!fs.readdirSync(dest).some((f) => /^build-\d+\.exe$/.test(f)), '컴파일 중간 파일이 남음');
   } else t.diagnostic('csc.exe 없음 — 실행 파일 확인 건너뜀');
-  assert.match(fs.readFileSync(path.join(dest, '배포본_안내.txt'), 'utf8'), /뉴스 편집기\.exe/);
-  for (const f of [FALLBACK_BAT, 'app/public/icon.ico', 'app/public/icon.svg', '배포본_안내.txt', 'package-manifest.json', 'THIRD_PARTY_NOTICES.md', 'app/server.mjs', 'app/public/index.html', 'engine/render.mjs', 'cli/restoration-cli.mjs', 'runtime/node.exe', 'runtime/shotcut/melt.exe', 'runtime/shotcut/COPYING.txt', 'runtime/shotcut/lib/mlt/plugin.dll']) assert.ok(has(f), f);
+  assert.match(fs.readFileSync(path.join(dest, '배포본_안내.txt'), 'utf8'), /DISTILL\.exe/);
+  for (const f of [FALLBACK_BAT, 'app/public/icon.ico', 'app/public/icon.svg', 'app/public/icon-small.svg', '배포본_안내.txt', 'package-manifest.json', 'THIRD_PARTY_NOTICES.md', 'app/server.mjs', 'app/public/index.html', 'engine/render.mjs', 'cli/restoration-cli.mjs', 'runtime/node.exe', 'runtime/shotcut/melt.exe', 'runtime/shotcut/COPYING.txt', 'runtime/shotcut/lib/mlt/plugin.dll']) assert.ok(has(f), f);
   for (const f of LICENSE_FILES) assert.ok(manifest.files.some((x) => x.path === `licenses/${f}`), `manifest에 licenses/${f}`);
   // D-155: 음성 분리 엔진은 고정한 해시 그대로, app/bin의 다른 실행 파일은 넣지 않는다
   const bins = manifest.files.filter((f) => /^app\/bin\/.*\.exe$/i.test(f.path));
@@ -104,19 +104,34 @@ test('PKG 설치 파일: 풀기·바로 가기·등록, 다시 설치하면 프�
     execFileSync(setup, ['--auto'], { env, windowsHide: true, timeout: 120000 });
     const inst = path.join(root, 'Programs', 'NewsEditor');
     for (const f of [APP_EXE, 'app/server.mjs', 'runtime/node.exe', 'runtime/shotcut/melt.exe', 'WebView2Loader.dll', FALLBACK_BAT]) assert.ok(fs.existsSync(path.join(inst, f)), f);
-    assert.ok(fs.existsSync(path.join(root, 'Desktop', '뉴스 편집기.lnk')), '바탕 화면 아이콘');
-    assert.ok(fs.existsSync(path.join(root, 'StartMenu', '뉴스 편집기.lnk')), '시작 메뉴');
+    assert.ok(fs.existsSync(path.join(root, 'Desktop', 'DISTILL.lnk')), '바탕 화면 아이콘');
+    assert.ok(fs.existsSync(path.join(root, 'StartMenu', 'DISTILL.lnk')), '시작 메뉴');
     assert.match(query('InstallLocation'), /Programs\\NewsEditor/);
     // 제거는 Windows의 cmd가(창 없이) — 우리 프로그램이 지우지 않는다
     const un = uninstallCommand();
     assert.match(un, /^"[^"]+\\conhost\.exe" --headless "[^"]+\\cmd\.exe" \/d \/c rmdir \/s \/q "[^"]+\\Programs\\NewsEditor" & if not exist /);
-    assert.ok(un.includes('뉴스 편집기.lnk') && un.includes('reg delete "HKCU\\Software\\NewsEditorSetupTest\\Uninstall\\NewsEditor" /f'), un);
+    assert.ok(un.includes('DISTILL.lnk') && un.includes('reg delete "HKCU\\Software\\NewsEditorSetupTest\\Uninstall\\NewsEditor" /f'), un);
     assert.ok(fs.existsSync(path.join(root, 'LocalAppData', 'NewsEditor', 'desktop-shortcut.txt')), '처음 실행 때 아이콘을 또 만들지 않게');
     // 다시 설치: 프로그램 폴더에 남은 옛 파일은 지우고, 사용자 데이터(LOCALAPPDATA\NewsEditor)는 그대로
     fs.writeFileSync(path.join(inst, 'old.txt'), 'x');
     fs.writeFileSync(path.join(root, 'LocalAppData', 'NewsEditor', 'keep.txt'), 'x');
     execFileSync(setup, ['--auto'], { env, windowsHide: true, timeout: 120000 });
     assert.ok(!fs.existsSync(path.join(inst, 'old.txt')), '옛 파일이 남음');
+    assert.ok(fs.existsSync(path.join(root, 'LocalAppData', 'NewsEditor', 'keep.txt')), '사용자 데이터가 지워짐');
+    // D-158: 예전 이름(뉴스 편집기.exe)으로 설치한 폴더에 덮어 설치 — 옛 실행 파일과 그것을 가리키는 바로 가기만 지운다
+    const oldExe = path.join(inst, '뉴스 편집기.exe');
+    fs.renameSync(path.join(inst, APP_EXE), oldExe);
+    const oldLinks = [path.join(root, 'Desktop', '뉴스 편집기.lnk'), path.join(root, 'StartMenu', '뉴스 편집기.lnk')];
+    const link = (lnk, target) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$s=(New-Object -ComObject WScript.Shell).CreateShortcut('${lnk}'); $s.TargetPath='${target}'; $s.Save()`], { windowsHide: true, stdio: 'ignore' });
+    link(oldLinks[0], oldExe);
+    const portable = path.join(root, '뉴스 편집기.exe'); // 다른 곳에 둔 폴더째 배포본
+    fs.writeFileSync(portable, 'x');
+    link(oldLinks[1], portable);
+    execFileSync(setup, ['--auto'], { env, windowsHide: true, timeout: 120000 });
+    assert.ok(!fs.existsSync(oldExe) && fs.existsSync(path.join(inst, APP_EXE)), '예전 이름의 설치 위에 새로 설치되지 않음');
+    assert.ok(!fs.existsSync(oldLinks[0]), '지워진 실행 파일을 가리키는 옛 바로 가기가 남음');
+    assert.ok(fs.existsSync(oldLinks[1]), '다른 곳을 가리키는 바로 가기를 지움');
+    assert.ok(fs.existsSync(path.join(root, 'Desktop', 'DISTILL.lnk')), '새 이름의 아이콘');
     assert.ok(fs.existsSync(path.join(root, 'LocalAppData', 'NewsEditor', 'keep.txt')), '사용자 데이터가 지워짐');
     // 다른 파일이 있는 폴더에는 설치하지 않는다
     const other = path.join(root, 'other');
@@ -129,7 +144,7 @@ test('PKG 설치 파일: 풀기·바로 가기·등록, 다시 설치하면 프�
     execFileSync('reg.exe', ['add', reg, '/v', 'InstallLocation', '/d', inst, '/f'], { windowsHide: true, stdio: 'ignore' });
     execSync(un, { windowsHide: true, timeout: 60000, stdio: 'ignore' });
     assert.ok(!fs.existsSync(inst), '설치 폴더가 남음');
-    assert.ok(!fs.existsSync(path.join(root, 'Desktop', '뉴스 편집기.lnk')) && !fs.existsSync(path.join(root, 'StartMenu', '뉴스 편집기.lnk')), '아이콘이 남음');
+    assert.ok(!fs.existsSync(path.join(root, 'Desktop', 'DISTILL.lnk')) && !fs.existsSync(path.join(root, 'StartMenu', 'DISTILL.lnk')), '아이콘이 남음');
     assert.throws(() => query('InstallLocation'), '등록이 남음');
     assert.ok(fs.existsSync(path.join(root, 'LocalAppData', 'NewsEditor', 'keep.txt')), '사용자 데이터가 지워짐');
   } finally {

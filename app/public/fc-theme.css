@@ -1,4 +1,4 @@
-/* 공용 테마 — 2026-12-01 단순화: 색은 짙은 남색 + 청록, 재생 헤드 빨강(docs/design/ui-candidates.html C안). 구조 값은 FilmCraft(ui-egui/theme.rs, MIT OR Apache-2.0) 기본 "darkest" 테마 값을 옮겼다.
+/* 공용 테마 — 구조 값은 FilmCraft(ui-egui/theme.rs, MIT OR Apache-2.0) 기본 "darkest" 테마 값을 옮겼다.
    FilmCraft 값은 Premiere Pro 다크 UI를 측정한 것이다. 글꼴: Inter, JetBrains Mono (OFL-1.1, fonts/OFL-*.txt),
    한글은 시스템 글꼴(맑은 고딕)로 대체된다. ArtCraft 로고·이름(상표)은 쓰지 않는다. */
 @font-face { font-family: "Inter"; src: url("/static/fonts/Inter-Regular.ttf") format("truetype"); font-weight: 400; }
@@ -6,65 +6,218 @@
 @font-face { font-family: "Inter"; src: url("/static/fonts/Inter-SemiBold.ttf") format("truetype"); font-weight: 600 700; }
 @font-face { font-family: "JetBrains Mono"; src: url("/static/fonts/JetBrainsMono-Regular.ttf") format("truetype"); }
 
+/* 색(D-158): 아이콘의 구릿빛. 다크가 기본, 화이트는 :root[data-theme="light"] — 이름은 두 쪽이 같아야 한다(tests/theme.test.mjs).
+   강조 = 구리, 복구 결과 = 초록, I·O 구간 = 파랑, 재생 헤드·잘릴 부분 = 빨강. canvas도 theme.js의 uiColor로 이 값을 읽는다 */
 :root {
-  --app-bg: #070b12;
-  --header-bg: #0a101a;
-  --panel-bg: #0d1420;
-  --tab-text: #7d8ba0;
-  --tab-text-active: #dfe7f1;
-  --focus: #4fd1c5;
-  --accent: #2bb3a8;
-  --accent-hover: #4fd1c5;
-  --text: #dfe7f1;
-  --text-dim: #aebbd0;
-  --text-faint: #7d8ba0;
-  --hover: #17263a;
-  --field-bg: #081019;
-  --field-border: #1f2e44;
-  --separator: #1b2636;
-  --row-selected: #17263a;
-  --hot-text: #4fd1c5;
-  --pill-active: #1f3550;
-  --clip-bar: #142033;
-  --control-surface: #142033;
-  --control-well: #0a111c;
-  --control-border: #2a3d59;
-  --plot-bg: #0a111c;
-  --plot-grid: #1b2636;
-  --plot-axis: #2a3d59;
-  --meter-bg: #000000;
-  --meter-readout: #0a111c;
-  --button-hover: #1b2b42;
-  --button-border: #2a3d59;
-  --scroll-thumb: #2a3d59;
-  --scroll-thumb-hover: #3b5375;
-  --tl-ruler-tick: #8d8d8d;
-  --playhead: #e5484d;
-  --track-target: #1f6f6a;
-  --in-out-shade: #3f3f3f;
-  --clip-selected: #ebebeb;
-  --render-red: #e34850;
-  --render-yellow: #f0f04f;
-  --render-green: #2d9d78;
-  --monitor-bg: #070b12;
-  --timecode: #4fd1c5;
+  --app-bg: #14100e;
+  --header-bg: #1a1412;
+  --panel-bg: #1d1714;
+  --tab-text: #a39184;
+  --tab-text-active: #f1e8e1;
+  --focus: #ee9a60;
+  --accent: #d97f45;
+  --accent-hover: #f2a874;
+  --text: #f1e8e1;
+  --text-dim: #cbbaad;
+  --text-faint: #a39184;
+  --hover: #33271f;
+  --field-bg: #130f0d;
+  --field-border: #443529;
+  --separator: #33281f;
+  --row-selected: #3a2a20;
+  --hot-text: #f0a268;
+  --pill-active: #4a3225;
+  --clip-bar: #261d18;
+  --control-surface: #2a211c;
+  --control-well: #17120f;
+  --control-border: #4d3c32;
+  --chip-bg: #382b23;
+  --button-hover: #382b24;
+  --button-border: #4d3c32;
+  --scroll-thumb: #4d3c32;
+  --scroll-thumb-hover: #6d5648;
+  --pri: #ee9a60;
+  --pri-hover: #f7b384;
+  --pri-ink: #2a1408;
+  --pri-ink-dim: #5c3116;
+  --tint: rgba(238,154,96,.10);
+  --tint-strong: rgba(238,154,96,.18);
+  --tint-line: rgba(238,154,96,.40);
+  --note-text: #f6dcc8;
+  --row-strong: #7a4a2c;
+  --plot-bg: #17120f;
+  --plot-grid: #33281f;
+  --plot-axis: #5a483c;
+  --plot-orig: #a39184;
+  --plot-result: #ee9a60;
+  --meter-bg: #0c0908;
+  --meter-line: #33281f;
+  --meter-text: #a39184;
+  --meter-value: #e3d7cd;
+  --meter-hold: #f1e8e1;
+  --meter-ok: #2d9d78;
+  --meter-mid: #f0d24f;
+  --meter-clip: #e34850;
+  --playhead: #ff5257;
+  --marker: #f2c744;
+  --io: #6ba3f0;
+  --io-band: rgba(107,163,240,.40);
+  --io-fill: rgba(107,163,240,.12);
+  --tl-ruler: #1a1412;
+  --tl-ruler-text: #cbbaad;
+  --tl-ruler-tick: #8a7769;
+  --tl-track: #17120f;
+  --tl-line: #0c0908;
+  --tl-text: #f7efe8;
+  --tl-text-faint: #8a7769;
+  --tl-work: #8a7769;
+  --tl-video: #5a3a28;
+  --tl-sync: #95592f;
+  --tl-restored: #1f6f62;
+  --tl-missing: #5f2222;
+  --tl-audio: #352920;
+  --tl-audio-sync: #4c382b;
+  --tl-audio-sel: #a3673f;
+  --tl-audio-mute: #45401f;
+  --tl-audio-missing: #4a2020;
+  --tl-wave: #ee9a60;
+  --tl-cut: #5a483c;
+  --tl-sel: #fff4ea;
+  --tl-pick: #f2d24f;
+  --track-target: #5a3d2c;
+  --track-ink: #ffffff;
+  --cut-rgb: 229,72,77;
+  --short-rgb: 240,176,48;
+  --short: #f0b030;
+  --wave-bg: #100c0a;
+  --wave-mid: #33281f;
+  --orig: #b8aba1;
+  --proc: #ee9a60;
+  --rem: #8fb4dc;
+  --monitor-bg: #14100e;
+  --timecode: #f0a268;
   --danger: #dc513d;
   --ok: #2d9d78;
   --warn: #e3a948;
-  /* 라벨 색 (FilmCraft project Label) */
-  --label-violet: #380ea7;
-  --label-iris: #1d4a64;
-  --label-caribbean: #355418;
-  --label-mango: #803f17;
-  --label-rose: #801836;
-  /* 화면 고유 */
-  --orig: #b0b0b0;
-  --proc: #4fd1c5;
-  --rem: #e3a948;
+  --err-text: #f1867b;
+  --ok-text: #7fd8b5;
+  --warn-text: #f0c08a;
+  --ok-bg: rgba(45,157,120,.18);
+  --bad-bg: rgba(220,81,61,.18);
+  --cut-text: #f6c455;
+  --up-text: #8fd3ff;
+  --toast-bg: #2a2008;
+  --toast-line: #7a5c14;
+  --toast-text: #f2c744;
+  --backdrop: rgba(0,0,0,.6);
   --radius-sm: 4px;
   --font: "Malgun Gothic", "맑은 고딕", "Segoe UI", system-ui, sans-serif;
   --mono: Consolas, "Malgun Gothic", "맑은 고딕", monospace;
   color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --app-bg: #f3f0ed;
+  --header-bg: #ffffff;
+  --panel-bg: #ffffff;
+  --tab-text: #7a6a60;
+  --tab-text-active: #2a211d;
+  --focus: #b8643a;
+  --accent: #b8643a;
+  --accent-hover: #a3522a;
+  --text: #2a211d;
+  --text-dim: #5e5048;
+  --text-faint: #7a6a60;
+  --hover: #f6ebe3;
+  --field-bg: #ffffff;
+  --field-border: #d6c9bf;
+  --separator: #e6ddd6;
+  --row-selected: #fbeadf;
+  --hot-text: #964822;
+  --pill-active: #f6ddcc;
+  --clip-bar: #f8f3ef;
+  --control-surface: #faf7f5;
+  --control-well: #f8f4f1;
+  --control-border: #d6c9bf;
+  --chip-bg: #eee5de;
+  --button-hover: #f3e6dc;
+  --button-border: #d6c9bf;
+  --scroll-thumb: #cfc1b6;
+  --scroll-thumb-hover: #b3a194;
+  --pri: #b35c31;
+  --pri-hover: #9a4b25;
+  --pri-ink: #ffffff;
+  --pri-ink-dim: #ffe3d2;
+  --tint: rgba(184,100,58,.07);
+  --tint-strong: rgba(184,100,58,.14);
+  --tint-line: rgba(184,100,58,.45);
+  --note-text: #5a3420;
+  --row-strong: #b35c31;
+  --plot-bg: #faf6f3;
+  --plot-grid: #e6ddd6;
+  --plot-axis: #c9bab0;
+  --plot-orig: #8d7d73;
+  --plot-result: #b35c31;
+  --meter-bg: #ece4de;
+  --meter-line: #e0d6cf;
+  --meter-text: #7a6a60;
+  --meter-value: #3d312b;
+  --meter-hold: #2a211d;
+  --meter-ok: #2d9d78;
+  --meter-mid: #e0b020;
+  --meter-clip: #d4353d;
+  --playhead: #d92d33;
+  --marker: #a87400;
+  --io: #2f6fc4;
+  --io-band: rgba(47,111,196,.38);
+  --io-fill: rgba(47,111,196,.10);
+  --tl-ruler: #f6f1ed;
+  --tl-ruler-text: #5e5048;
+  --tl-ruler-tick: #a39184;
+  --tl-track: #faf7f4;
+  --tl-line: #e6ddd6;
+  --tl-text: #2a211d;
+  --tl-text-faint: #8d7d73;
+  --tl-work: #b3a194;
+  --tl-video: #ecc9ae;
+  --tl-sync: #dc9f72;
+  --tl-restored: #8fd0bb;
+  --tl-missing: #f0b3ac;
+  --tl-audio: #f1e4da;
+  --tl-audio-sync: #e4cdbc;
+  --tl-audio-sel: #d08c5f;
+  --tl-audio-mute: #e3dfb8;
+  --tl-audio-missing: #f6d0cb;
+  --tl-wave: #b35c31;
+  --tl-cut: #bcaca1;
+  --tl-sel: #2a211d;
+  --tl-pick: #b87400;
+  --track-target: #f0ddd0;
+  --track-ink: #5a3420;
+  --cut-rgb: 205,40,46;
+  --short-rgb: 190,108,0;
+  --short: #a86000;
+  --wave-bg: #fbf8f6;
+  --wave-mid: #ddd2ca;
+  --orig: #7d7068;
+  --proc: #b35c31;
+  --rem: #3f72ab;
+  --monitor-bg: #ece6e1;
+  --timecode: #a3522a;
+  --danger: #c23a26;
+  --ok: #1f8a66;
+  --warn: #a87400;
+  --err-text: #b3321f;
+  --ok-text: #1c7355;
+  --warn-text: #855300;
+  --ok-bg: rgba(31,138,102,.13);
+  --bad-bg: rgba(194,58,38,.11);
+  --cut-text: #9a6200;
+  --up-text: #1f6aa8;
+  --toast-bg: #fff6dc;
+  --toast-line: #d9b24a;
+  --toast-text: #6e4c00;
+  --backdrop: rgba(42,33,29,.38);
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--app-bg); color: var(--text); font: 13px/1.5 var(--font); }
@@ -80,7 +233,7 @@ button, input, select { font: inherit; color: inherit; }
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* 헤더: 앱 이름 · 작업 공간 · 상태 */
-.fc-header { height: 34px; display: flex; align-items: center; gap: 4px; padding: 0 10px; background: var(--header-bg); border-bottom: 1px solid #000; }
+.fc-header { height: 34px; display: flex; align-items: center; gap: 4px; padding: 0 10px; background: var(--header-bg); border-bottom: 1px solid var(--separator); }
 .fc-brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); margin-right: 18px; white-space: nowrap; }
 .fc-brand .mark { width: 18px; height: 18px; border-radius: 4px; background: var(--accent); display: grid; place-items: center; font-size: 11px; color: #fff; font-weight: 700; }
 .fc-workspaces { display: flex; gap: 2px; flex-wrap: wrap; }
@@ -104,8 +257,8 @@ button, input, select { font: inherit; color: inherit; }
 .btn { background: var(--control-surface); border: 1px solid var(--button-border); border-radius: var(--radius-sm); padding: 4px 10px; cursor: pointer; white-space: nowrap; color: var(--text); }
 .btn:hover { background: var(--button-hover); }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #04201d; font-weight: 700; }
-.btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+.btn.primary { background: var(--pri); border-color: var(--pri); color: var(--pri-ink); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--pri-hover); }
 .btn.icon { padding: 3px 7px; }
 .btn.small { padding: 3px 8px; font-size: 12px; }
 input[type=text], input[type=number], select { background: var(--field-bg); border: 1px solid var(--field-border); border-radius: var(--radius-sm); padding: 4px 6px; min-width: 0; outline: none; color: var(--text); }
@@ -127,13 +280,13 @@ input[type=checkbox] { accent-color: var(--accent); }
 .sect { color: var(--text-dim); font-size: 11px; font-weight: 600; margin: 12px 0 6px; display: flex; align-items: center; gap: 6px; }
 .sect::after { content: ""; flex: 1; height: 1px; background: var(--separator); }
 .badge { display: inline-block; padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 600; }
-.badge.ok { color: #7fd8b5; background: rgba(45,157,120,.18); }
-.badge.bad { color: #f1867b; background: rgba(220,81,61,.18); }
-.badge.off { color: var(--text-faint); background: #142033; }
+.badge.ok { color: var(--ok-text); background: var(--ok-bg); }
+.badge.bad { color: var(--err-text); background: var(--bad-bg); }
+.badge.off { color: var(--text-faint); background: var(--chip-bg); }
 .status { min-height: 16px; margin-top: 6px; color: var(--text-dim); font-size: 11px; white-space: pre-wrap; }
-.status.err { color: #f1867b; }
-.status.ok { color: #7fd8b5; }
-.warnlist div { font-size: 11px; color: #f0c08a; margin-top: 3px; }
+.status.err { color: var(--err-text); }
+.status.ok { color: var(--ok-text); }
+.warnlist div { font-size: 11px; color: var(--warn-text); margin-top: 3px; }
 .warnlist div::before { content: "⚠ "; color: var(--warn); }
 .kv { display: grid; grid-template-columns: 86px 1fr; gap: 2px 8px; font-size: 11px; }
 .kv > div:nth-child(odd) { color: var(--text-faint); }

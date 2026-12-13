@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// News Restoration Studio — CLI (DEVELOPMENT_SPEC §5.3). GUI와 같은 engine을 호출한다. 네트워크를 쓰지 않는다.
+// DISTILL — CLI (DEVELOPMENT_SPEC §5.3). GUI와 같은 engine을 호출한다. 네트워크를 쓰지 않는다.
 //
 //   node cli/restoration-cli.mjs inspect INPUT
 //   node cli/restoration-cli.mjs new INPUT --project PROJECT.json [--name NAME]

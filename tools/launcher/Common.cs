@@ -1,4 +1,4 @@
-// 뉴스 편집기 실행 파일·설치 파일이 같이 쓰는 것(D-153): 설치 위치, 바로 가기, 'Windows 설정 → 앱'(제거) 등록.
+// DISTILL 실행 파일·설치 파일이 같이 쓰는 것(D-153): 설치 위치, 바로 가기, 'Windows 설정 → 앱'(제거) 등록.
 // 시험용: 환경 변수 NRS_SETUP_TEST_ROOT=<폴더>를 주면 바탕 화면·시작 메뉴·기본 설치 위치를 그 폴더 아래로,
 // 레지스트리는 HKCU\Software\NewsEditorSetupTest 아래로 돌려 실제 PC 설정을 건드리지 않는다.
 using System;
@@ -7,9 +7,12 @@ using System.Reflection;
 using Microsoft.Win32;
 
 static class Install {
-  public const string AppName = "뉴스 편집기";
-  public const string ExeName = "뉴스 편집기.exe";
-  // 시험 설치(NRS_SETUP_TEST_ROOT)는 따로 — 실제로 실행 중인 뉴스 편집기와 섞이지 않게
+  public const string AppName = "DISTILL";
+  public const string ExeName = "DISTILL.exe";
+  // 예전 이름(D-158에서 바꿈). 데이터 폴더·설치 폴더·등록 키·뮤텍스는 예전 그대로 NewsEditor — 덮어 설치하면 설정·작업 기록이 이어진다
+  public const string OldAppName = "뉴스 편집기";
+  public const string OldExeName = "뉴스 편집기.exe";
+  // 시험 설치(NRS_SETUP_TEST_ROOT)는 따로 — 실제로 실행 중인 DISTILL과 섞이지 않게
   public static string MutexName { get { return TestRoot != null ? @"Local\NewsEditor.App.Test" : @"Local\NewsEditor.App"; } }
   public const string Version = "0.1.0";
   // 사용자 데이터 폴더(설정·작업 기록·로그) — 제거해도 남는다
@@ -49,6 +52,21 @@ static class Install {
     st.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { target + ",0" });
     st.InvokeMember("Description", BindingFlags.SetProperty, null, sc, new object[] { desc });
     st.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
+  }
+
+  // 예전 이름의 바로 가기 지우기: 이 설치 폴더의 옛 실행 파일을 가리키는 것만(다른 곳에 둔 폴더째 배포본의 아이콘은 건드리지 않음)
+  public static void RemoveOldShortcuts(string dir) {
+    string old = Path.Combine(Path.GetFullPath(dir), OldExeName);
+    foreach (string d in new[] { DesktopDir, StartMenuDir }) {
+      try {
+        string lnk = Path.Combine(d, OldAppName + ".lnk");
+        if (!File.Exists(lnk)) continue;
+        var type = Type.GetTypeFromProgID("WScript.Shell");
+        object sc = type.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, Activator.CreateInstance(type), new object[] { lnk });
+        string target = sc.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, sc, null) as string;
+        if (String.Equals(target, old, StringComparison.OrdinalIgnoreCase)) File.Delete(lnk);
+      } catch { }
+    }
   }
 
   // 설치된 위치(없으면 null)

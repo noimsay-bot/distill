@@ -540,7 +540,7 @@
     const el = $('xJobTimeline');
     if (!ex) { el.innerHTML = '<b>타임라인 출력</b><span class="faint">실행 중 아님</span>'; return; }
     const phase = ex.phase === 'verify' ? '출력 검증(ffprobe, 최종 이름 전)' : ex.phase === 'finalize' ? '마무리(오디오 트랙·타임코드, 영상 다시 인코드 안 함)' : ex.phase === 'report' ? '보고서·SHA-256' : 'MPEG-2 인코드';
-    if (ex.origin === 'restore') { el.innerHTML = `<b>타임라인 출력</b><span class="faint">${ex.finished ? '실행 중 아님' : '복구 결과 정제본 출력 중 — 끝난 뒤 출력할 수 있습니다'}</span>`; return; }
+    if (ex.origin === 'restore') { el.innerHTML = `<b>타임라인 출력</b><span class="faint">${ex.finished ? '실행 중 아님' : '복구 결과 출력 중 — 끝난 뒤 출력할 수 있습니다'}</span>`; return; }
     if (ex.origin === 'range') { el.innerHTML = `<b>타임라인 출력</b><span class="faint">${window.xqRunning?.() ? '구간 내보내기 중 — 끝난 뒤 출력할 수 있습니다' : '실행 중 아님'}</span>`; return; }
     el.innerHTML = `<b>타임라인 출력</b>${!ex.finished ? `${esc(phase)} ${ex.percent ?? 0}%` : ex.ok ? `<span class="badge ok">완료</span> ${Math.round(ex.seconds)}초` : '<span class="badge bad">실패 또는 중지</span>'}`;
   }

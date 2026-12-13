@@ -1,8 +1,8 @@
-// 뉴스 원본 편집기 — 로컬 서버.
+// DISTILL — 로컬 서버.
 // 화면(public/index.html)은 브라우저로 열고, 편집 엔진은 설치된 Shotcut/melt/ffmpeg를 그대로 쓴다.
 // 소스: P2 카드 + 일반 카메라 파일(스마트폰·고프로·오스모·드론 등)을 함께 불러올 수 있다.
 // 사용: node server.mjs [--port 4310] [--no-open] [--app]   (포트는 환경 변수 NRS_PORT로도 지정)
-//   --embedded: '뉴스 편집기.exe'(자체 창, D-153)의 엔진으로. 창을 열지 않고 준비되면 'NRS_READY <주소>'를 출력. 다른 서버가 포트를 쓰면 늘 다음 포트(떠 있는 서버를 같이 쓰지 않음)
+//   --embedded: 'DISTILL.exe'(자체 창, D-153)의 엔진으로. 창을 열지 않고 준비되면 'NRS_READY <주소>'를 출력. 다른 서버가 포트를 쓰면 늘 다음 포트(떠 있는 서버를 같이 쓰지 않음)
 //   --app: WebView2가 없는 PC용 — Edge·Chrome 앱 창으로 열고, 창을 닫으면 서버도 끝낸다(D-152)
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -566,7 +566,7 @@ async function beginExport(source, body) {
         if (verifyError) throw verifyError;
         job.reportPath = target.replace(/\.mxf$/i, '') + '.export_report.json';
         const report = {
-          tool: `News Restoration Studio — ${{ restore: '복구 결과 정제본 출력', range: '타임라인 구간 출력' }[project.origin] || '타임라인 출력'}`, finished_at: new Date().toISOString(), no_generation: true,
+          tool: `DISTILL — ${{ restore: '복구 결과 출력', range: '타임라인 구간 출력' }[project.origin] || '타임라인 출력'}`, finished_at: new Date().toISOString(), no_generation: true,
           note: '방송사 송출 규격 미확정 · 수신/인제스트 시스템 미검증. 아래 값은 이 파일을 ffprobe로 다시 읽어 프리셋과 대조한 결과입니다.',
           output: { path: target, size: fs.statSync(target).size, sha256: await sha256File(target), seconds: job.seconds },
           preset: { ...preset, desc: describePreset(preset), melt_args: presetArgs(preset), finalize_args: finalizeArgs(preset, 'melt.mxf', 'out.mxf').slice(4, -1) },
@@ -872,7 +872,7 @@ process.on('exit', () => { try { appWindow?.kill(); } catch {} });
 server.listen(PORT, '127.0.0.1', () => {
   const url = `http://localhost:${PORT}/`;
   if (PORT !== PORT_FIRST) console.log(`포트 ${PORT_FIRST}를 다른 프로그램이 쓰고 있어 ${PORT}로 열었습니다.`);
-  console.log(`뉴스 원본 편집기: ${url}`);
+  console.log(`DISTILL: ${url}`);
   console.log(`엔진: ${SHOTCUT_DIR}`);
   if (EMBEDDED) console.log(`NRS_READY http://127.0.0.1:${PORT}/`);
   else if (!argv.includes('--no-open')) openScreen(url);
