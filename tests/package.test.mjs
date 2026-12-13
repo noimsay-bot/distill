@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP_EXE, buildPackage, FALLBACK_BAT, findCsc, findShotcut, launcherText, parseArgs, verifyPackage } from '../tools/package.mjs';
+import { execFileSync, execSync } from 'node:child_process';
+import { APP_EXE, buildInstaller, buildPackage, FALLBACK_BAT, findCsc, findShotcut, launcherText, parseArgs, verifyPackage, WEBVIEW2_FILES } from '../tools/package.mjs';
 
 let dir, fakeShotcut, fakeNode;
 before(() => {
@@ -22,9 +23,11 @@ test('PKG 인수·Shotcut 찾기·실행기', () => {
   assert.throws(() => parseArgs(['--bogus']), /알 수 없는 인수/);
   assert.equal(parseArgs([]).exe, true);
   assert.equal(parseArgs(['--no-exe']).exe, false);
+  assert.equal(parseArgs(['--installer']).installer, true);
   assert.equal(findShotcut(fakeShotcut), path.resolve(fakeShotcut));
   const bat = launcherText();
   assert.ok(bat.includes('\r\n') && !/[^\r]\n/.test(bat), '.bat 줄바꿈은 CRLF');
+  assert.ok(bat.includes('set "ROOT=%~dp0..\\"'), 'support 폴더에서 한 단계 위가 프로그램 폴더');
   for (const s of ['SHOTCUT_DIR=%ROOT%runtime\\shotcut', 'NRS_FFMPEG=', 'NRS_FFPROBE=', '"%ROOT%runtime\\node.exe" server.mjs']) assert.ok(bat.includes(s), s);
 });
 
@@ -35,13 +38,14 @@ test('PKG 배포본: 코드·도구·안내·manifest, 연구용 exe 제외, 해
   assert.equal(dest, path.join(out, 'T'));
   assert.equal(fs.readdirSync(out).length, 1, '임시 폴더가 남음');
   const has = (f) => fs.existsSync(path.join(dest, f));
-  // D-152: 실행 파일(독립된 앱 창, 아이콘 포함)과 문제 해결용 .bat
+  // D-153: 프로그램(자체 창 — WebView2, 엔진은 --embedded로 창 없이)과 WebView2 SDK·라이선스, 문제 해결용 .bat(support)
   if (exe) {
     const pe = fs.readFileSync(path.join(dest, APP_EXE));
     assert.equal(pe.subarray(0, 2).toString(), 'MZ', '실행 파일(PE)이 아님');
-    assert.ok(pe.includes(Buffer.from('server.mjs --app', 'utf16le')), '서버를 앱 모드로 띄워야 함');
-    assert.ok(manifest.files.some((x) => x.path === APP_EXE), 'manifest에 실행 파일');
-    assert.ok(!fs.existsSync(path.join(dest, 'NewsEditor.build.exe')), '컴파일 중간 파일이 남음');
+    assert.ok(pe.includes(Buffer.from('server.mjs ', 'utf16le')) && pe.includes(Buffer.from('--embedded', 'utf16le')), '엔진을 창 없는 모드로 띄워야 함');
+    assert.ok(pe.includes(Buffer.from('asInvoker')), '관리자 권한을 요구하면 안 됨(매니페스트)');
+    for (const f of [APP_EXE, ...WEBVIEW2_FILES, 'licenses/WebView2-LICENSE.txt', 'licenses/WebView2-NOTICE.txt']) assert.ok(manifest.files.some((x) => x.path === f), `manifest에 ${f}`);
+    assert.ok(!fs.readdirSync(dest).some((f) => /^build-\d+\.exe$/.test(f)), '컴파일 중간 파일이 남음');
   } else t.diagnostic('csc.exe 없음 — 실행 파일 확인 건너뜀');
   assert.match(fs.readFileSync(path.join(dest, '배포본_안내.txt'), 'utf8'), /뉴스 편집기\.exe/);
   for (const f of [FALLBACK_BAT, 'app/public/icon.ico', 'app/public/icon.svg', '배포본_안내.txt', 'package-manifest.json', 'THIRD_PARTY_NOTICES.md', 'app/server.mjs', 'app/public/index.html', 'engine/render.mjs', 'cli/restoration-cli.mjs', 'runtime/node.exe', 'runtime/shotcut/melt.exe', 'runtime/shotcut/COPYING.txt', 'runtime/shotcut/lib/mlt/plugin.dll']) assert.ok(has(f), f);
@@ -55,4 +59,55 @@ test('PKG 배포본: 코드·도구·안내·manifest, 연구용 exe 제외, 해
   // 복사한 뒤 파일이 바뀌면 확인에서 거부(서버를 띄우기 전에)
   fs.appendFileSync(path.join(dest, 'engine', 'render.mjs'), '\n// changed\n');
   await assert.rejects(verifyPackage(dest), /manifest와 다릅니다: engine\/render\.mjs/);
+});
+
+// D-153: 설치 파일 — 프로그램 폴더를 담고, 사용자 폴더에 풀고, 바탕 화면·시작 메뉴 아이콘과 '앱 및 기능' 등록.
+// 실제 바탕 화면·레지스트리는 건드리지 않는다(NRS_SETUP_TEST_ROOT → 임시 폴더, HKCU\Software\NewsEditorSetupTest)
+test('PKG 설치 파일: 풀기·바로 가기·등록, 다시 설치하면 프로그램 파일만 바뀜', { skip: process.platform !== 'win32' || !findCsc() }, async () => {
+  const out = path.join(dir, 'dist-setup');
+  const { dest } = await buildPackage({ out, shotcut: fakeShotcut, node: fakeNode, name: 'S', exe: true });
+  const setup = path.join(out, 'setup-test.exe');
+  buildInstaller(dest, setup);
+  assert.ok(!fs.readdirSync(out).some((f) => /^payload-/.test(f)), '중간 zip이 남음');
+  const root = path.join(dir, 'setup-root');
+  const env = { ...process.env, NRS_SETUP_TEST_ROOT: root, LOCALAPPDATA: path.join(root, 'LocalAppData') };
+  const reg = 'HKCU\\Software\\NewsEditorSetupTest\\Uninstall\\NewsEditor';
+  const query = (v) => execFileSync('reg.exe', ['query', reg, '/v', v], { encoding: 'utf8', windowsHide: true });
+  // 한글이 깨지지 않게 PowerShell로 읽는다
+  const uninstallCommand = () => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[Text.Encoding]::UTF8; (Get-ItemProperty 'HKCU:\\Software\\NewsEditorSetupTest\\Uninstall\\NewsEditor').UninstallString`], { encoding: 'utf8', windowsHide: true }).trim();
+  try {
+    execFileSync(setup, ['--auto'], { env, windowsHide: true, timeout: 120000 });
+    const inst = path.join(root, 'Programs', 'NewsEditor');
+    for (const f of [APP_EXE, 'app/server.mjs', 'runtime/node.exe', 'runtime/shotcut/melt.exe', 'WebView2Loader.dll', FALLBACK_BAT]) assert.ok(fs.existsSync(path.join(inst, f)), f);
+    assert.ok(fs.existsSync(path.join(root, 'Desktop', '뉴스 편집기.lnk')), '바탕 화면 아이콘');
+    assert.ok(fs.existsSync(path.join(root, 'StartMenu', '뉴스 편집기.lnk')), '시작 메뉴');
+    assert.match(query('InstallLocation'), /Programs\\NewsEditor/);
+    // 제거는 Windows의 cmd가(창 없이) — 우리 프로그램이 지우지 않는다
+    const un = uninstallCommand();
+    assert.match(un, /^"[^"]+\\conhost\.exe" --headless "[^"]+\\cmd\.exe" \/d \/c rmdir \/s \/q "[^"]+\\Programs\\NewsEditor" & if not exist /);
+    assert.ok(un.includes('뉴스 편집기.lnk') && un.includes('reg delete "HKCU\\Software\\NewsEditorSetupTest\\Uninstall\\NewsEditor" /f'), un);
+    assert.ok(fs.existsSync(path.join(root, 'LocalAppData', 'NewsEditor', 'desktop-shortcut.txt')), '처음 실행 때 아이콘을 또 만들지 않게');
+    // 다시 설치: 프로그램 폴더에 남은 옛 파일은 지우고, 사용자 데이터(LOCALAPPDATA\NewsEditor)는 그대로
+    fs.writeFileSync(path.join(inst, 'old.txt'), 'x');
+    fs.writeFileSync(path.join(root, 'LocalAppData', 'NewsEditor', 'keep.txt'), 'x');
+    execFileSync(setup, ['--auto'], { env, windowsHide: true, timeout: 120000 });
+    assert.ok(!fs.existsSync(path.join(inst, 'old.txt')), '옛 파일이 남음');
+    assert.ok(fs.existsSync(path.join(root, 'LocalAppData', 'NewsEditor', 'keep.txt')), '사용자 데이터가 지워짐');
+    // 다른 파일이 있는 폴더에는 설치하지 않는다
+    const other = path.join(root, 'other');
+    fs.mkdirSync(other, { recursive: true });
+    fs.writeFileSync(path.join(other, 'mine.txt'), 'x');
+    execFileSync('reg.exe', ['add', reg, '/v', 'InstallLocation', '/d', other, '/f'], { windowsHide: true, stdio: 'ignore' });
+    assert.throws(() => execFileSync(setup, ['--auto'], { env, windowsHide: true, timeout: 120000, stdio: 'pipe' }));
+    assert.ok(fs.existsSync(path.join(other, 'mine.txt')));
+    // 제거(Windows 설정 → 앱이 실행하는 명령 그대로): 설치 폴더·아이콘·등록이 사라지고 사용자 데이터는 남는다
+    execFileSync('reg.exe', ['add', reg, '/v', 'InstallLocation', '/d', inst, '/f'], { windowsHide: true, stdio: 'ignore' });
+    execSync(un, { windowsHide: true, timeout: 60000, stdio: 'ignore' });
+    assert.ok(!fs.existsSync(inst), '설치 폴더가 남음');
+    assert.ok(!fs.existsSync(path.join(root, 'Desktop', '뉴스 편집기.lnk')) && !fs.existsSync(path.join(root, 'StartMenu', '뉴스 편집기.lnk')), '아이콘이 남음');
+    assert.throws(() => query('InstallLocation'), '등록이 남음');
+    assert.ok(fs.existsSync(path.join(root, 'LocalAppData', 'NewsEditor', 'keep.txt')), '사용자 데이터가 지워짐');
+  } finally {
+    try { execFileSync('reg.exe', ['delete', 'HKCU\\Software\\NewsEditorSetupTest', '/f'], { windowsHide: true, stdio: 'ignore' }); } catch { /* 없음 */ }
+  }
 });

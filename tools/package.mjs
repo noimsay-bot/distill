@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Windows 휴대용 배포본 만들기(M5, D-058): 설치 없이 폴더째 복사해 실행한다(오프라인).
-//   node tools/package.mjs [--out dist] [--shotcut <Shotcut 폴더>] [--node <node.exe>] [--name 폴더이름] [--verify] [--no-exe]
-// 만드는 것: <out>/<name>/
-//   뉴스 편집기.exe          실행 파일(D-152): 서버를 콘솔 창 없이 띄우고 독립된 앱 창으로 연다. 창을 닫으면 모두 끝남. 새 아이콘
-//   문제 해결 - 브라우저로 열기.bat   예전 실행기(서버 창이 보이고 기본 브라우저로 연다 — 앱 창이 안 뜰 때·로그를 볼 때)
+// Windows 배포본 만들기(M5, D-058 · D-153): 프로그램 폴더와 설치 파일(오프라인).
+//   node tools/package.mjs [--out dist] [--shotcut <Shotcut 폴더>] [--node <node.exe>] [--name 폴더이름] [--verify] [--installer] [--no-exe]
+// 만드는 것: <out>/<name>/  (--installer면 그 폴더를 담은 <out>/뉴스 편집기 설치 <버전>-<커밋>.exe 도)
+//   뉴스 편집기.exe          프로그램(D-153): 자체 창(WebView2)에 화면, 편집 엔진은 창 없이 뒤에서. 처음 실행 때 바탕 화면 아이콘
+//   Microsoft.Web.WebView2.*.dll, WebView2Loader.dll   자체 창용 Microsoft WebView2 SDK(서명됨, licenses/WebView2-*.txt)
+//   support/브라우저로 열기(문제 해결).bat   예전 실행기(엔진 창이 보이고 기본 브라우저로 연다 — 로그를 볼 때)
 //   app/ engine/ cli/        앱·엔진·CLI 코드(저장소에서 추적 중인 파일 + 무시되지 않은 새 파일)
 //   runtime/node.exe         이 PC의 Node 실행 파일(버전은 manifest에)
 //   runtime/shotcut/         Shotcut 설치 폴더 전체(ffmpeg·ffprobe·melt와 그 DLL·MLT 플러그인 — 라이선스 파일 포함)
@@ -24,29 +25,54 @@ const CODE_DIRS = ['app', 'engine', 'cli'];
 const TOP_FILES = ['package.json', 'THIRD_PARTY_NOTICES.md', '사용설명서.md'];
 const EXCLUDE = [/^app\/bin\/.*\.exe$/i];
 export const APP_EXE = '뉴스 편집기.exe';
-export const FALLBACK_BAT = '문제 해결 - 브라우저로 열기.bat';
+export const FALLBACK_BAT = 'support/브라우저로 열기(문제 해결).bat';
+const LAUNCHER_DIR = path.join(REPO, 'tools', 'launcher');
+const WEBVIEW2 = path.join(LAUNCHER_DIR, 'webview2');
+export const WEBVIEW2_FILES = ['Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll'];
 
-// 실행 파일 만들기: Windows에 들어 있는 .NET Framework 4 컴파일러(csc.exe)로 tools/launcher/NewsEditor.cs를 컴파일(아이콘 포함)
+// 실행 파일 만들기: Windows에 들어 있는 .NET Framework 4 컴파일러(csc.exe)로 tools/launcher/*.cs를 컴파일(아이콘·매니페스트 포함)
 export function findCsc(windir = process.env.WINDIR || 'C:\\Windows') {
   return ['Framework64', 'Framework'].map((d) => path.join(windir, 'Microsoft.NET', d, 'v4.0.30319', 'csc.exe')).find((p) => fs.existsSync(p)) || null;
 }
-export function compileLauncher(outFile) {
-  const csc = findCsc();
-  if (!csc) throw new Error('.NET Framework 컴파일러(csc.exe)를 찾지 못해 실행 파일을 만들 수 없습니다.');
-  const tmpOut = path.join(path.dirname(outFile), 'NewsEditor.build.exe'); // csc에 한글 출력 이름을 주지 않는다
+function csc(outFile, sources, extra = []) {
+  const exe = findCsc();
+  if (!exe) throw new Error('.NET Framework 컴파일러(csc.exe)를 찾지 못해 실행 파일을 만들 수 없습니다.');
+  const tmpOut = path.join(path.dirname(outFile), `build-${process.pid}.exe`); // csc에 한글 출력 이름을 주지 않는다
   try {
-    execFileSync(csc, ['-nologo', '-target:winexe', '-codepage:65001', '-optimize', `-win32icon:${path.join(REPO, 'app', 'public', 'icon.ico')}`,
-      '-r:System.Windows.Forms.dll', `-out:${tmpOut}`, path.join(REPO, 'tools', 'launcher', 'NewsEditor.cs')], { windowsHide: true, stdio: 'pipe' });
-  } catch (e) { throw new Error(`실행 파일을 컴파일하지 못했습니다: ${String(e.stdout || e.message).slice(0, 600)}`); }
+    execFileSync(exe, ['-nologo', '-target:winexe', '-platform:x64', '-codepage:65001', '-optimize',
+      `-win32icon:${path.join(REPO, 'app', 'public', 'icon.ico')}`, `-win32manifest:${path.join(LAUNCHER_DIR, 'app.manifest')}`,
+      '-r:System.Windows.Forms.dll', '-r:System.Drawing.dll', ...extra, `-out:${tmpOut}`, ...sources.map((x) => path.join(LAUNCHER_DIR, x))], { windowsHide: true, stdio: 'pipe', maxBuffer: 16 << 20 });
+  } catch (e) { fs.rmSync(tmpOut, { force: true }); throw new Error(`실행 파일을 컴파일하지 못했습니다: ${String(e.stdout || e.message).slice(0, 800)}`); }
   fs.renameSync(tmpOut, outFile);
 }
+// 프로그램(자체 창) + 옆에 둘 WebView2 SDK 파일·라이선스
+export function compileLauncher(outFile) {
+  csc(outFile, ['NewsEditor.cs', 'Common.cs'], WEBVIEW2_FILES.slice(0, 2).map((d) => `-r:${path.join(WEBVIEW2, d)}`));
+  const dir = path.dirname(outFile);
+  for (const d of WEBVIEW2_FILES) fs.copyFileSync(path.join(WEBVIEW2, d), path.join(dir, d));
+  fs.mkdirSync(path.join(dir, 'licenses'), { recursive: true });
+  fs.copyFileSync(path.join(WEBVIEW2, 'LICENSE.txt'), path.join(dir, 'licenses', 'WebView2-LICENSE.txt'));
+  fs.copyFileSync(path.join(WEBVIEW2, 'NOTICE.txt'), path.join(dir, 'licenses', 'WebView2-NOTICE.txt'));
+}
+// 설치 파일: 프로그램 폴더 전체를 zip으로 묶어 설치 프로그램 안에 넣는다
+export function buildInstaller(dest, outFile) {
+  const zip = path.join(path.dirname(outFile), `payload-${process.pid}.zip`);
+  fs.rmSync(zip, { force: true });
+  try {
+    const ps = `Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::CreateFromDirectory('${dest.replace(/'/g, "''")}', '${zip.replace(/'/g, "''")}', [IO.Compression.CompressionLevel]::Optimal, $false)`;
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, stdio: 'pipe' });
+    csc(outFile, ['Setup.cs', 'Common.cs'], ['-r:System.IO.Compression.dll', '-r:System.IO.Compression.FileSystem.dll', `-resource:${zip},payload.zip`]);
+  } finally { fs.rmSync(zip, { force: true }); }
+}
+export const installerName = (version, commit) => `뉴스 편집기 설치 ${version}-${commit.slice(0, 7)}.exe`;
 
 export function parseArgs(argv) {
-  const o = { out: path.join(REPO, 'dist'), shotcut: null, node: process.execPath, name: null, verify: false, exe: true };
+  const o = { out: path.join(REPO, 'dist'), shotcut: null, node: process.execPath, name: null, verify: false, exe: true, installer: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--verify') o.verify = true;
     else if (a === '--no-exe') o.exe = false;
+    else if (a === '--installer') o.installer = true;
     else if (['--out', '--shotcut', '--node', '--name'].includes(a)) o[a.slice(2)] = argv[++i];
     else throw new Error(`알 수 없는 인수: ${a}`);
   }
@@ -88,7 +114,7 @@ export function launcherText() {
     '@echo off',
     'chcp 65001 >nul',
     'title News Editor',
-    'set "ROOT=%~dp0"',
+    'set "ROOT=%~dp0..\\"',
     'set "SHOTCUT_DIR=%ROOT%runtime\\shotcut"',
     'set "NRS_FFMPEG=%SHOTCUT_DIR%\\ffmpeg.exe"',
     'set "NRS_FFPROBE=%SHOTCUT_DIR%\\ffprobe.exe"',
@@ -103,17 +129,17 @@ export function launcherText() {
 
 function readmeText(m) {
   return [
-    '뉴스 원본 편집기 — Windows 휴대용 배포본',
+    '뉴스 편집기 — Windows 배포본',
     '',
     `버전 ${m.version} · 커밋 ${m.git_commit}${m.git_dirty ? ' (커밋 안 된 변경 포함)' : ''} · 만든 때 ${m.built_at}`,
     '',
-    '실행: 이 폴더의 "뉴스 편집기.exe"를 두 번 누르면 독립된 프로그램 창이 뜹니다(Windows에 들어 있는 Edge로 그림 — 따로 설치할 것 없음).',
+    '설치: "뉴스 편집기 설치 …exe"를 실행하면 이 사용자에게 설치되고(관리자 권한 필요 없음) 바탕 화면·시작 메뉴에 아이콘이 생깁니다.',
+    '      제거는 Windows 설정 → 앱 → 설치된 앱 → 뉴스 편집기.',
+    '실행: "뉴스 편집기.exe" — 자체 프로그램 창이 뜹니다(브라우저·터미널 창 없음). 처음 실행 때 바탕 화면 아이콘이 없으면 만듭니다.',
     '      창을 닫으면 프로그램이 꺼집니다. 작업을 이어 하려면 화면의 \'종료\' 버튼으로 저장 여부를 고른 뒤 끄세요.',
-    '      바탕 화면·작업 표시줄에 두려면 "뉴스 편집기.exe"를 오른쪽 클릭 → 바로 가기 만들기(또는 실행 중 작업 표시줄 아이콘 → 고정).',
     '      처음 실행할 때 Windows가 "PC 보호" 창을 띄우면(서명 없는 프로그램) "추가 정보" → "실행"을 누르세요.',
-    '문제가 있을 때: "문제 해결 - 브라우저로 열기.bat"은 서버 창(로그)을 보이고 기본 브라우저로 엽니다.',
-    '      실행 파일의 로그는 %LOCALAPPDATA%\\NewsEditor\\logs\\app.log 에 남습니다.',
-    '설치: 필요 없습니다. 폴더 전체를 원하는 곳(예: C:\\NewsEditor)에 복사하세요. 경로에 한글·공백이 있어도 됩니다.',
+    '      화면은 Windows에 들어 있는 Microsoft Edge WebView2 런타임으로 그립니다(Windows 11 기본 포함). 없으면 Edge 앱 창으로 엽니다.',
+    '문제가 있을 때: 로그는 %LOCALAPPDATA%\\NewsEditor\\logs\\app.log. "support\\브라우저로 열기(문제 해결).bat"은 엔진 창(로그)을 보이고 기본 브라우저로 엽니다.',
     '      Node.js·Shotcut을 따로 설치하지 않아도 됩니다(runtime 폴더에 들어 있음).',
     '데이터: 설정·복구 작업 목록·미리보기 캐시는 %LOCALAPPDATA%\\NewsEditor 에 저장됩니다(배포본 폴더를 바꿔도 이어짐).',
     '네트워크: 쓰지 않습니다. 미디어를 외부로 보내지 않습니다. 원본 파일은 읽기만 합니다.',
@@ -153,6 +179,7 @@ export async function buildPackage(opts) {
     fs.mkdirSync(path.join(tmp, 'runtime'), { recursive: true });
     fs.copyFileSync(nodeExe, path.join(tmp, 'runtime', 'node.exe'));
     fs.cpSync(shotcut, path.join(tmp, 'runtime', 'shotcut'), { recursive: true });
+    fs.mkdirSync(path.dirname(path.join(tmp, FALLBACK_BAT)), { recursive: true });
     fs.writeFileSync(path.join(tmp, FALLBACK_BAT), launcherText());
     if (opts.exe !== false) compileLauncher(path.join(tmp, APP_EXE));
     const manifest = {
@@ -226,6 +253,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (opts.verify) {
       const v = await verifyPackage(dest);
       console.log(`확인: manifest 해시 ${v.files}개 일치 · 포함된 node로 서버 실행 · 엔진 ${v.engine.shotcutDir}`);
+    }
+    if (opts.installer) {
+      const t2 = Date.now();
+      const out = path.join(path.dirname(dest), installerName(manifest.version, manifest.git_commit));
+      buildInstaller(dest, out);
+      console.log(`설치 파일: ${out} · ${(fs.statSync(out).size / 1048576).toFixed(0)}MB · ${((Date.now() - t2) / 1000).toFixed(1)}초`);
     }
   } catch (e) {
     console.error(`배포본을 만들지 못했습니다: ${e.message}`);

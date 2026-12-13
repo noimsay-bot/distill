@@ -2328,6 +2328,8 @@ const busy = () => (S.job && !S.job.finished) || (M.want && !['done', 'failed'].
 addEventListener('beforeunload', (e) => { if (!exited && (S.workspace?.dirty || busy())) { e.preventDefault(); e.returnValue = ''; } });
 // 앱 창 연결(D-152): 열어 두는 동안 창이 살아 있는 것. 앱 모드에서는 연결이 모두 끊기면 서버가 끝난다
 try { new EventSource('/api/window'); } catch { /* 오래된 브라우저 */ }
+// 프로그램 창(뉴스 편집기.exe, D-153)이 닫기 전에 묻는다: 'busy' = 렌더·출력 중, 'dirty' = 저장 안 한 복구 작업
+window.nrsCloseCheck = () => (exited ? '' : busy() ? 'busy' : S.workspace?.dirty ? 'dirty' : '');
 
 // 종료: 작업을 저장하면 다음 실행에 이어서, 저장하지 않으면 불러온 파일·설정을 모두 초기화하고 서버를 끈다
 let exited = false;

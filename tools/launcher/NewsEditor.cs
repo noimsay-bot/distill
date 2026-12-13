@@ -1,19 +1,25 @@
-// 뉴스 편집기 실행 파일(D-152) — 배포본 맨 위의 '뉴스 편집기.exe'.
-// 하는 일:
-//  1) 이미 실행 중이면 그 창을 앞으로 가져오고 끝낸다(한 번에 하나).
-//  2) 이 프로세스를 '작업 개체(Job)'에 넣는다 — 이 실행 파일이 끝나면(정상·강제 종료 모두) 서버(node)·ffmpeg·앱 창(Edge)이 함께 정리된다.
-//  3) 포함된 node로 서버를 콘솔 창 없이 앱 모드(--app)로 띄운다. 서버가 독립된 앱 창을 열고, 창을 닫으면 서버가 끝난다.
-//  4) 서버 출력은 %LOCALAPPDATA%\NewsEditor\logs\app.log에 남긴다(지난번 것은 app.prev.log). 시작에 실패하면 로그 끝부분을 보여 준다.
-// 빌드: tools/package.mjs가 Windows에 들어 있는 .NET Framework 컴파일러(csc.exe)로 만든다 — 새로 받을 것이 없다.
+// 뉴스 편집기(D-153) — 자체 창 프로그램. 배포본·설치 폴더의 '뉴스 편집기.exe'.
+//  - 화면은 이 프로그램 창 안에 WebView2(Windows에 들어 있는 Microsoft Edge WebView2 런타임)로 그린다. 브라우저 창·주소창·메뉴가 없다.
+//  - 편집 엔진(포함된 node + 서버)은 창 없이 뒤에서 돈다. 이 프로그램이 끝나면(정상·강제 모두) 작업 개체(Job)가 엔진·ffmpeg까지 함께 끝낸다.
+//  - 한 번에 하나: 다시 실행하면 떠 있는 창을 앞으로.
+//  - 닫기(X): 저장 안 한 복구 작업이나 렌더·출력 중이면 먼저 묻는다. 화면의 '종료'는 그대로 닫힌다.
+//  - 처음 실행할 때 바탕 화면 아이콘이 없으면 만든다(설치 파일로 설치했으면 설치 때 이미 만듦).
+//  - WebView2 런타임이 없는 PC: 알린 뒤 Edge·Chrome 앱 창(서버 --app)으로 연다.
+// 엔진 출력은 %LOCALAPPDATA%\NewsEditor\logs\app.log(지난번 것 app.prev.log).
+// 빌드: tools/package.mjs가 Windows의 .NET Framework 4 컴파일러(csc.exe)로 Common.cs와 함께 컴파일(아이콘·WebView2 DLL 참조).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("뉴스 편집기")]
 [assembly: AssemblyProduct("뉴스 편집기")]
@@ -21,14 +27,11 @@ using System.Windows.Forms;
 [assembly: AssemblyVersion("0.1.0.0")]
 [assembly: AssemblyFileVersion("0.1.0.0")]
 
-static class NewsEditorLauncher {
-  const string AppTitle = "뉴스 편집기";
-
+static class NewsEditorApp {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attrs, string name);
   [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref JobExtendedLimit info, int size);
   [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
   [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
-
   [StructLayout(LayoutKind.Sequential)]
   struct JobBasicLimit {
     public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
@@ -38,133 +41,264 @@ static class NewsEditorLauncher {
     public UIntPtr Affinity;
     public uint PriorityClass, SchedulingClass;
   }
-  [StructLayout(LayoutKind.Sequential)]
-  struct IoCounters { public ulong a, b, c, d, e, f; }
+  [StructLayout(LayoutKind.Sequential)] struct IoCounters { public ulong a, b, c, d, e, f; }
   [StructLayout(LayoutKind.Sequential)]
   struct JobExtendedLimit {
     public JobBasicLimit Basic;
     public IoCounters Io;
     public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
   }
-
   delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 
-  // 앱 창(Edge·Chrome 앱 모드 창: 클래스 Chrome_WidgetWin_1, 제목 = 화면 제목 '뉴스 편집기')
-  static IntPtr FindAppWindow() {
+  public static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
+  public static readonly string ExePath = Assembly.GetExecutingAssembly().Location;
+  public static string DataDir { get { return Install.DataDir; } }
+
+  // 이 프로그램(같은 실행 파일)의 창
+  static IntPtr FindOwnWindow() {
     IntPtr found = IntPtr.Zero;
+    int me = Process.GetCurrentProcess().Id;
     EnumWindows((h, l) => {
       if (!IsWindowVisible(h)) return true;
-      var cls = new StringBuilder(64); GetClassName(h, cls, cls.Capacity);
-      if (cls.ToString() != "Chrome_WidgetWin_1") return true;
-      var title = new StringBuilder(256); GetWindowText(h, title, title.Capacity);
-      if (!title.ToString().StartsWith(AppTitle)) return true;
-      found = h; return false;
+      var t = new StringBuilder(256); GetWindowText(h, t, t.Capacity);
+      if (!t.ToString().StartsWith(Install.AppName)) return true;
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      if (pid == me) return true;
+      try {
+        if (String.Equals(Process.GetProcessById((int)pid).MainModule.FileName, ExePath, StringComparison.OrdinalIgnoreCase)) { found = h; return false; }
+      } catch { }
+      return true;
     }, IntPtr.Zero);
     return found;
   }
 
-  static readonly object LogLock = new object();
-  static StreamWriter log;
-  static readonly Queue<string> tail = new Queue<string>();
-  static void Log(string line) {
-    if (line == null) return;
-    lock (LogLock) {
-      try { log.WriteLine(line); log.Flush(); } catch { }
-      tail.Enqueue(line); while (tail.Count > 20) tail.Dequeue();
-    }
-  }
-
   [STAThread]
-  static int Main() {
+  static int Main(string[] args) {
+    Application.EnableVisualStyles();
+    Application.SetCompatibleTextRenderingDefault(false);
+    Trace("main");
     bool first;
-    using (var mutex = new Mutex(true, @"Local\NewsEditor.App", out first)) {
+    using (var mutex = new Mutex(true, Install.MutexName, out first)) {
+      Trace("mutex first=" + first);
       if (!first) {
-        // 이미 실행 중: 창이 뜰 때까지 조금 기다렸다가 앞으로
         for (int i = 0; i < 40; i++) {
-          var h = FindAppWindow();
+          var h = FindOwnWindow();
           if (h != IntPtr.Zero) { if (IsIconic(h)) ShowWindow(h, 9); SetForegroundWindow(h); return 0; }
           Thread.Sleep(250);
         }
         return 0;
       }
-      return Run();
+      foreach (var need in new[] { Path.Combine(Root, @"runtime\node.exe"), Path.Combine(Root, @"app\server.mjs"), Path.Combine(Root, @"runtime\shotcut\ffmpeg.exe") }) {
+        if (!File.Exists(need)) { Fail("필요한 파일이 없습니다:\n" + need + "\n\n다시 설치하세요."); return 1; }
+      }
+      // 이 프로세스가 끝나면 엔진(node)·ffmpeg·WebView2를 모두 끝내는 작업 개체
+      IntPtr job = CreateJobObject(IntPtr.Zero, null);
+      if (job != IntPtr.Zero) {
+        var info = new JobExtendedLimit();
+        info.Basic.LimitFlags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        SetInformationJobObject(job, 9, ref info, Marshal.SizeOf(typeof(JobExtendedLimit)));
+        AssignProcessToJobObject(job, GetCurrentProcess());
+      }
+      Trace("job");
+      EnsureDesktopShortcut();
+      Trace("shortcut");
+      string wv = null;
+      try { wv = CoreWebView2Environment.GetAvailableBrowserVersionString(); } catch { }
+      if (String.IsNullOrEmpty(wv)) {
+        MessageBox.Show("이 PC에 Microsoft Edge WebView2 런타임이 없어 프로그램 창을 만들 수 없습니다.\nEdge 앱 창으로 엽니다(Windows 업데이트나 IT 부서를 통해 WebView2 런타임을 설치하면 프로그램 창으로 열립니다).",
+          Install.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return Engine.RunBlocking("--app");
+      }
+      Trace("webview2 " + wv);
+      var form = new MainForm();
+      Application.Run(form);
+      return form.ExitCode;
     }
   }
 
-  static int Run() {
-    string root = AppDomain.CurrentDomain.BaseDirectory;
-    string node = Path.Combine(root, @"runtime\node.exe");
-    string appDir = Path.Combine(root, "app");
-    string shotcut = Path.Combine(root, @"runtime\shotcut");
-    foreach (var need in new[] { node, Path.Combine(appDir, "server.mjs"), Path.Combine(shotcut, "ffmpeg.exe") }) {
-      if (!File.Exists(need)) {
-        MessageBox.Show("필요한 파일이 없습니다:\n" + need + "\n\n배포본 폴더 전체를 복사했는지 확인하세요.", AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
-        return 1;
-      }
-    }
+  // 시작 단계 기록 — 진단용 빌드(-define:LAUNCHTRACE)에만 들어간다
+  [Conditional("LAUNCHTRACE")]
+  public static void Trace(string step) { try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "newseditor-trace.txt"), DateTime.Now.ToString("HH:mm:ss.fff") + " " + step + "\r\n"); } catch { } }
 
-    // 이 실행 파일이 끝나면 딸린 프로세스(서버·ffmpeg·앱 창)를 모두 끝내는 작업 개체
-    IntPtr job = CreateJobObject(IntPtr.Zero, null);
-    if (job != IntPtr.Zero) {
-      var info = new JobExtendedLimit();
-      info.Basic.LimitFlags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-      SetInformationJobObject(job, 9, ref info, Marshal.SizeOf(typeof(JobExtendedLimit)));
-      AssignProcessToJobObject(job, GetCurrentProcess());
-    }
+  public static void Fail(string msg) { MessageBox.Show(msg, Install.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error); }
 
-    // 데이터 폴더 규칙은 서버(paths.mjs)와 같다: %LOCALAPPDATA%\NewsEditor
-    string lad = Environment.GetEnvironmentVariable("LOCALAPPDATA");
-    if (String.IsNullOrEmpty(lad)) lad = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-    string logDir = Path.Combine(lad, @"NewsEditor\logs");
+  // 바탕 화면 아이콘: 처음 한 번(지운 뒤에는 다시 만들지 않음). 설치 파일로 설치했으면 설치 때 만들었다
+  static void EnsureDesktopShortcut() {
+    try {
+      string flag = Path.Combine(DataDir, "desktop-shortcut.txt");
+      if (File.Exists(flag) || File.Exists(Install.DesktopLink)) return;
+      Install.CreateShortcut(Install.DesktopLink, ExePath, "", "뉴스 편집기 — 방송 취재 원본 컷편집·복구");
+      Directory.CreateDirectory(DataDir);
+      File.WriteAllText(flag, Install.DesktopLink + "\r\n");
+    } catch { }
+  }
+
+}
+
+// 편집 엔진(포함된 node + 서버): 창 없이, 출력은 로그 파일로
+static class Engine {
+  static readonly object LogLock = new object();
+  static StreamWriter log;
+  static readonly Queue<string> tail = new Queue<string>();
+  public static string LogPath;
+  public static Process Proc;
+  public static event Action<string> Ready;   // 화면 주소
+  public static event Action<int> Exited;
+
+  public static void Log(string line) {
+    if (line == null) return;
+    lock (LogLock) {
+      try { log.WriteLine(line); log.Flush(); } catch { }
+      tail.Enqueue(line); while (tail.Count > 20) tail.Dequeue();
+    }
+    if (line.StartsWith("NRS_READY ")) { var h = Ready; if (h != null) h(line.Substring(10).Trim()); }
+  }
+  public static string Tail() { lock (LogLock) return String.Join("\n", tail.ToArray()); }
+
+  public static void Start(string mode) {
+    string logDir = Path.Combine(NewsEditorApp.DataDir, "logs");
     Directory.CreateDirectory(logDir);
-    string logPath = Path.Combine(logDir, "app.log");
-    try { if (File.Exists(logPath)) File.Copy(logPath, Path.Combine(logDir, "app.prev.log"), true); } catch { }
-    log = new StreamWriter(logPath, false, new UTF8Encoding(false));
-    Log("[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] 시작: " + root);
-
-    var psi = new ProcessStartInfo(node, "server.mjs --app") {
-      WorkingDirectory = appDir, UseShellExecute = false, CreateNoWindow = true,
+    LogPath = Path.Combine(logDir, "app.log");
+    try { if (File.Exists(LogPath)) File.Copy(LogPath, Path.Combine(logDir, "app.prev.log"), true); } catch { }
+    log = new StreamWriter(LogPath, false, new UTF8Encoding(false));
+    Log("[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] 시작: " + NewsEditorApp.Root);
+    string shotcut = Path.Combine(NewsEditorApp.Root, @"runtime\shotcut");
+    var psi = new ProcessStartInfo(Path.Combine(NewsEditorApp.Root, @"runtime\node.exe"), "server.mjs " + mode) {
+      WorkingDirectory = Path.Combine(NewsEditorApp.Root, "app"), UseShellExecute = false, CreateNoWindow = true,
       RedirectStandardOutput = true, RedirectStandardError = true,
       StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
     };
     psi.EnvironmentVariables["SHOTCUT_DIR"] = shotcut;
     psi.EnvironmentVariables["NRS_FFMPEG"] = Path.Combine(shotcut, "ffmpeg.exe");
     psi.EnvironmentVariables["NRS_FFPROBE"] = Path.Combine(shotcut, "ffprobe.exe");
+    Proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
+    Proc.OutputDataReceived += (s, e) => Log(e.Data);
+    Proc.ErrorDataReceived += (s, e) => Log(e.Data);
+    Proc.Exited += (s, e) => {
+      int code = 0; try { code = Proc.ExitCode; } catch { }
+      Log("[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] 엔진 끝남(코드 " + code + ")");
+      var h = Exited; if (h != null) h(code);
+    };
+    Proc.Start();
+    Proc.BeginOutputReadLine();
+    Proc.BeginErrorReadLine();
+  }
 
-    var started = DateTime.Now;
-    Process server;
-    try { server = Process.Start(psi); }
-    catch (Exception e) {
-      MessageBox.Show("서버를 시작하지 못했습니다:\n" + e.Message, AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
-      return 1;
-    }
-    server.OutputDataReceived += (s, e) => Log(e.Data);
-    server.ErrorDataReceived += (s, e) => Log(e.Data);
-    server.BeginOutputReadLine();
-    server.BeginErrorReadLine();
-    server.WaitForExit();
-    Log("[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] 서버 끝남(코드 " + server.ExitCode + ")");
+  // WebView2가 없을 때: 서버가 Edge·Chrome 앱 창을 열고, 창이 닫히면 끝난다
+  public static int RunBlocking(string mode) {
+    try { Start(mode); } catch (Exception e) { NewsEditorApp.Fail("편집 엔진을 시작하지 못했습니다:\n" + e.Message); return 1; }
+    Proc.WaitForExit();
+    return Proc.ExitCode;
+  }
+}
 
-    // 코드 3: 이 앱 서버가 이미 떠 있어(.bat 등으로 켠 것) 그 서버로 창만 열었다 — 창이 닫힐 때까지 기다린다(끝나면 창이 같이 닫히므로)
-    if (server.ExitCode == 3) {
-      for (int i = 0; i < 80 && FindAppWindow() == IntPtr.Zero; i++) Thread.Sleep(250);
-      while (FindAppWindow() != IntPtr.Zero) Thread.Sleep(1000);
-      lock (LogLock) { try { log.Close(); } catch { } }
-      return 0;
+class MainForm : Form {
+  [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
+  static readonly Color Bg = Color.FromArgb(10, 16, 26);
+  readonly WebView2 web = new WebView2();
+  readonly Label splash = new Label();
+  readonly DateTime started = DateTime.Now;
+  bool allowClose, pageReady;
+  public int ExitCode;
+
+  public MainForm() {
+    Text = Install.AppName;
+    try { Icon = Icon.ExtractAssociatedIcon(NewsEditorApp.ExePath); } catch { }
+    BackColor = Bg;
+    MinimumSize = new Size(1100, 700);
+    StartPosition = FormStartPosition.CenterScreen;
+    Size = new Size(1600, 950);
+    WindowState = FormWindowState.Maximized;
+    splash.Dock = DockStyle.Fill;
+    splash.TextAlign = ContentAlignment.MiddleCenter;
+    splash.ForeColor = Color.FromArgb(150, 165, 190);
+    splash.Font = new Font("Malgun Gothic", 12f);
+    splash.Text = "뉴스 편집기를 여는 중…";
+    web.Dock = DockStyle.Fill;
+    web.DefaultBackgroundColor = Bg;
+    web.Visible = false;
+    Controls.Add(web);
+    Controls.Add(splash);
+  }
+
+  protected override void OnHandleCreated(EventArgs e) {
+    base.OnHandleCreated(e);
+    int on = 1; // 어두운 제목줄(Windows 10 20H1 이후)
+    try { DwmSetWindowAttribute(Handle, 20, ref on, 4); } catch { }
+  }
+
+  protected override async void OnShown(EventArgs e) {
+    base.OnShown(e);
+    Engine.Ready += (url) => BeginInvoke(new Action(() => Navigate(url)));
+    Engine.Exited += (code) => BeginInvoke(new Action(() => EngineExited(code)));
+    try { Engine.Start("--embedded"); }
+    catch (Exception ex) { NewsEditorApp.Fail("편집 엔진을 시작하지 못했습니다:\n" + ex.Message); ExitCode = 1; allowClose = true; Close(); return; }
+    try {
+      var opts = new CoreWebView2EnvironmentOptions("--disable-features=msSmartScreenProtection,Translate --no-first-run");
+      var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(NewsEditorApp.DataDir, "webview"), opts);
+      await web.EnsureCoreWebView2Async(env);
+      var c = web.CoreWebView2;
+      var s = c.Settings;
+      s.AreDevToolsEnabled = false;
+      s.IsStatusBarEnabled = false;
+      s.AreBrowserAcceleratorKeysEnabled = false; // F5·Ctrl+R(새로 고침)·Ctrl+F·Ctrl+P 같은 브라우저 단축키 끔 — 편집 단축키는 화면이 받음
+      s.IsZoomControlEnabled = false;
+      s.IsPinchZoomEnabled = false;
+      s.IsSwipeNavigationEnabled = false;
+      s.IsGeneralAutofillEnabled = false;
+      s.IsPasswordAutosaveEnabled = false;
+      c.DocumentTitleChanged += (o, a) => { Text = Install.AppName; };
+      c.WindowCloseRequested += (o, a) => { allowClose = true; Close(); };            // 화면의 '종료'
+      c.NewWindowRequested += (o, a) => { a.Handled = true; };                          // 새 창 열지 않음
+      c.ContextMenuRequested += (o, a) => { if (!a.ContextMenuTarget.IsEditable) a.Handled = true; }; // 글 칸에서만 복사·붙여넣기 메뉴
+      c.ProcessFailed += (o, a) => { if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited || a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) try { c.Reload(); } catch { } };
+      c.NavigationCompleted += (o, a) => { if (a.IsSuccess) { pageReady = true; splash.Visible = false; web.Visible = true; } };
+      if (pendingUrl != null) web.CoreWebView2.Navigate(pendingUrl);
+    } catch (Exception ex) {
+      NewsEditorApp.Fail("화면을 만들지 못했습니다(WebView2):\n" + ex.Message + "\n\n로그: " + Engine.LogPath);
+      ExitCode = 1; allowClose = true; Close();
     }
-    if (server.ExitCode != 0) {
-      string last; lock (LogLock) last = String.Join("\n", tail.ToArray());
-      MessageBox.Show("뉴스 편집기가 " + ((DateTime.Now - started).TotalSeconds < 30 ? "시작하지 못했습니다" : "예기치 않게 끝났습니다") + ".\n\n" + last + "\n\n로그: " + logPath,
-        AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
-    }
-    lock (LogLock) { try { log.Close(); } catch { } }
-    return server.ExitCode;
+  }
+
+  string pendingUrl;
+  void Navigate(string url) {
+    pendingUrl = url;
+    if (web.CoreWebView2 != null) web.CoreWebView2.Navigate(url);
+  }
+
+  void EngineExited(int code) {
+    if (allowClose) return;
+    // 화면의 '종료'로 엔진이 먼저 끝난 경우(코드 0)는 조용히 닫는다
+    if (code != 0) NewsEditorApp.Fail("편집 엔진이 " + ((DateTime.Now - started).TotalSeconds < 30 ? "시작하지 못했습니다" : "예기치 않게 끝났습니다") + ".\n\n" + Engine.Tail() + "\n\n로그: " + Engine.LogPath);
+    ExitCode = code; allowClose = true; Close();
+  }
+
+  bool asking;
+  protected override async void OnFormClosing(FormClosingEventArgs e) {
+    if (allowClose || !pageReady || web.CoreWebView2 == null) { base.OnFormClosing(e); return; }
+    e.Cancel = true;
+    if (asking) return;
+    asking = true;
+    string state = "";
+    try { state = await web.CoreWebView2.ExecuteScriptAsync("window.nrsCloseCheck ? window.nrsCloseCheck() : ''"); } catch { }
+    asking = false;
+    string msg = null;
+    if (state.Contains("busy")) msg = "렌더 또는 출력이 진행 중입니다. 닫으면 작업이 멈춥니다.\n그래도 닫을까요?";
+    else if (state.Contains("dirty")) msg = "저장하지 않은 복구 작업이 있습니다. 화면의 '종료'에서 저장할 수 있습니다.\n저장하지 않고 닫을까요?";
+    if (msg != null && MessageBox.Show(this, msg, Install.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+    allowClose = true;
+    Close();
+  }
+
+  protected override void OnFormClosed(FormClosedEventArgs e) {
+    base.OnFormClosed(e);
+    try { if (Engine.Proc != null && !Engine.Proc.HasExited) Engine.Proc.Kill(); } catch { }
   }
 }
