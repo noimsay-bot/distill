@@ -895,7 +895,7 @@
   // 이 타임라인은 영상 한 줄 + 클립 사이 빈틈 없음(늘 리플)이라, 빈틈을 남기는 동작(Delete, D)도 뒤를 당긴다.
   // 키는 e.code(자판 위치)로 본다 — 한글 입력 상태에서도 A·S·C가 그대로 듣는다.
   let msgTimer = 0;
-  const msg = (text) => { const el = $('seqMsg'); el.textContent = text; clearTimeout(msgTimer); msgTimer = setTimeout(() => (el.textContent = ''), 4000); };
+  const msg = (text, ms = 4000) => { const el = $('seqMsg'); el.textContent = text; clearTimeout(msgTimer); msgTimer = setTimeout(() => (el.textContent = ''), ms); };
   const lim = {
     minIn: (c) => c.restored?.range?.in ?? 0,
     maxOut: (c) => (c.restored?.range ? c.restored.range.out : c.frames || shotOf(c.name)?.frames || c.out + 1) - 1,
@@ -1087,6 +1087,42 @@
     goTl(p.start + p.cutIn);
     draw();
   };
+
+  // ---------------------------------------------------------------- SYNC/SK 모음(D-157)
+  // 서버가 샷마다 싱크/스케치를 판정하고(길이 20초 이상 + CH1 음성 = 싱크), 스케치는 앞·싱크는 뒤로 옮긴다. 하나라도 판정하지 못하면 옮기지 않는다
+  async function gatherClips() {
+    const btn = $('seqGather');
+    if (btn.disabled) return;
+    if (!Q.clips.length) return msg('타임라인에 클립이 없습니다.');
+    const label = btn.textContent, kinds = {}, bad = [];
+    btn.disabled = true;
+    try {
+      // 재는 동안 클립을 더 넣었으면 그 클립도 판정한 뒤에 모은다
+      for (;;) {
+        const names = [...new Set(Q.clips.map((c) => c.name))].filter((n) => !kinds[n]), n = names.length;
+        if (!n) break;
+        let done = 0;
+        await Promise.all(Array.from({ length: 3 }, async () => {
+          while (names.length) {
+            const name = names.shift();
+            try { kinds[name] = (await api('/api/sequence/clip-kind', { name })).kind; } catch (e) { bad.push(`${Q.clips.find((c) => c.name === name)?.label || name}: ${e.message}`); }
+            btn.textContent = `판정 중 ${++done}/${n}`;
+          }
+        }));
+        if (bad.length) return msg(`클립 ${bad.length}개를 판정하지 못해 옮기지 않았습니다 — ${bad[0]}`, 12000);
+      }
+      const r = O.gatherKinds(Q.clips, kinds), count = `스케치 ${r.sketch}개 · 싱크 ${r.sync}개`;
+      if (!r.moved && r.clips.every((c, i) => c.kind === Q.clips[i].kind)) return msg(`옮길 것이 없습니다(${count}).`);
+      stopPlay();
+      edit('gather', () => r.clips);
+      if (!r.moved) return msg(`순서는 그대로입니다(${count}).`);
+      // In~Out은 옮기기 전 자리라 지운다. 커서는 싱크가 시작하는 곳에
+      if (Q.tIn != null || Q.tOut != null) { Q.tIn = Q.tOut = null; saveIO(); }
+      goTl(r.sync ? r.at : 0);
+      msg(`${count}로 모았습니다.${r.sync && r.sketch ? ` 싱크는 ${tc(r.at)}부터(커서 자리).` : ''} Ctrl+Z 한 번에 되돌립니다.`, 10000);
+    } finally { btn.disabled = false; btn.textContent = label; }
+  }
+  $('seqGather').onclick = gatherClips;
 
   // 소스 모니터의 I~O를 타임라인에 놓을 클립으로
   function srcItems() {

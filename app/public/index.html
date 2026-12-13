@@ -206,6 +206,16 @@ body.mode-edit[data-mon="src"] #pMonitor, body.mode-edit:not([data-mon="src"]) #
 #pTools .tbtn:disabled { opacity: .35; cursor: default; }
 #pTools .tbtn.primary { color: #062320; background: #4fd1c5; border-color: #4fd1c5; font-weight: 700; }
 #pTools .tbtn.primary small { color: #0b3b36; }
+/* 자주 쓰는 자동 정리 두 개는 색으로 강조(D-157): 앞뒤 흔들림 = 주황, SYNC/SK 모음 = 파랑 */
+#pTools .tbtn.hue-shake { color: #2b1a02; background: #f0a030; border-color: #f0a030; font-weight: 700; }
+#pTools .tbtn.hue-shake:hover:not(:disabled) { color: #2b1a02; background: #f7b65a; }
+#pTools .tbtn.hue-gather { color: #061a33; background: #6ea8fe; border-color: #6ea8fe; font-weight: 700; }
+#pTools .tbtn.hue-gather:hover:not(:disabled) { color: #061a33; background: #93bfff; }
+#pTools .tbtn.hue-gather:disabled { opacity: .75; }
+/* 안내 글은 도구줄 바로 아래에 띄운다 — 줄 안에 두면 창이 좁을 때 눌려 읽을 수 없었다(D-157) */
+#gBot { position: relative; }
+#seqMsg { position: absolute; z-index: 20; top: 42px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 92%; padding: 5px 12px; border: 1px solid #7a5c14; border-radius: 6px; background: #1d1808; color: #f0c040; pointer-events: none; }
+#seqMsg:empty { display: none; }
 #pTools .tsep { width: 1px; height: 18px; background: var(--separator); margin: 0 4px; flex: none; }
 #pTools .grow { flex: 1; }
 #pSeq, #pTimeline { border-radius: 0 0 0 8px; }
@@ -664,7 +674,8 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           <button class="tbtn only-edit" id="seqRedo" title="다시 실행 (Ctrl+Y)">↷ 다시</button>
           <button class="tbtn only-edit" id="seqEditMode" title="소스·복사한 클립을 넣는 방식: 끼워 넣기(뒤를 밂) / 덮어쓰기 (Insert 키)">끼워 넣기</button>
           <button class="tbtn only-edit" id="seqKeysBtn" title="EDIUS 단축키 목록">⌨ 단축키</button>
-          <button class="tbtn only-edit" id="seqShake" title="클립 앞뒤 흔들림 찾기 — 녹화 시작·멈춤 때 흔들린 부분을 잘라 내자고 제안합니다(수락해야 자릅니다)">〰 앞뒤 흔들림</button>
+          <button class="tbtn only-edit hue-shake" id="seqShake" title="클립 앞뒤 흔들림 찾기 — 녹화 시작·멈춤 때 흔들린 부분을 잘라 내자고 제안합니다(수락해야 자릅니다)">〰 앞뒤 흔들림</button>
+          <button class="tbtn only-edit hue-gather" id="seqGather" title="스케치는 앞으로, 싱크는 뒤로 모읍니다(각각의 순서는 그대로). 싱크 = 촬영 길이 20초 이상이고 CH1에 음성이 있는 클립. Ctrl+Z 한 번에 되돌립니다">SYNC/SK 모음</button>
           <button class="tbtn only-edit" id="seqMonQ" title="모니터 화질: 카메라 프록시(가벼움) / 원본(P2 카드 원본 AVC-Intra를 다시 압축하지 않고 그대로 — 선명하고 어느 프레임이든 바로 보임)">화질: 프록시</button>
           <span class="tsep only-edit"></span>
           <button class="tbtn only-edit primary" id="seqRestore" title="선택 클립을 복구 화면에서 열기">✦ 복구 열기</button>
@@ -677,10 +688,10 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           <button class="tbtn only-restore" id="rtPrev" title="이전 프레임 (←)">◀</button>
           <button class="tbtn only-restore" id="rtPlay" title="재생/정지 (Space)">▶ 재생</button>
           <button class="tbtn only-restore" id="rtNext" title="다음 프레임 (→)">▶</button>
-          <span class="small only-edit" id="seqMsg" style="margin-left:8px;color:#f0c040"></span>
+          <span class="small only-edit" id="seqMsg" role="status"></span>
           <span class="grow"></span>
           <span class="bigtc only-edit" id="seqTc" style="font-size:13px">00:00:00:00</span>
-          <span class="small muted only-edit" id="seqInfo">0개 · 00:00:00:00</span>
+          <span class="small muted only-edit" id="seqInfo" style="white-space:nowrap">0개 · 00:00:00:00</span>
           <span class="small muted only-restore" id="tlName">복구 클립</span>
           <span class="bigtc only-restore" id="tlTc" style="font-size:13px">--:--:--:--</span>
         </div>

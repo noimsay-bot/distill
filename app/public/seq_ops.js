@@ -171,5 +171,13 @@ window.SeqOps = (() => {
     }
     return n ? out : null;
   }
-  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims, clipsInSpan, deleteSelection, ioSpan, sliceRange };
+  // SYNC/SK 모음(D-157): 스케치는 앞, 싱크는 뒤로. 각 묶음 안의 순서는 그대로. kinds = { 샷 이름: 'sync' | 'sketch' }.
+  // 반환 { clips(새 배열, kind를 판정대로), at(싱크가 시작하는 프레임), sketch, sync(클립 수), moved(순서가 바뀌었는가) }
+  function gatherKinds(clips, kinds) {
+    const all = clips.map((c) => ({ ...c, kind: kinds[c.name] }));
+    const sketch = all.filter((c) => c.kind !== 'sync'), sync = all.filter((c) => c.kind === 'sync');
+    const out = [...sketch, ...sync];
+    return { clips: out, at: total(sketch), sketch: sketch.length, sync: sync.length, moved: out.some((c, i) => c !== all[i]) };
+  }
+  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims, clipsInSpan, deleteSelection, ioSpan, sliceRange, gatherKinds };
 })();
