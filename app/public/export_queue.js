@@ -59,6 +59,8 @@
       : `<b class="mono">${tc(r.in)} ~ ${tc(r.out)}</b> <span class="muted">길이 ${tc(r.out - r.in + 1)}${all.hasIO ? '' : ' · In·Out을 잡지 않아 타임라인 전체입니다'}</span>`;
     $('exqContent').value = $('content').value;
     $('exqReporter').value = $('reporter').value;
+    $('exqPool').checked = $('pool').checked;
+    $('exqReporter').disabled = $('pool').checked;
     const q = queuedNow();
     $('exqName').textContent = `${q ? q.name : freeName(clean(t.filename))}.mxf`;
     $('exqDir').textContent = t.outDir || '아직 고르지 않음';
@@ -69,10 +71,11 @@
   }
   const PHASE = { finalize: '마무리 중(오디오 트랙·타임코드)', verify: '검증 중', report: '보고서 쓰는 중' };
   const pct = () => (job && !job.finished && job.origin === 'range' ? job.percent ?? 0 : 0);
+  const eta = () => (job && !job.finished && job.origin === 'range' ? job.remaining_ms : null);
   // 확인 못 한 항목만 있으면 '다름'이 아니다(1초 안팎의 짧은 구간은 GOP 길이를 잴 수 없다)
   const verifyText = (v) => (v?.ok ? '검증 통과' : `<span class="warn">${!v || v.error ? '검증 못 함' : v.fails ? `프리셋과 다른 항목 ${v.fails}개` : `확인 못 한 항목 ${v.unknown}개(아주 짧은 구간은 GOP를 잴 수 없음)`} — 보고서 확인</span>`);
   function stateHtml(it) {
-    if (it.status === 'running') return `<span class="run">${batch?.phase === 'prepare' ? '준비 중' : PHASE[job?.phase] || `출력 중 ${pct()}%`}</span>`;
+    if (it.status === 'running') return `<span class="run">${batch?.phase === 'prepare' ? '준비 중' : PHASE[job?.phase] || `출력 중 ${pct()}% · ${etaText(eta())}`}</span>`;
     if (it.status === 'done') {
       const v = it.verify;
       return `<span class="badge ok">완료</span> ${Math.round(it.seconds || 0)}초 · ${verifyText(v)}`;
@@ -111,8 +114,9 @@
     $('exqStop').style.display = busy && !starting ? '' : 'none';
     $('exqBar').style.display = busy ? '' : 'none';
     const n = b?.items.length || 1, done = b ? b.items.filter((x) => !['waiting', 'running'].includes(x.status)).length : 0;
+    $('exqEta').textContent = !busy || !b || b.phase === 'prepare' ? '' : `${n > 1 ? `전체 ${n}개 중 ${done}개 끝남 · ` : ''}${etaText(b.remaining_ms)}`;
     $('exqBar').firstElementChild.style.width = `${((done + pct() / 100) / n) * 100}%`;
-    $('exportOpen').textContent = starting ? '내보내기 준비 중' : busy && b ? `내보내기 ${Math.min(n, b.index + 1)}/${n} · ${pct()}%` : '내보내기';
+    $('exportOpen').textContent = starting ? '내보내기 준비 중' : busy && b ? `내보내기 ${Math.min(n, b.index + 1)}/${n} · ${pct()}%${b.phase === 'prepare' ? '' : ` · ${etaText(b.remaining_ms)}`}` : '내보내기';
   }
   const render = () => { if (dlg.open) { renderNow(); renderList(); } else renderState(); };
 
@@ -209,8 +213,9 @@
   $('exqClear').onclick = () => { items = left(); save(); render(); };
   $('exqPick').onclick = async () => { await window.binPickOutDir(); if (dlg.open) renderNow(); };
   $('exqRules').onclick = () => { dlg.close(); window.setMode('export'); };
-  // 내용·취재기자는 내보내기 화면의 같은 칸과 하나다
+  // 내용·취재기자·풀취재는 내보내기 화면의 같은 칸과 하나다
   for (const [a, b] of [['exqContent', 'content'], ['exqReporter', 'reporter']]) $(a).addEventListener('input', () => { $(b).value = $(a).value; $(b).dispatchEvent(new Event('input')); renderNow(); });
+  $('exqPool').addEventListener('input', () => { $('pool').checked = $('exqPool').checked; $('pool').dispatchEvent(new Event('input')); renderNow(); });
   $('exqList').addEventListener('change', (e) => {
     const it = items.find((x) => x.id === e.target.closest('.exq-row')?.dataset.id);
     if (!it || !e.target.matches('[data-name]')) return;

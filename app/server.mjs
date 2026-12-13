@@ -28,6 +28,7 @@ import { createClipKindService } from './lib/clip_kind.mjs';
 import { hashGate } from './lib/restore_source.mjs';
 import { linkRestored, restoredPreview, restoredShot, shotsForSource } from './lib/restored_clip.mjs';
 import { createExportBatch } from './lib/export_batch.mjs';
+import { batchRemaining, createEta, exportRemaining, overheadMs } from './lib/eta.mjs';
 import { DEFAULT_PRESET, checkSupported, describePreset, ffmpegCaps, finalizeArgs, finalizeMxf, presetArgs, validatePreset, verifyExport } from './lib/export_preset.mjs';
 import { sha256File } from '../engine/hash.mjs';
 import { applyChannelState, basePlan, writeShotMlt, clipChannels, rangeTag } from './lib/shotxml.mjs';
@@ -70,6 +71,12 @@ const settings = {
   // DEVELOPMENT_SPEC: DeepFilterNet은 검증 전 기본 비활성. true일 때만 분석 후 미리 복구 렌더링
   voicePrecompute: false,
   ...loadSettings(),
+};
+
+// 지난 출력에서 잰 속도(프레임당 ms) — 예상 남은 시간에서 아직 시작하지 않은 단계를 어림할 때만 쓴다(D-160)
+const speeds = {
+  get: (kind) => settings.exportSpeed?.[kind],
+  set(kind, v) { settings.exportSpeed = { ...settings.exportSpeed, [kind]: v }; try { saveSettings(settings); } catch {} },
 };
 
 // ------------------------------------------------------------------ 상태
@@ -506,6 +513,9 @@ async function beginExport(source, body) {
   const saved = fs.statSync(source.path).mtimeMs > source.createdAt + 1000;
   const job = { target, origin: source.origin || 'timeline', percent: 0, finished: false, ok: false, savedInShotcut: saved, startedAt: Date.now(), preset: { id: preset.id, name: preset.name, desc: describePreset(preset) } };
   const project = source;
+  // 예상 남은 시간(D-160): 인코드는 지금 잰 속도로, 마무리·검증·보고서는 지난 출력에서 잰 시간으로
+  const speedKind = job.origin === 'restore' ? 'restore' : 'timeline';
+  job.clock = { eta: createEta({ total: project.total }), postPerFrame: speeds.get(speedKind)?.post };
   state.exportJob = job;
   // 영문 임시 파일로 출력한 뒤 한글 파일명으로 옮긴다.
   // 임시 파일 위치(D-088): 마무리(ffmpeg) 결과는 출력 폴더에 숨김 이름으로 — 최종 이름으로는 같은 폴더 안 이름 바꾸기만(다른 드라이브로 전체 복사 없음).
@@ -520,8 +530,9 @@ async function beginExport(source, body) {
   let lap = performance.now();
   const mark = (k) => { const now = performance.now(); job.timings_ms[k] = Math.round(now - lap); lap = now; };
   job.abort = new AbortController();
-  const done = exportXdcam(project.path, encoded, (p) => (job.percent = Math.min(99, p)), { args: presetArgs(preset), onSpawn: (p) => (job.proc = p) }).then(async (r) => {
+  const done = exportXdcam(project.path, encoded, (p, frame) => { job.percent = Math.min(99, p); job.clock.eta.update(frame); }, { args: presetArgs(preset), onSpawn: (p) => (job.proc = p) }).then(async (r) => {
     mark('encode');
+    job.clock.postStartedAt = Date.now();
     let ok = r.ok && !job.abort.signal.aborted;
     if (ok) {
       job.phase = 'finalize';
@@ -587,6 +598,7 @@ async function beginExport(source, body) {
     job.finished = true;
     job.ok = ok;
     job.percent = ok ? 100 : job.percent;
+    if (ok) speeds.set(speedKind, { encode: job.timings_ms.encode / project.total, post: (Date.now() - job.clock.postStartedAt) / project.total });
     if (!ok) job.log = r.log.slice(-3000);
     job.proc = undefined;
   }).catch((e) => { Object.assign(job, { finished: true, ok: false, phase: undefined, proc: undefined, log: e.message }); }); // 뜻밖의 파일 오류로 '출력 중'에 멈춰 있지 않게
@@ -641,14 +653,21 @@ function sendFileRange(req, res, file, type) {
 }
 // 복구 화면(/restore): engine/을 호출하는 API
 // 화면의 '종료'(작업 저장/초기화 뒤): 응답을 보낸 다음 서버를 끈다
-const restoreApi = createRestoreService({ workDir: DATA_DIR, getShot: (name) => state.lib?.shot(name) || null, onExit: () => setTimeout(() => process.exit(0), 100) });
+const restoreApi = createRestoreService({ workDir: DATA_DIR, speeds, getShot: (name) => state.lib?.shot(name) || null, onExit: () => setTimeout(() => process.exit(0), 100) });
 
 // 편집 타임라인의 앞뒤 흔들림 찾기(D-142). 화면이 구간을 기다리는 동안은 쉰다
 const edgeShake = createEdgeShakeService({ getShot: (name) => state.lib?.shot(name) || null, shotDir, quiet: () => screenQuiet(5000) });
 // 싱크/스케치 판정(D-157, 'SYNC/SK 모음')
 const clipKind = createClipKindService({ getShot: (name) => state.lib?.shot(name) || null, shotDir, ffmpeg: FFMPEG });
 
-const exportView = () => state.exportJob && { ...state.exportJob, proc: undefined, abort: undefined };
+const exportView = () => { const j = state.exportJob; return j && { ...j, proc: undefined, abort: undefined, clock: undefined, remaining_ms: j.finished ? null : exportRemaining(j.clock) }; };
+const batchView = () => {
+  const b = exportBatch.view();
+  if (!b || b.finished || b.phase === 'prepare') return b;
+  const j = state.exportJob, on = j && !j.finished && j.origin === 'range'
+    ? { elapsed_ms: Date.now() - j.startedAt, remaining_ms: exportRemaining(j.clock), per_frame_ms: j.clock.eta.perFrame(), overhead_ms: overheadMs(j.clock, j.startedAt) } : null;
+  return { ...b, remaining_ms: batchRemaining(b.items, on) };
+};
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -695,7 +714,7 @@ const server = http.createServer(async (req, res) => {
         job: state.job,
         project: state.project,
         exportJob: exportView(),
-        exportBatch: exportBatch.view(),
+        exportBatch: batchView(),
         engine: { shotcutDir: SHOTCUT_DIR, ok: fs.existsSync(MELT) },
         rules: RULES,
         voice: voiceStatus(),
@@ -705,7 +724,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, {
         job: state.job,
         exportJob: exportView(),
-        exportBatch: exportBatch.view(),
+        exportBatch: batchView(),
         analysis: state.job && !state.job.finished ? state.analysis : undefined,
         voice: voiceStatus(),
       });

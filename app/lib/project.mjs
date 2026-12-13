@@ -150,7 +150,18 @@ export const XDCAM_ARGS = [
   // width/height를 지정하면 melt가 끝에서 멈춘다(실측). 해상도는 프로젝트 프로파일(1920x1080)을 따른다.
 ];
 
-// melt로 출력. onProgress(percent) 호출, 완료 시 { ok, log } 반환. opts.args = 프리셋 인수(export_preset.mjs presetArgs, 없으면 XDCAM_ARGS)
+// melt의 진행 글을 읽는다. melt는 stderr에 한두 글자씩 끊어 쓰므로 조각을 이어 붙여 다 온 줄(\r로 끝남)만 본다(D-160 — 조각마다 찾으면 대부분 놓쳐 진행률이 몇십 초씩 멈췄다)
+export function meltProgress(onProgress) {
+  let tail = '';
+  return (text) => {
+    tail += text;
+    const m = [...tail.matchAll(/Current Frame:\s*(\d+), percentage:\s*(\d+)[\r\n]/g)].at(-1);
+    if (m) onProgress?.(Number(m[2]), Number(m[1]));
+    tail = tail.slice(m ? m.index + m[0].length : -200);
+  };
+}
+
+// melt로 출력. onProgress(percent, 처리한 프레임 수) 호출, 완료 시 { ok, log } 반환. opts.args = 프리셋 인수(export_preset.mjs presetArgs, 없으면 XDCAM_ARGS)
 export function exportXdcam(projectPath, target, onProgress, opts = {}) {
   return new Promise((resolve) => {
     const args = [
@@ -164,11 +175,11 @@ export function exportXdcam(projectPath, target, onProgress, opts = {}) {
     // stdin을 닫아야 한다: melt는 stdin에서 조작 키를 읽어서, 열려 있으면 끝에서 멈춘다.
     const p = spawn(MELT, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let log = '';
+    const readProgress = meltProgress(onProgress);
     const onData = (d) => {
       const s = d.toString();
       log = (log + s).slice(-20000);
-      const m = [...s.matchAll(/percentage:\s*(\d+)/g)].at(-1);
-      if (m) onProgress?.(Number(m[1]));
+      readProgress(s);
     };
     p.stdout.on('data', onData);
     p.stderr.on('data', onData);

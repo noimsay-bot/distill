@@ -1,6 +1,6 @@
 {
   "name": "distill",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "방송 취재 원본 복구·컷편집 도구 (비생성형, 오프라인)",
   "type": "module",

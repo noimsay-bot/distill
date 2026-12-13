@@ -44,6 +44,7 @@ export function createExportBatch({ targetOf, exists, prepare, run, busy = () =>
       cur = null;
       throw e;
     }
+    batch.items.forEach((it, i) => { it.frames = projects[i].total; }); // 예상 남은 시간(D-160)
     batch.phase = 'export';
     batch.done = work(batch, projects, body);
     return view();

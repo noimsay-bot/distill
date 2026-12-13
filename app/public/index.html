@@ -135,6 +135,7 @@ body.mode-edit[data-mon="src"] #pMonitor, body.mode-edit:not([data-mon="src"]) #
 .autobtn:hover { background: var(--pri-hover); }
 .autobtn:disabled { opacity: .5; cursor: default; }
 .autobtn .ico { font-size: 15px; }
+#reporter:disabled, #camera:disabled, #exqReporter:disabled { opacity: .4; } /* 풀취재(D-160)를 켜면 이름 칸은 쓰지 않는다 */
 /* D-141: 복구 화면 위쪽 = 채널 고르기 · 자동 복구 · 큰 옵션. 나머지는 '세부 설정' 하나에 접는다 */
 .autobtn.big { font-size: 16px; padding: 13px 12px; margin-top: 10px; }
 .autobtn.big .ico { font-size: 18px; }
@@ -250,7 +251,7 @@ body.mode-edit[data-mon="src"] #pMonitor, body.mode-edit:not([data-mon="src"]) #
 .clip { cursor: default; border: 2px solid transparent; border-radius: 5px; padding: 2px; user-select: none; }
 .clip:hover { background: var(--hover); }
 .clip.sel { border-color: var(--focus); background: var(--hover); }
-.clip.tl { box-shadow: inset 0 -2px 0 var(--focus); }
+.clip.ontl { box-shadow: inset 0 -2px 0 var(--focus); }
 .clip .cthumb { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 3px; overflow: hidden; }
 .clip .cthumb img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .clip .tc { position: absolute; right: 3px; bottom: 2px; font: 9px var(--mono); color: #fff; text-align: right; line-height: 1.2; text-shadow: 0 0 2px #000, 0 0 2px #000; }
@@ -285,7 +286,7 @@ body.mode-export .ws-export { display: grid; }
 .xtargets button:hover { background: var(--hover); }
 .xtargets button.on { background: var(--row-selected); border-color: var(--focus); }
 .xtargets button .hint { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.xjobs > div { font-size: 11px; padding: 6px 7px; border: 1px solid var(--separator); border-radius: 6px; margin-bottom: 4px; }
+.xjobs > div { font-size: 11px; padding: 6px 7px; border: 1px solid var(--separator); border-radius: 6px; margin-bottom: 4px; word-break: keep-all; overflow-wrap: anywhere; }
 .xjobs b { font-weight: 600; display: block; }
 .xsec { display: none; }
 .xsec.on { display: block; }
@@ -361,7 +362,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
       <div class="sect">지금 구간</div>
       <div id="exqNow"></div>
       <div class="form">
-        <label for="exqContent" class="small muted">내용</label><div class="row"><input type="text" id="exqContent" style="flex:1;width:0" placeholder="내용 (예: 방통위 브리핑)"><label for="exqReporter" class="small muted">취재기자</label><input type="text" id="exqReporter" style="width:120px" placeholder="매번 입력"></div>
+        <label for="exqContent" class="small muted">내용</label><div class="row"><input type="text" id="exqContent" style="flex:1;width:0" placeholder="내용 (예: 방통위 브리핑)"><label for="exqReporter" class="small muted">취재기자</label><input type="text" id="exqReporter" style="width:120px" placeholder="매번 입력"><label class="row small" style="gap:5px;cursor:pointer;white-space:nowrap" title="이름 대신 파일 이름 끝에 _JTBC를 붙입니다"><input type="checkbox" id="exqPool">풀취재</label></div>
         <span class="small muted">파일 이름</span><div class="fname" id="exqName"></div>
         <span class="small muted">저장 위치</span><div class="row"><span class="mono small" id="exqDir" style="flex:1;word-break:break-all"></span><button class="btn small" id="exqPick" type="button">폴더 선택…</button></div>
         <span class="small muted">프리셋</span><div class="row"><span class="small" id="exqPreset" style="flex:1"></span><button class="btn small" id="exqRules" type="button" title="문구·날짜·영상취재 이름과 프리셋은 내보내기 화면에서 바꿉니다">문구·날짜·프리셋 바꾸기…</button></div>
@@ -371,6 +372,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
       <div class="exq-list" id="exqList"></div>
       <div class="acts"><button class="btn primary" id="exqAll" type="button" disabled>모두 내보내기</button><button class="btn" id="exqStop" type="button" style="display:none">중지</button><span style="flex:1"></span><button class="btn" id="exqClear" type="button" disabled>끝난 것 치우기</button></div>
       <div class="progress" id="exqBar" style="display:none"><div></div></div>
+      <div class="small" id="exqEta"></div>
       <div class="status" id="exqStatus"></div>
     </dialog>
   </header>
@@ -605,7 +607,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
         <div class="vt" data-tab="stab">
           <div class="empty novideo">영상이 있는 클립을 열어야 쓸 수 있습니다.</div>
           <div class="vbody">
-            <button class="autobtn" data-auto="stab"><span class="ico">✦</span>자동 복구 (흔들림 분석)</button>
+            <button class="autobtn" data-auto="stab"><span class="ico">✦</span>흔들림 보정</button>
             <div class="autonote" id="autoNote_stab"></div>
             <div class="row" style="margin-top:5px"><button class="btn small" id="stabCancel" style="display:none">분석 취소</button></div>
             <div class="step2">기존 픽셀만 옮기고 가장자리는 잘라 확대합니다(새 픽셀을 채우지 않음). 분석 뒤 원본/결과와 화면 가장자리를 확인하세요.</div>
@@ -749,8 +751,9 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           <div class="row" style="margin-top:6px">
             <span class="small muted">영상취재</span><input type="text" id="camera" style="flex:1;width:0" placeholder="저장됨">
             <span class="small muted" style="margin-left:4px">취재기자</span><input type="text" id="reporter" style="flex:1;width:0" placeholder="매번 입력">
+            <label class="row small" style="gap:5px;margin-left:4px;cursor:pointer;white-space:nowrap" title="영상취재·취재기자 이름 대신 파일 이름 끝에 _JTBC를 붙입니다"><input type="checkbox" id="pool">풀취재</label>
           </div>
-          <div class="pdesc" style="margin-top:3px">파일 이름: 문구 · 날짜 · 내용_취재기자 영상취재 (예: [정제본_영상취재] 20261018 방통위 브리핑_윤재영 정철원). 문구·이름은 비우면 빠집니다.</div>
+          <div class="pdesc" style="margin-top:3px">파일 이름: 문구 · 날짜 · 내용_취재기자 영상취재 (예: [정제본_영상취재] 20261018 방통위 브리핑_윤재영 정철원). 문구·이름은 비우면 빠집니다. <b>풀취재</b>를 체크하면 이름 대신 _JTBC가 붙습니다(예: 20261018 방통위 브리핑_JTBC).</div>
           <div class="row" style="margin-top:6px"><span class="small muted" style="width:56px;white-space:nowrap">저장 위치</span><input type="text" id="outDir" style="flex:1;width:0" placeholder="폴더 선택을 누르거나 경로 입력"><button class="btn small" id="outDirPick" title="저장할 폴더를 고릅니다. 고른 폴더는 바꿀 때까지 기억합니다.">폴더 선택…</button><button class="btn icon" id="revealBtn" title="폴더 열기">📂</button></div>
           <div class="status" id="outDirStatus"></div>
           <div class="fname" id="fname"></div>
@@ -814,6 +817,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
   </div>
   <footer class="fc-status"><span id="modeHint"></span><span class="grow"></span><span id="perfHint" title="최근 보정 프레임 처리 시간과 미리보기 캐시 상태"></span></footer>
 </div>
+<script src="/static/export_text.js"></script>
 <script src="/static/layout_store.js"></script>
 <script src="/static/meter.js"></script>
 <script src="/static/timeline_view.js"></script>

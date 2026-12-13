@@ -188,7 +188,7 @@
     } else {
       $('clipGrid').innerHTML = v.clips.map((c, i) => {
         const e = endTc(c);
-        return `<div class="clip${TR.picked.has(c.key) ? ' sel' : ''}${onTimeline(c.key) ? ' tl' : ''}" data-i="${i}" draggable="true" title="${esc(c.label)}${onTimeline(c.key) ? ' · 타임라인에 있음' : ''}">
+        return `<div class="clip${TR.picked.has(c.key) ? ' sel' : ''}${onTimeline(c.key) ? ' ontl' : ''}" data-i="${i}" draggable="true" title="${esc(c.label)}${onTimeline(c.key) ? ' · 타임라인에 있음' : ''}">
           <div class="cthumb"><img src="/api/browse/thumb?dir=${encodeURIComponent(v.dir)}&id=${encodeURIComponent(c.id)}" alt="">
             <div class="badges">${c.parts > 1 ? `<span class="tag">${c.parts}조각</span>` : ''}${c.vfr ? '<span class="tag">VFR</span>' : ''}</div>
             <div class="tc">${esc(c.startTc || '')}<br>${e || dur(c)}</div></div>
@@ -211,7 +211,7 @@
     els.forEach((el, i) => {
       const c = v.clips[i], tl = onTimeline(c.key);
       el.classList.toggle('sel', TR.picked.has(c.key));
-      el.classList.toggle('tl', tl);
+      el.classList.toggle('ontl', tl);
       el.title = `${c.label}${tl ? ' · 타임라인에 있음' : ''}`;
     });
     drawCount();
@@ -365,16 +365,11 @@
   // ---------------- 파일명
   const today = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
   function fileBase() {
-    // 순서(D-151): 문구 · 날짜 · 내용 — 실제 인제스트된 정제본 이름([정제본_영상취재] 20261021 한강공원 추위 sk_정철원)과 같게
-    const parts = [];
-    if ($('phrase').value.trim()) parts.push($('phrase').value.trim());
-    if ($('dateOn').checked) parts.push(today());
-    if ($('content').value.trim()) parts.push($('content').value.trim());
-    // 내용 뒤에 _취재기자 영상취재 (빈 이름은 빠짐, 둘 다 비면 _도 붙이지 않음)
-    const credit = [$('reporter').value.trim(), $('camera').value.trim()].filter(Boolean).join(' ');
-    return (parts.join(' ') + (credit ? `_${credit}` : '')).replace(/[\\/:*?"<>|]/g, '').trim() || '출력';
+    const v = (id) => $(id).value;
+    return exportBaseName({ phrase: v('phrase'), date: $('dateOn').checked ? today() : '', content: v('content'), reporter: v('reporter'), camera: v('camera'), pool: $('pool').checked });
   }
   function renderName() {
+    $('reporter').disabled = $('camera').disabled = $('pool').checked;
     const base = fileBase();
     const d = $('dateOn').checked ? today() : null;
     const i = d ? base.indexOf(d) : -1;
@@ -404,7 +399,7 @@
     // 영상취재 이름은 저장, 취재기자는 저장하지 않는다(매번 새로 입력)
     saveTimer = setTimeout(() => api('/api/settings', { phrase: $('phrase').value, dateOn: $('dateOn').checked, outDir: $('outDir').value, phrases: B.settings.phrases, cameraName: $('camera').value.trim() }), 400);
   }
-  for (const id of ['dateOn', 'phrase', 'content', 'outDir', 'reporter', 'camera']) $(id).addEventListener('input', () => { renderName(); renderChips(); persist(); });
+  for (const id of ['dateOn', 'phrase', 'content', 'outDir', 'reporter', 'camera', 'pool']) $(id).addEventListener('input', () => { renderName(); renderChips(); persist(); });
   $('savePhrase').onclick = () => rememberPhrase();
   $('chips').addEventListener('click', (e) => {
     const chip = e.target.closest('.chip');
@@ -485,21 +480,21 @@
   let lastExport = null;
   window.binExportRunning = () => (!!lastExport && !lastExport.finished) || !!window.xqRunning?.();
   window.binUpdateExport = (ex) => updateExport(ex);
-  window.binExportDone = () => { $('reporter').value = ''; renderName(); renderExportSummary(); };
+  // 취재기자·풀취재는 출력마다 새로 정한다
+  const clearCredit = () => { $('reporter').value = ''; $('pool').checked = false; renderName(); };
+  window.binExportDone = () => { clearCredit(); renderExportSummary(); };
   $('xCancelBtn').onclick = () => api('/api/export/cancel', {});
   function updateExport(ex) {
     lastExport = ex;
     renderTimelineJob(ex);
     if (ex.origin !== 'timeline') return; // 복구 결과 정제본 출력은 복구 쪽(restore.js)이, 구간 내보내기는 export_queue.js가 보인다
     $('exProgress').firstElementChild.style.width = `${ex.percent}%`;
-    if (!ex.finished) { status($('exStatus'), ex.phase === 'verify' ? '출력 파일 검증 중(ffprobe)…' : ex.phase === 'finalize' ? '마무리 중(오디오 트랙·타임코드)…' : ex.phase === 'report' ? '보고서·출력 SHA-256…' : `출력 중… ${ex.percent}%`); return; }
+    if (!ex.finished) { status($('exStatus'), ex.phase === 'verify' ? '출력 파일 검증 중(ffprobe)…' : ex.phase === 'finalize' ? '마무리 중(오디오 트랙·타임코드)…' : ex.phase === 'report' ? '보고서·출력 SHA-256…' : `출력 중… ${ex.percent}% · ${etaText(ex.remaining_ms)}`); return; }
     $('exportBtn').disabled = !window.seqHasClips?.();
     $('xCancelBtn').style.display = 'none';
     $('exProgress').style.display = 'none';
     if (ex.ok) {
-      // 취재기자는 출력마다 새로 입력
-      $('reporter').value = '';
-      renderName();
+      clearCredit();
       $('exStatus').className = 'status ok';
       $('exStatus').innerHTML = `완료 (${Math.round(ex.seconds)}초) · <span class="mono">${esc(ex.target)}</span> <a href="#" id="openOut" style="color:var(--hot-text)">폴더 열기</a>`;
       $('openOut').onclick = (e) => { e.preventDefault(); api('/api/reveal', { path: ex.target }); };
@@ -535,14 +530,14 @@
     }
   }
   window.binRenderExportSummary = renderExportSummary;
-  for (const id of ['dateOn', 'phrase', 'content', 'outDir', 'reporter', 'camera']) $(id).addEventListener('input', renderExportSummary);
+  for (const id of ['dateOn', 'phrase', 'content', 'outDir', 'reporter', 'camera', 'pool']) $(id).addEventListener('input', renderExportSummary);
   function renderTimelineJob(ex) {
     const el = $('xJobTimeline');
     if (!ex) { el.innerHTML = '<b>타임라인 출력</b><span class="faint">실행 중 아님</span>'; return; }
     const phase = ex.phase === 'verify' ? '출력 검증(ffprobe, 최종 이름 전)' : ex.phase === 'finalize' ? '마무리(오디오 트랙·타임코드, 영상 다시 인코드 안 함)' : ex.phase === 'report' ? '보고서·SHA-256' : 'MPEG-2 인코드';
     if (ex.origin === 'restore') { el.innerHTML = `<b>타임라인 출력</b><span class="faint">${ex.finished ? '실행 중 아님' : '복구 결과 출력 중 — 끝난 뒤 출력할 수 있습니다'}</span>`; return; }
     if (ex.origin === 'range') { el.innerHTML = `<b>타임라인 출력</b><span class="faint">${window.xqRunning?.() ? '구간 내보내기 중 — 끝난 뒤 출력할 수 있습니다' : '실행 중 아님'}</span>`; return; }
-    el.innerHTML = `<b>타임라인 출력</b>${!ex.finished ? `${esc(phase)} ${ex.percent ?? 0}%` : ex.ok ? `<span class="badge ok">완료</span> ${Math.round(ex.seconds)}초` : '<span class="badge bad">실패 또는 중지</span>'}`;
+    el.innerHTML = `<b>타임라인 출력</b>${!ex.finished ? `${esc(phase)} ${ex.percent ?? 0}% · ${etaText(ex.remaining_ms)}` : ex.ok ? `<span class="badge ok">완료</span> ${Math.round(ex.seconds)}초` : '<span class="badge bad">실패 또는 중지</span>'}`;
   }
 
   // 출력 검증 결과: 프리셋과 다른 항목은 빨간색, 읽지 못한 항목은 흐리게

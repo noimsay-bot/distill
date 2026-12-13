@@ -1119,7 +1119,7 @@
       // In~Out은 옮기기 전 자리라 지운다. 커서는 싱크가 시작하는 곳에
       if (Q.tIn != null || Q.tOut != null) { Q.tIn = Q.tOut = null; saveIO(); }
       goTl(r.sync ? r.at : 0);
-      msg(`${count}로 모았습니다.${r.sync && r.sketch ? ` 싱크는 ${tc(r.at)}부터(커서 자리).` : ''} Ctrl+Z 한 번에 되돌립니다.`, 10000);
+      msg(`${count}로 모았습니다. Ctrl+Z 한 번에 되돌립니다.`, 10000);
     } finally { btn.disabled = false; btn.textContent = label; }
   }
   $('seqGather').onclick = gatherClips;

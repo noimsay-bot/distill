@@ -138,9 +138,13 @@ test('RANGE-4 실제 출력: 전체와 일부 구간을 한 번에 → 일부의
   await assert.rejects(api('/api/export/batch', { outDir: out, items: [{ ...items[0], range: { in: 0, out: 70 } }] }), /구간 길이가 클립과 맞지 않습니다/);
   await api('/api/export/batch', { outDir: out, items });
   await assert.rejects(api('/api/export/batch', { outDir: out, items }), (e) => e.code === 'BUSY');
-  const wait = async () => { for (;;) { const { exportBatch: b } = await api('/api/progress'); if (b.finished) return b; await new Promise((r) => setTimeout(r, 300)); } };
+  const etas = []; // 예상 남은 시간(D-160): [전체, 지금 것]
+  const wait = async () => { for (;;) { const { exportBatch: b, exportJob: j } = await api('/api/progress'); if (b.finished) return b; etas.push([b.remaining_ms, j?.remaining_ms]); await new Promise((r) => setTimeout(r, 300)); } };
   const b = await wait();
   assert.deepEqual(b.items.map((x) => [x.status, x.verify?.ok]), [['done', true], ['done', true]], JSON.stringify(b.items));
+  assert.deepEqual(b.items.map((x) => x.frames), [120, B - A + 1]);
+  const known = etas.filter(([all]) => all != null);
+  assert.ok(known.length > 0 && known.every(([all]) => all >= 0 && all < 300000), JSON.stringify(etas));
   assert.equal((await api('/api/state')).project, null, '편집 타임라인의 출력용 프로젝트는 바꾸지 않음');
   const files = items.map((x) => path.join(out, `${x.filename}.mxf`));
   assert.deepEqual(fs.readdirSync(out).filter((f) => !f.endsWith('.json')).sort(), ['일부 sk.mxf', '전체.mxf'].sort(), '임시 파일이 남지 않음');

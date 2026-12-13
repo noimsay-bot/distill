@@ -46,6 +46,7 @@ import { addSource, createProject, loadProject, saveProject, validateProject } f
 import { renderProjectIsolated, reusableRender } from '../../engine/render.mjs';
 import { DFN_VERSION, verifyDeepFilter } from '../../engine/separation.mjs';
 import { EngineError, requireTool } from '../../engine/tools.mjs';
+import { createEta, exportRemaining } from './eta.mjs';
 import { holdSegs, screenBusy, screenQuiet } from './proxy_segments.mjs';
 import { hashGate, originSha, sha256WithProgress, shotWorkingSource, warmP2Audio } from './restore_source.mjs';
 import { autoAudio, autoDenoise, autoExposure, autoStems, autoWb } from '../../engine/auto.mjs';
@@ -165,7 +166,7 @@ async function displayProxy(shot, info) {
 const srcKey = (s) => s.key || s.sha256.slice(0, 16);
 
 // getShot(name): 빈의 샷(라이브러리 내부 구조) 또는 null
-export function createRestoreService({ workDir, getShot = () => null, onExit = () => {} }) {
+export function createRestoreService({ workDir, getShot = () => null, onExit = () => {}, speeds = { get: () => null, set: () => {} } }) {
   const st = { info: null, project: null, file: null, dirty: false, validation: null, preview: null, frame: null, job: null, abort: null, stabJob: null, stabAbort: null, faceJob: null, faceAbort: null };
   // 작업 목록: 항목마다 {project, info, file, dirty, validation}. ws.active 항목이 지금 화면에 열린 파일이다.
   const ws = { items: [], active: -1, dirty: false, saved_at: null };
@@ -189,7 +190,14 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
   // 학습형 음성 분리 엔진(연구용, D-073): 있는지·검증한 배포본인지 한 번 확인해 화면에 알린다(없으면 분리를 켜도 미리듣기·렌더가 거부)
   const sepCap = { available: false, checking: true, message: '확인 중' };
   verifyDeepFilter().then((v) => Object.assign(sepCap, { available: true, checking: false, message: `${DFN_VERSION} · SHA-256 ${v.sha256.slice(0, 12)}… 확인` }), (e) => Object.assign(sepCap, { available: false, checking: false, code: e.code, message: e.message }));
-  const view = () => ({ capabilities: { separation: sepCap }, opening: st.opening || null, workspace: workspaceView(), hashing: hashView(st.project), info: st.info, project: st.project, file: st.file, dirty: st.dirty, validation: st.validation, job: st.job, pv: st.pv && { ...st.pv, file: undefined }, stabJob: st.stabJob, faceJob: st.faceJob, preview: st.preview && { ...st.preview, files: undefined }, frame: st.frame && { ...st.frame, files: undefined }, overview: st.overview && { ...st.overview, thumbs: st.overview.thumbs.map((t) => ({ index: t.index, time: t.time })) } });
+  // 예상 남은 시간(D-160): 영상 처리·인코드 단계에서 잰 속도. 그 앞(원본 확인·음성 처리)은 끝날 때를 잴 수 없어 null.
+  // mxf_ms = 이어질 MXF 인코드(화면의 'MXF 파일' 출력)를 지난번 속도로 어림한 값
+  const jobView = (j) => {
+    if (!j) return j;
+    const mxf = speeds.get('restore'), n = j.clock?.frames;
+    return { ...j, clock: undefined, remaining_ms: j.finished || !j.clock?.eta ? null : exportRemaining(j.clock), mxf_ms: mxf && n ? n * (mxf.encode + mxf.post) : null };
+  };
+  const view = () => ({ capabilities: { separation: sepCap }, opening: st.opening || null, workspace: workspaceView(), hashing: hashView(st.project), info: st.info, project: st.project, file: st.file, dirty: st.dirty, validation: st.validation, job: jobView(st.job), pv: st.pv && { ...st.pv, file: undefined }, stabJob: st.stabJob, faceJob: st.faceJob, preview: st.preview && { ...st.preview, files: undefined }, frame: st.frame && { ...st.frame, files: undefined }, overview: st.overview && { ...st.overview, thumbs: st.overview.thumbs.map((t) => ({ index: t.index, time: t.time })) } });
   const overviewDir = path.join(workDir, 'restore-overview');
   // 같은 원본의 개요는 한 번만 만들고 나눠 쓴다(D-131): 화면을 다시 열거나 파일을 오가면 요청이 겹쳐, 14GB 파일 전체를 읽는 일이 2~3벌 동시에 돌았다
   const overviews = new Map(); // srcKey → Promise(개요)
@@ -921,6 +929,14 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         const pending = hashJobs.get(proj);
         st.job = { output, reportPath, removedOutput, progress: 0, started_at: Date.now(), finished: false, phase: pending && !pending.done ? 'hashing' : null };
         const job = st.job;
+        const span = snapshot.clips[0], frames = (span.out_frame_exclusive || 0) - (span.in_frame || 0);
+        job.clock = { frames: frames > 0 ? frames : null };
+        const onProgress = (f) => { job.progress = f; job.clock.eta?.update(f * job.clock.eta.total); };
+        const onStage = (s) => {
+          job.stage = s;
+          if (s === 'encode') Object.assign(job.clock, { eta: createEta({ total: job.clock.frames || 1 }), postPerFrame: job.clock.frames ? speeds.get('render')?.post : 0, postLikeEncode: true });
+          else if (job.clock.eta && !job.clock.postStartedAt) { job.clock.postPerFrame ??= job.clock.eta.perFrame(); job.clock.postStartedAt = Date.now(); }
+        };
         // 원본 확인(D-054)이 아직이면 끝날 때까지 기다린 뒤 확인된 해시를 복사본에 옮겨 렌더한다
         (async () => {
           if (pending) {
@@ -935,8 +951,13 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
           const prior = await reusableRender(snapshot, output, reportPath, { removedOutput, signal: ac.signal });
           if (ac.signal.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다.', 130);
           if (prior) { job.stage = 'reused'; return prior; }
-          return renderProjectIsolated(snapshot, output, { reportPath, removedOutput, overwrite: !!body.overwrite, contextClip, signal: ac.signal, onProgress: (f) => (job.progress = f), onStage: (s) => (job.stage = s) });
+          return renderProjectIsolated(snapshot, output, { reportPath, removedOutput, overwrite: !!body.overwrite, contextClip, signal: ac.signal, onProgress, onStage });
         })()
+          .then((report) => {
+            const c = job.clock;
+            if (c.frames && c.postStartedAt) speeds.set('render', { post: (Date.now() - c.postStartedAt) / c.frames });
+            return report;
+          })
           .then((report) => Object.assign(job, { finished: true, ok: true, progress: 1, report }))
           .catch((e) => Object.assign(job, { finished: true, ok: false, error: { code: e.code || 'INTERNAL', message: e.message } }));
         return view();

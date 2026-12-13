@@ -90,7 +90,7 @@ $('fxTabs').onclick = (e) => { const b = e.target.closest('button'); if (b) setT
 let mode = 'edit', lastContent = 'edit';
 const MODE_HINT = {
   edit: '편집(EDIUS 단축키) — A / S 편집점 · J K L 재생 · I / O 구간(X 지우기) · F11 구간 내보내기 · E·[ 넣기 · C 자르기 · N / M 트림 · Delete 삭제 · ⌨ 단축키에 전체 목록 · 클립을 고르고 "✦ 복구 열기"',
-  restore: '복구 — 오른쪽 카드에서 "자동 복구" 뒤 조정 · 가운데: 원본 | 복구 결과(나눠 보기 · 음성 파형) · I / O 작업 구간 · 끝나면 "렌더하고 타임라인에 넣기"',
+  restore: '복구 — 오른쪽 카드에서 "자동 복구"나 "흔들림 보정"을 누른 뒤 조정 · 가운데: 원본 | 복구 결과(나눠 보기 · 음성 파형) · I / O 작업 구간 · 끝나면 "렌더하고 타임라인에 넣기"',
   export: '내보내기 — 왼쪽에서 대상을 고르고 설정을 확인한 뒤 출력 · 원본은 읽기만 하며, 출력 뒤 다시 읽어 검증합니다 · Esc: 돌아가기',
 };
 window.setMode = (m) => {
@@ -2217,12 +2217,15 @@ async function continueMxf(j) {
 function renderMxfJob(j) {
   const ex = M.ex, running = !['done', 'failed'].includes(M.phase);
   const pct = M.phase === 'render' ? (j?.progress || 0) * 100 : M.phase === 'export' ? (ex?.percent ?? 0) : running ? 99 : 100;
+  // 예상 남은 시간(D-160): ①에서는 이어질 MXF 저장까지 더한다. 지난번 속도가 없으면 ①만
+  const left = M.phase === 'export' ? etaText(ex?.remaining_ms) : M.phase !== 'render' ? (j?.mxf_ms != null ? etaText(j.mxf_ms) : '') : j?.remaining_ms == null ? etaText(null) : j.mxf_ms != null ? etaText(j.remaining_ms + j.mxf_ms) : `①은 ${etaText(j.remaining_ms)}`;
+  const tail = left && ` · ${left}`;
   const step = M.phase === 'render' ? `① 복구 렌더 ${j?.phase === 'hashing' ? '— 원본 확인(SHA-256) 기다리는 중' : ''}${j?.stage ? ' · ' + (STAGE_LABEL[j.stage] || j.stage) : ''}` : M.phase === 'export' ? `② ${MXF_PHASE[ex?.phase] || MXF_PHASE.export}` : `② ${MXF_PHASE[M.phase] || ''}`;
-  setHtml($('xJobRestore'), `<b>복구 렌더 → MXF</b>${running ? `${esc(step)} ${Math.round(pct)}%` : M.phase === 'done' ? `<span class="badge ok">완료</span> <span class="mono small">${esc(ex.target.split(/[\\/]/).pop())}</span>` : `<span class="badge bad">실패</span> ${esc(M.error)}`}`);
+  setHtml($('xJobRestore'), `<b>복구 렌더 → MXF</b>${running ? `${esc(step)} ${Math.round(pct)}%${tail}` : M.phase === 'done' ? `<span class="badge ok">완료</span> <span class="mono small">${esc(ex.target.split(/[\\/]/).pop())}</span>` : `<span class="badge bad">실패</span> ${esc(M.error)}`}`);
   $('cancelBtn').style.display = running ? '' : 'none';
   $('rProgress').style.display = running ? '' : 'none';
   $('rProgress').firstElementChild.style.width = Math.round(pct) + '%';
-  if (running) { status($('rStatus'), `${step} … ${Math.round(pct)}%`); return; }
+  if (running) { status($('rStatus'), `${step} … ${Math.round(pct)}%${tail}`); return; }
   if (M.phase === 'failed') { status($('rStatus'), M.error, 'err'); return; }
   $('rStatus').className = 'status ok';
   $('rStatus').innerHTML = `MXF 파일 완료 (${Math.round(ex.seconds)}초) · <span class="mono">${esc(ex.target)}</span> <a href="#" id="openMxf" style="color:var(--hot-text)">폴더 열기</a>`;
@@ -2296,14 +2299,14 @@ function renderJob() {
     return renderMxfJob(j);
   }
   const stage = j?.stage ? ` · ${esc(STAGE_LABEL[j.stage] || j.stage)}` : '';
-  setHtml($('xJobRestore'), `<b>복구 렌더</b>${!j ? '<span class="faint">실행 중 아님</span>' : running ? `${j.phase === 'hashing' ? '원본 확인(SHA-256) 기다리는 중' : '렌더 중'} ${(j.progress * 100).toFixed(0)}%${stage}` : j.ok ? `<span class="badge ok">완료</span> <span class="mono small">${esc(j.output.split(/[\\/]/).pop())}</span>` : `<span class="badge bad">실패</span> ${esc(j.error.message)} [${esc(j.error.code)}]`}`);
+  setHtml($('xJobRestore'), `<b>복구 렌더</b>${!j ? '<span class="faint">실행 중 아님</span>' : running ? `${j.phase === 'hashing' ? '원본 확인(SHA-256) 기다리는 중' : '렌더 중'} ${(j.progress * 100).toFixed(0)}%${stage} · ${etaText(j.remaining_ms)}` : j.ok ? `<span class="badge ok">완료</span> <span class="mono small">${esc(j.output.split(/[\\/]/).pop())}</span>` : `<span class="badge bad">실패</span> ${esc(j.error.message)} [${esc(j.error.code)}]`}`);
   renderToSeq();
   $('cancelBtn').style.display = running ? '' : 'none';
   $('rProgress').style.display = running ? '' : 'none';
   if (!j) return;
   $('rProgress').firstElementChild.style.width = (j.progress * 100).toFixed(0) + '%';
   if (running && j.phase === 'hashing') return status($('rStatus'), `원본 확인(SHA-256)이 끝나면 렌더를 시작합니다… ${Math.round((S.hashing?.progress || 0) * 100)}%`);
-  if (running) return status($('rStatus'), `렌더 중… ${(j.progress * 100).toFixed(0)}%`);
+  if (running) return status($('rStatus'), `렌더 중… ${(j.progress * 100).toFixed(0)}% · ${etaText(j.remaining_ms)}`);
   if (!j.ok) { setHtml($('report'), ''); return status($('rStatus'), `${j.error.message} [${j.error.code}]`, 'err'); }
   const r = j.report;
   const unchanged = r.sources.every((s) => s.unchanged);
