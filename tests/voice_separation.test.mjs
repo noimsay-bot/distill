@@ -13,7 +13,7 @@ import { decodePcm } from '../engine/pcm.mjs';
 import { previewAudio, writeWavF32 } from '../engine/preview.mjs';
 import { addSource, createProject, loadProject, saveProject } from '../engine/project_store.mjs';
 import { renderProject } from '../engine/render.mjs';
-import { DFN_DELAY, dfnSeparate, findDeepFilter, prepareSeparation, verifyDeepFilter } from '../engine/separation.mjs';
+import { deepFilterStartError, DFN_DELAY, dfnSeparate, findDeepFilter, prepareSeparation, probeDeepFilter, verifyDeepFilter } from '../engine/separation.mjs';
 
 const DFN = findDeepFilter();
 const needDfn = DFN ? false : 'DeepFilterNet3 실행 파일 없음(app/bin/deep-filter.exe, git 제외) — 엔진 시험 건너뜀';
@@ -72,6 +72,16 @@ test('SEP 엔진 미설치·변조 → 실패로 알림(성공처럼 처리 안 
   } finally {
     if (keep == null) delete process.env.NRS_DEEP_FILTER; else process.env.NRS_DEEP_FILTER = keep;
   }
+});
+
+// D-155: 설치본을 받은 PC에 Visual C++ 런타임이 없거나 보안 프로그램이 막으면 이유를 알린다
+test('SEP 엔진이 켜지지 않으면 이유를 알림(Visual C++ 런타임 없음, 막힘)', async () => {
+  for (const code of [0xC0000135, 0xC0000135 | 0]) assert.match(deepFilterStartError(code).message, /Visual C\+\+ 2015-2022/);
+  assert.doesNotMatch(deepFilterStartError(5).message, /Visual C\+\+/);
+  const bad = path.join(dir, 'bad.exe');
+  fs.writeFileSync(bad, 'not a program');
+  await assert.rejects(probeDeepFilter(bad), (e) => e.code === 'SEPARATION_ENGINE_RUNTIME');
+  await assert.rejects(probeDeepFilter(process.execPath + '.none'), (e) => e.code === 'SEPARATION_ENGINE_RUNTIME');
 });
 
 test('SEP DFN: 길이·시간축 그대로(지연 0), 끝을 무음으로 채우지 않음, 시작·끝 말 보존, 같은 입력 → 같은 출력', { skip: needDfn }, async () => {

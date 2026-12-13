@@ -515,7 +515,7 @@ function renderStems(f, p) {
   $('sndApply').disabled = !ok || !info;
   $('sndReset').disabled = !ok || !lv;
   const on = !!lv && Object.values(lv).some((v) => v !== 0);
-  $('stemsHint').textContent = !cap ? '' : !cap.available ? '분리 엔진 없음' : on ? '켜짐' : info ? '분석됨 · 꺼짐' : '꺼짐';
+  $('stemsHint').textContent = !cap ? '' : !cap.available ? (cap.checking ? '엔진 확인 중' : '분리 엔진 사용 불가') : on ? '켜짐' : info ? '분석됨 · 꺼짐' : '꺼짐';
   $('stemsHint').title = cap && !cap.available ? cap.message : '';
 }
 function renderBig(f) {
@@ -1687,7 +1687,7 @@ async function autoChannel(note) {
         note.innerHTML = autoNotes[ch] = `<b>${tag}원본 그대로</b> — ${esc(e.message)}`;
         return;
       }
-      if (!['SEPARATION_ENGINE_MISSING', 'SEPARATION_ENGINE_UNVERIFIED'].includes(e.code)) throw e;
+      if (!['SEPARATION_ENGINE_MISSING', 'SEPARATION_ENGINE_UNVERIFIED', 'SEPARATION_ENGINE_RUNTIME'].includes(e.code)) throw e;
       // 엔진이 없거나 검증되지 않음 → 예전 방식(아래)
     }
   }

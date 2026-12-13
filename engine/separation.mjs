@@ -54,6 +54,18 @@ export function findDeepFilter() {
   try { return fs.statSync(f).isFile() ? f : null; } catch { return null; }
 }
 
+// 실행이 안 되는 이유: 0xC0000135 = 필요한 DLL 없음(이 실행 파일은 Microsoft VCRUNTIME140.dll이 필요하고, Windows에 기본으로 들어 있지 않다 — D-155)
+export function deepFilterStartError(code) {
+  if ((code >>> 0) === 0xC0000135) return new EngineError('SEPARATION_ENGINE_RUNTIME', '음성 분리 엔진에 필요한 Windows 부품(Microsoft Visual C++ 2015-2022 재배포 패키지 x64)이 이 PC에 없습니다. Microsoft 홈페이지에서 받아 설치한 뒤 앱을 다시 켜세요(사내 PC는 IT 부서에 요청).', 3);
+  return new EngineError('SEPARATION_ENGINE_RUNTIME', `음성 분리 엔진을 이 PC에서 실행하지 못했습니다(${code}). 보안 프로그램이 막았는지 확인하세요. 다른 엔진으로 대신 처리하지 않습니다.`, 3);
+}
+// 실제로 켜지는지(버전 출력) — 파일이 맞아도 DLL이 없거나 보안 프로그램이 막으면 쓸 수 없다
+export async function probeDeepFilter(exe) {
+  let r;
+  try { r = await run(exe, ['--version'], { timeoutMs: 30000 }); } catch (e) { throw deepFilterStartError(e.code || e.message); }
+  if (r.code !== 0) throw deepFilterStartError(r.code);
+}
+
 let verified = null; // { path, sha256 } — 프로세스마다 한 번 확인
 export async function verifyDeepFilter() {
   const exe = findDeepFilter();
@@ -61,6 +73,7 @@ export async function verifyDeepFilter() {
   if (verified?.path === exe) return verified;
   const sha256 = await sha256File(exe);
   if (sha256 !== DFN_SHA256) throw new EngineError('SEPARATION_ENGINE_UNVERIFIED', `음성 분리 엔진 파일이 검증한 배포본과 다릅니다(SHA-256 ${sha256.slice(0, 12)}…). 검증 전 엔진은 쓰지 않습니다.`, 3);
+  await probeDeepFilter(exe);
   return (verified = { path: exe, sha256 });
 }
 
