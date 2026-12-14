@@ -12,6 +12,15 @@ const fwd = (p) => path.resolve(p).replace(/\\/g, '/');
 export const FPS = 30000 / 1001;
 
 // 대소문자가 다른 복사본도 찾는다.
+// 카드 클립의 정체 — CLIP/<이름>.XML의 크기·시각과 내용. P2는 클립 파일 이름이 카드끼리 겹칠 수 있어, 같은 자리에 다른 카드를 꽂으면
+// 경로만으로는 구별하지 못한다(D-163). 크기·시각이 같으면 내용은 다시 읽지 않는다
+export function clipMark(contents, name, prev = null) {
+  try {
+    const f = path.join(contents, 'CLIP', `${name}.XML`), s = fs.statSync(f), stat = `${s.size}|${s.mtimeMs}`;
+    return prev?.stat === stat ? prev : { stat, sha: crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex') };
+  } catch { return null; }
+}
+
 function findFile(dir, name) {
   const exact = path.join(dir, name);
   if (fs.existsSync(exact)) return exact;

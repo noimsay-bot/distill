@@ -56,6 +56,7 @@
     window.seqOnCard?.();
     window.binOnTimeline?.(); // 폴더 보기의 '타임라인에 있음' 표시
   }
+  window.binShowCard = showCard; // 타임라인이 끊긴 원본을 다시 이었을 때(D-163, seq.js)
   // ---------------- 빈 '폴더' 보기(EDIUS 소스 브라우저식): 왼쪽 폴더 트리 → 오른쪽 그 폴더의 영상 미리보기
   // 클릭 = 고르고 모니터에서 보기, Shift+Enter·더블클릭·끌어 놓기 = 타임라인에 내리기.
   // 미리보기(/api/browse)는 빈 목록을 바꾸지 않고, 고르거나 내릴 때 그 클립만 빈 목록에 등록한다(/api/sources only) — 모니터·타임라인·출력이 빈 목록의 샷을 쓰기 때문

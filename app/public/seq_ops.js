@@ -171,13 +171,26 @@ window.SeqOps = (() => {
     }
     return n ? out : null;
   }
+  // 구간 [a, b](끝 포함) 안에 통째로 들어온 클립 번호의 범위 { from, to(빼고), part(경계에 걸친 클립 수) } (D-163). 구간이 없으면 전체
+  function wholeClips(clips, range) {
+    if (!range) return { from: 0, to: clips.length, part: 0 };
+    let s = 0, from = -1, to = -1, part = 0;
+    clips.forEach((c, i) => {
+      const e = s + len(c) - 1;
+      if (s >= range[0] && e <= range[1]) { if (from < 0) from = i; to = i + 1; } else if (e >= range[0] && s <= range[1]) part++;
+      s = e + 1;
+    });
+    return from < 0 ? { from: 0, to: 0, part } : { from, to, part };
+  }
   // SYNC/SK 모음(D-157): 스케치는 앞, 싱크는 뒤로. 각 묶음 안의 순서는 그대로. kinds = { 샷 이름: 'sync' | 'sketch' }.
-  // 반환 { clips(새 배열, kind를 판정대로), at(싱크가 시작하는 프레임), sketch, sync(클립 수), moved(순서가 바뀌었는가) }
-  function gatherKinds(clips, kinds) {
-    const all = clips.map((c) => ({ ...c, kind: kinds[c.name] }));
-    const sketch = all.filter((c) => c.kind !== 'sync'), sync = all.filter((c) => c.kind === 'sync');
-    const out = [...sketch, ...sync];
-    return { clips: out, at: total(sketch), sketch: sketch.length, sync: sync.length, moved: out.some((c, i) => c !== all[i]) };
+  // range(D-163) = 타임라인 In~Out [a, b]: 그 안에 통째로 들어온 클립끼리만 자리를 바꾼다 — 밖의 클립과 경계에 걸친 클립은 그대로라 구간 길이도 그대로다.
+  // 반환 { clips(새 배열, kind를 판정대로), at(싱크가 시작하는 프레임), sketch, sync(클립 수), part(걸쳐서 그대로 둔 클립 수), moved(순서가 바뀌었는가) }
+  function gatherKinds(clips, kinds, range = null) {
+    const { from, to, part } = wholeClips(clips, range);
+    const all = clips.map((c, i) => (i >= from && i < to ? { ...c, kind: kinds[c.name] } : { ...c })), mid = all.slice(from, to);
+    const sketch = mid.filter((c) => c.kind !== 'sync'), sync = mid.filter((c) => c.kind === 'sync');
+    const out = [...all.slice(0, from), ...sketch, ...sync, ...all.slice(to)];
+    return { clips: out, at: startOf(clips, from) + total(sketch), sketch: sketch.length, sync: sync.length, part, moved: out.some((c, i) => c !== all[i]) };
   }
   // 음성 줄로 보일 채널 번호(0부터, D-162): CH1~CH4는 늘, CH5부터는 소리가 있는 클립이 하나라도 있을 때만.
   // countOf(clip) = 그 클립의 채널 수, soundOf(clip) = 소리가 있는 채널 번호들. 아직 모르면(null) 숨기지 않는다
@@ -191,5 +204,19 @@ window.SeqOps = (() => {
     }
     return [...rows].sort((a, b) => a - b);
   }
-  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims, clipsInSpan, deleteSelection, ioSpan, sliceRange, gatherKinds, audioRows };
+  // 음성 줄 높이(D-163): 파형을 켠 줄은 크게(적어도 44px), 나머지는 18px까지 줄여 자리를 낸다. wide = 줄마다 파형을 켰는가, H = 음성 줄 전체 높이
+  function rowHeights(wide, H) {
+    const n = wide.length, w = wide.filter(Boolean).length, even = Math.max(18, Math.floor(H / n));
+    if (!w || w === n) return wide.map(() => even);
+    const big = Math.max(even, Math.min(44, Math.floor((H - 18 * (n - w)) / w))), small = Math.max(18, Math.min(even, Math.floor((H - big * w) / (n - w))));
+    return wide.map((x) => (x ? big : small));
+  }
+  // 파형(프레임마다 1바이트)에서 샷 프레임 [a, b)의 가장 큰 값. 한 칸이 한 프레임보다 좁아도 그 프레임을 읽고, last(클립 마지막 프레임) 뒤는 보지 않는다
+  function peakIn(peaks, a, b, last) {
+    const i0 = Math.max(0, Math.floor(a)), i1 = Math.min(peaks.length, last + 1, Math.max(i0 + 1, Math.ceil(b)));
+    let v = 0;
+    for (let i = i0; i < i1; i++) if (peaks[i] > v) v = peaks[i];
+    return v;
+  }
+  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims, clipsInSpan, deleteSelection, ioSpan, sliceRange, wholeClips, gatherKinds, audioRows, rowHeights, peakIn };
 })();

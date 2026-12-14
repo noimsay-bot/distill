@@ -25,8 +25,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("DISTILL")]
 [assembly: AssemblyProduct("DISTILL")]
 [assembly: AssemblyDescription("DISTILL — 방송 취재 원본 복구·컷편집(오프라인)")]
-[assembly: AssemblyVersion("0.1.2.0")]
-[assembly: AssemblyFileVersion("0.1.2.0")]
+[assembly: AssemblyVersion("0.1.3.0")]
+[assembly: AssemblyFileVersion("0.1.3.0")]
 
 static class NewsEditorApp {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attrs, string name);
@@ -303,6 +303,7 @@ class MainForm : Form {
       c.DocumentTitleChanged += (o, a) => { Text = Install.AppName; };
       c.WindowCloseRequested += (o, a) => { allowClose = true; Close(); };            // 화면의 '종료'
       c.WebMessageReceived += (o, a) => { string m = null; try { m = a.TryGetWebMessageAsString(); } catch { } OnWebMessage(m); };
+      c.ContainsFullScreenElementChanged += (o, a) => SetFull(c.ContainsFullScreenElement); // 모니터 더블클릭(전체 화면) — 창도 테두리 없이 화면 가득
       c.NewWindowRequested += (o, a) => { a.Handled = true; };                          // 새 창 열지 않음
       c.ContextMenuRequested += (o, a) => { if (!a.ContextMenuTarget.IsEditable) a.Handled = true; }; // 글 칸에서만 복사·붙여넣기 메뉴
       c.ProcessFailed += (o, a) => { if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited || a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) try { c.Reload(); } catch { } };
@@ -313,6 +314,23 @@ class MainForm : Form {
     } catch (Exception ex) {
       NewsEditorApp.Fail("화면을 만들지 못했습니다(WebView2):\n" + ex.Message + "\n\n로그: " + Engine.LogPath);
       ExitCode = 1; allowClose = true; Close();
+    }
+  }
+
+  bool full;
+  FormWindowState beforeFull;
+  void SetFull(bool on) {
+    if (on == full) return;
+    full = on;
+    if (on) {
+      beforeFull = WindowState;
+      WindowState = FormWindowState.Normal; // 최대화한 채로 테두리만 없애면 작업 표시줄 자리가 남는다
+      FormBorderStyle = FormBorderStyle.None;
+      WindowState = FormWindowState.Maximized;
+    } else {
+      WindowState = FormWindowState.Normal;
+      FormBorderStyle = FormBorderStyle.Sizable;
+      WindowState = beforeFull;
     }
   }
 

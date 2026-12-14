@@ -12,9 +12,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyzeShot, RULES } from './lib/analyzer.mjs';
 import { writeZoneCube, zoneParams } from './lib/hdr.mjs';
-import { attachCachedFileAudio, findP2Contents, Library, prefetchFiles, prefetchProbes, prepareFileAudio } from './lib/library.mjs';
+import { attachCachedFileAudio, findP2Contents, Library, prefetchFiles, prefetchProbes, prepareFileAudio, sourceReplaced } from './lib/library.mjs';
 import { defaultContentsDir } from './lib/p2.mjs';
-import { avcIntraFullFile, browserPlayable, serveProxy, warmProxy } from './lib/browser_proxy.mjs';
+import { avcIntraFullFile, browserPlayable, pipeFile, serveProxy, warmProxy } from './lib/browser_proxy.mjs';
 import { screenQuiet, setSegFill } from './lib/proxy_segments.mjs';
 import { pickLocalFile, pickLocalFiles, pickLocalFolder } from './lib/file_dialog.mjs';
 import { driveLetters, listDir, listRoots } from './lib/folder_tree.mjs';
@@ -34,6 +34,8 @@ import { sha256File } from '../engine/hash.mjs';
 import { applyChannelState, basePlan, writeShotMlt, clipChannels, rangeTag } from './lib/shotxml.mjs';
 import { emptyCandidates } from './lib/channel_presence.mjs';
 import { createChannelSoundService } from './lib/channel_sound.mjs';
+import { createSourceLinks, sameShotKey } from './lib/source_links.mjs';
+import { createWaveService } from './lib/channel_wave.mjs';
 import * as voice from './lib/voice.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -226,6 +228,8 @@ async function loadSources(dirs, append, only = null) {
   warmShots(lib.shots.filter((s) => !had.has(s.id)));
   return summary();
 }
+// 이름으로 빈의 샷 찾기. 그 자리에 다른 카드·파일이 들어와 있으면 없는 것으로 본다 — 엉뚱한 화면·소리를 이 클립의 것으로 보이거나 재지 않게(D-163)
+const liveShot = (name) => { const s = state.lib?.shot(String(name || '')); return s && !sourceReplaced(s) ? s : null; };
 const summary = () => (state.lib ? state.lib.summary(state.analysis) : null);
 
 // 파일 선택창에서 고른 영상 파일을 빈에 더한다(항상 더하기). picked = 고른 순서대로 그 파일들의 샷 이름(타임라인에 얹을 때 씀)
@@ -273,7 +277,7 @@ async function browseFolder(dir) {
 
 async function runAnalysis(ids) {
   const lib = state.lib;
-  const queue = ids.map((id) => lib.shot(id)).filter(Boolean);
+  const queue = ids.map((id) => lib.shot(id)).filter((s) => s && !sourceReplaced(s));
   state.job = { type: 'analyze', total: queue.length, done: 0, message: '분석 중' };
   const worker = async () => {
     while (queue.length) {
@@ -371,8 +375,13 @@ async function makeSequence(body, tag, shotTag = '') {
   if (!clips.length) throw new Error('타임라인에 클립이 없습니다.');
   const items = [];
   for (const [i, c] of clips.entries()) {
-    const shot = lib.shot(String(c.name));
-    if (!shot) throw new Error(`${i + 1}번째 클립(${c.name})을 빈에서 찾을 수 없습니다.`);
+    // key(D-163): 그 원본 샷이어야 한다 — 이름만 같은 다른 카드의 클립으로 바꿔 내보내지 않는다
+    const shot = c.key ? lib.shots.find((s) => sameShotKey(s.key, c.key)) : lib.shot(String(c.name));
+    if (!shot) throw new Error(`${i + 1}번째 클립(${c.name})을 빈에서 찾을 수 없습니다. 카드·드라이브 연결을 확인하세요(타임라인에서 붉은색).`);
+    // 끊긴 원본으로는 만들지 않는다 — 렌더러가 그 자리를 다른 그림으로 채울 수 있다(D-163)
+    const gone = !c.restored?.has_video && shot.video.find((v) => !fs.existsSync(v.file));
+    if (gone) throw new Error(`${i + 1}번째 클립(${shot.label})의 원본이 연결되어 있지 않습니다: ${gone.file}. 카드·드라이브를 다시 꽂으세요.`);
+    if (!c.restored?.has_video && sourceReplaced(shot)) throw new Error(`${i + 1}번째 클립(${shot.label})의 자리에 다른 카드나 파일이 있습니다: ${shot.video[0].file}. 원래 카드를 다시 꽂으세요.`);
     const a = Math.round(Number(c.in)), b = Math.round(Number(c.out));
     if (!(a >= 0 && b >= a && b < shot.frames)) throw new Error(`${i + 1}번째 클립의 구간(${c.in}~${c.out})이 샷 길이(${shot.frames}f)를 벗어났습니다.`);
     const kind = c.kind === 'sync' ? 'sync' : 'sketch';
@@ -385,11 +394,11 @@ async function makeSequence(body, tag, shotTag = '') {
       rememberRestored(c.restored);
       const { mltPath } = await shotForTimeline(rs, kind, channelsOf(c));
       const off = r ? (c.restored.shift ?? r.in) : 0; // 음성만 구간 결과는 0(D-119)
-      items.push({ shot: { ...rs, name: `${shot.id}_r${c.restored.sha256.slice(0, 8)}` }, kind: 'sync', analysis: state.analysis[shot.id], mltPath, range: [a - off, b - off], caption: `${i + 1}. ${shot.label} (복구)` });
+      items.push({ shot: { ...rs, name: `${shot.id}_r${c.restored.sha256.slice(0, 8)}` }, kind: 'sync', analysis: state.analysis[shot.id], mltPath, range: [a - off, b - off], caption: `${i + 1}. ${shot.label} (복구)`, label: shot.label });
       continue;
     }
     const { mltPath } = await shotForTimeline(shot, kind, channelsOf(c));
-    items.push({ shot: { ...shot, name: shot.id }, kind: 'sync', analysis: state.analysis[shot.id], mltPath, range: [a, b], caption: `${i + 1}. ${shot.label}` });
+    items.push({ shot: { ...shot, name: shot.id }, kind: 'sync', analysis: state.analysis[shot.id], mltPath, range: [a, b], caption: `${i + 1}. ${shot.label}`, label: shot.label });
   }
   const result = buildProject(items, {});
   const d = new Date();
@@ -399,7 +408,7 @@ async function makeSequence(body, tag, shotTag = '') {
   const file = path.join(dir, `${tag}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.mlt`);
   fs.writeFileSync(file, result.xml);
   const project = { path: file, createdAt: Date.now(), total: result.total, clips: items.length, fromSequence: true,
-    clipList: clips.map((c, i) => ({ index: i + 1, shot: String(c.name), label: lib.shot(String(c.name))?.label, in: Math.round(Number(c.in)), out: Math.round(Number(c.out)), restored: c.restored ? { file: c.restored.file, sha256: c.restored.sha256, effects: c.restored.effects, report: c.restored.report } : null })) };
+    clipList: clips.map((c, i) => ({ index: i + 1, shot: String(c.name), label: items[i].label, in: Math.round(Number(c.in)), out: Math.round(Number(c.out)), restored: c.restored ? { file: c.restored.file, sha256: c.restored.sha256, effects: c.restored.effects, report: c.restored.report } : null })) };
   return project;
 }
 async function buildSequence(body) {
@@ -428,7 +437,7 @@ function rememberRestored(link) {
   fs.writeFileSync(RESTORED_LINKS, JSON.stringify(restoredFiles, null, 2));
 }
 async function linkRestoredClip(body) {
-  const shot = state.lib?.shot(String(body.name || ''));
+  const shot = liveShot(body.name);
   if (!shot) throw new Error('빈에 그 샷이 없습니다.');
   const link = await linkRestored(shot, body.file, { ffprobe: FFPROBE, restoreSrcDir: path.join(DATA_DIR, 'restore-src') });
   rememberRestored(link);
@@ -646,22 +655,35 @@ function sendFileRange(req, res, file, type) {
     const start = range[1] ? Number(range[1]) : 0;
     const end = range[2] ? Number(range[2]) : size - 1;
     res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1 });
-    fs.createReadStream(file, { start, end }).pipe(res);
+    pipeFile(res, fs.createReadStream(file, { start, end }));
   } else {
     res.writeHead(200, { 'Content-Type': type, 'Content-Length': size, 'Accept-Ranges': 'bytes' });
-    fs.createReadStream(file).pipe(res);
+    pipeFile(res, fs.createReadStream(file));
   }
 }
 // 복구 화면(/restore): engine/을 호출하는 API
 // 화면의 '종료'(작업 저장/초기화 뒤): 응답을 보낸 다음 서버를 끈다
-const restoreApi = createRestoreService({ workDir: DATA_DIR, speeds, getShot: (name) => state.lib?.shot(name) || null, onExit: () => setTimeout(() => process.exit(0), 100) });
+const restoreApi = createRestoreService({ workDir: DATA_DIR, speeds, getShot: liveShot, onExit: () => setTimeout(() => process.exit(0), 100) });
 
 // 편집 타임라인의 앞뒤 흔들림 찾기(D-142). 화면이 구간을 기다리는 동안은 쉰다
-const edgeShake = createEdgeShakeService({ getShot: (name) => state.lib?.shot(name) || null, shotDir, quiet: () => screenQuiet(5000) });
+const edgeShake = createEdgeShakeService({ getShot: liveShot, shotDir, quiet: () => screenQuiet(5000) });
 // 싱크/스케치 판정(D-157, 'SYNC/SK 모음')
-const clipKind = createClipKindService({ getShot: (name) => state.lib?.shot(name) || null, shotDir, ffmpeg: FFMPEG });
+const clipKind = createClipKindService({ getShot: liveShot, shotDir, ffmpeg: FFMPEG });
 // CH5 이후 채널에 소리가 있는지(D-162, 타임라인 음성 줄)
-const channelSound = createChannelSoundService({ getShot: (name) => state.lib?.shot(name) || null, shotDir, ffmpeg: FFMPEG });
+const channelSound = createChannelSoundService({ getShot: liveShot, shotDir, ffmpeg: FFMPEG });
+// 타임라인 음성 줄의 파형(D-163)
+const channelWave = createWaveService({ getShot: liveShot, shotDir, ffmpeg: FFMPEG });
+// 타임라인 클립의 연결 상태(D-163): 끊긴 원본이 다시 보이면 저절로 잇는다
+const sourceLinks = createSourceLinks({
+  getLib: () => state.lib,
+  addDir: (dir, keys) => loadSources([dir], true, keys),
+  addFiles: (paths) => loadFiles(paths),
+  onMoved: () => { settings.sources = state.lib.sources.map((s) => s.dir); saveSettings(settings); },
+});
+async function checkLinks(body) {
+  const r = await sourceLinks.check({ shots: Array.isArray(body.shots) ? body.shots.filter((s) => typeof s?.key === 'string') : [], restored: Array.isArray(body.restored) ? body.restored.filter((f) => typeof f === 'string' && path.isAbsolute(f)) : [] });
+  return { shots: r.shots, restored: r.restored, ...(r.changed && { card: summary() }) };
+}
 
 const exportView = () => { const j = state.exportJob; return j && { ...j, proc: undefined, abort: undefined, clock: undefined, remaining_ms: j.finished ? null : exportRemaining(j.clock) }; };
 const batchView = () => {
@@ -751,6 +773,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/sequence/build' && req.method === 'POST') return send(res, 200, await buildSequence(await readBody(req)));
     if (p === '/api/sequence/clip-kind' && req.method === 'POST') return send(res, 200, await clipKind.kindOf(String((await readBody(req)).name)));
     if (p === '/api/sequence/channel-sound' && req.method === 'POST') return send(res, 200, await channelSound.soundOf(String((await readBody(req)).name)));
+    if (p === '/api/sequence/links' && req.method === 'POST') return send(res, 200, await checkLinks(await readBody(req)));
+    if (p === '/api/sequence/waveform' && req.method === 'POST') return send(res, 200, await channelWave.waveOf(await readBody(req)));
     if (p.startsWith('/api/sequence/edge-shake/') && req.method === 'POST') { const r = await edgeShake.route(p, await readBody(req)); if (r) return send(res, 200, r); }
     if (p === '/api/sequence/restored' && req.method === 'POST') return send(res, 200, await linkRestoredClip(await readBody(req)));
     // 파일로 연 복구 작업의 원본 → 그 파일 하나로 된 빈 샷 이름들(타임라인 클립에 넣을 대상 찾기)
@@ -762,7 +786,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/preview' && req.method === 'POST') {
       const body = await readBody(req);
-      const shot = state.lib?.shot(body.name);
+      const shot = liveShot(body.name);
       if (!shot) throw new Error('샷이 없습니다.');
       const kind = state.analysis[shot.id]?.isSync ? 'sync' : 'sketch';
       const { mltPath } = await shotForTimeline(shot, kind, { noise: false });
@@ -810,7 +834,7 @@ const server = http.createServer(async (req, res) => {
     // 음성 비교 듣기: /api/audio/<샷>?kind=orig|restored  (restored = CH1에 들어갈 복구 음성)
     const audio = p.match(/^\/api\/audio\/([A-Za-z0-9]+)$/);
     if (audio && state.lib) {
-      const shot = state.lib.shot(audio[1]);
+      const shot = liveShot(audio[1]);
       if (!shot) return send(res, 404, { error: 'not found' });
       await prepareFileAudio(shot, shotDir(shot), FFMPEG);
       const a = state.analysis[shot.id];
@@ -834,7 +858,7 @@ const server = http.createServer(async (req, res) => {
     }
     const icon = p.match(/^\/api\/icon\/([A-Za-z0-9]+)$/);
     if (icon && state.lib) {
-      const shot = state.lib.shot(icon[1]);
+      const shot = liveShot(icon[1]);
       const f = shot && (await thumbnail(shot));
       return sendFileRange(req, res, f, f?.toLowerCase().endsWith('.bmp') ? 'image/bmp' : 'image/jpeg');
     }
@@ -842,21 +866,22 @@ const server = http.createServer(async (req, res) => {
     const rproxy = p.match(/^\/api\/restored-proxy\/([0-9a-f]{16})$/);
     if (rproxy) {
       const f = restoredFiles[rproxy[1]], audioOnly = url.searchParams.get('shot');
-      const shot = audioOnly ? state.lib?.shot(audioOnly) : null;
+      const shot = audioOnly ? liveShot(audioOnly) : null;
       const delay = Number(url.searchParams.get('delay') || 0); // 음성만 구간 결과의 늦출 표본 수(D-119)
       if (!(Number.isInteger(delay) && delay >= 0 && delay < 48000 * 86400 * 4)) return send(res, 400, { error: 'delay가 올바르지 않습니다.' });
       const disp = f && fs.existsSync(f) && (audioOnly ? shot && restoredPreview(shot, f, false, rproxy[1], delay) : restoredPreview(null, f, true, rproxy[1]));
-      return serveProxy(req, res, disp || null, path.join(DATA_DIR, 'preview'), { ffmpeg: FFMPEG, ffprobe: FFPROBE });
+      return await serveProxy(req, res, disp || null, path.join(DATA_DIR, 'preview'), { ffmpeg: FFMPEG, ffprobe: FFPROBE });
     }
     const proxy = p.match(/^\/api\/proxy\/([A-Za-z0-9]+)$/);
     // 브라우저가 못 여는 형식(ProRes·10bit 4:2:2 등)이면 미리보기용 H.264를 만들어 보낸다(표시 전용)
     if (proxy && state.lib) {
-      const shot = monitorShot(state.lib.shot(proxy[1]), url.searchParams.get('src') === 'orig');
+      const shot = monitorShot(liveShot(proxy[1]), url.searchParams.get('src') === 'orig');
       res.once('close', hashGate.hold()); // 재생할 것을 만드는 동안 원본 확인·미리 준비는 쉰다(D-132)
-      return serveProxy(req, res, shot, path.join(DATA_DIR, 'preview'), { ffmpeg: FFMPEG, ffprobe: FFPROBE });
+      return await serveProxy(req, res, shot, path.join(DATA_DIR, 'preview'), { ffmpeg: FFMPEG, ffprobe: FFPROBE });
     }
     send(res, 404, { error: 'not found' });
   } catch (e) {
+    if (res.headersSent) return res.destroy(); // 보내던 중에 원본이 사라졌다(카드를 뺌, D-163)
     send(res, e.code === 'EXISTS' ? 409 : 400, { error: e.message, code: e.code, target: e.target });
   }
 });

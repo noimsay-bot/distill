@@ -75,6 +75,7 @@ async function probeBase(ffprobe, shot) {
   const first = (j, type) => j?.streams?.find((x) => x.codec_type === type && !x.disposition?.attached_pic);
   const [vj, aj] = await Promise.all([q(shot.proxy), af.length ? q(af[0]) : null]);
   const v = first(vj, 'video');
+  if (!v) return null; // 읽지 못한 것은 기억하지 않는다(재는 중에 카드를 뺌, D-163)
   let info = null;
   const fps = frac(v?.r_frame_rate), avg = frac(v?.avg_frame_rate), tb = frac(v?.time_base);
   // 고정 간격만: r_frame_rate = avg_frame_rate. 다르면(휴대폰 VFR 등) 프레임 번호 = 시각 × fps가 성립하지 않는다

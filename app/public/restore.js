@@ -218,7 +218,14 @@ window.openShotForRestore = (name) => guarded($('anStatus'), async () => {
   window.detachProxyVideo(srcVideo); srcVideo.dataset.src = '';
   setViewerAr('');
   $('srcImg').removeAttribute('src');
+  // 타임라인도 바로 새 클립으로(D-163): 여는 동안은 이름과 빈에서 쓰는 그 클립의 첫 그림을 보인다 — 예전에는 다 열고 개요를 만들 때까지 앞 클립 그림이 남았다
+  const img = new Image();
+  img.onload = () => drawTimeline();
+  img.src = `/api/icon/${encodeURIComponent(name)}`;
+  T.opening = { label, img };
+  T.t = T.scroll = 0; T.zoom = 1;
   window.setMode('restore');
+  drawTimeline();
   showOpening(`복구 준비 중 · ${label}`);
   let polling = true;
   (async () => {
@@ -230,9 +237,11 @@ window.openShotForRestore = (name) => guarded($('anStatus'), async () => {
   })();
   let v;
   try { v = await api('/api/restore/new-shot', { name }); }
-  catch (e) { $('viewerEmpty').textContent = `열지 못했습니다: ${e.message}`; apply(await api('/api/restore/state').catch(() => ({}))); throw e; }
+  catch (e) { T.opening = null; $('viewerEmpty').textContent = `열지 못했습니다: ${e.message}`; apply(await api('/api/restore/state').catch(() => ({}))); throw e; }
   finally { polling = false; }
   $('viewerEmpty').textContent = '복구할 클립을 여세요.';
+  T.opening = null;
+  T.still = { path: v.project.sources[0].path, img }; // 전체 그림(개요)이 올 때까지 이 그림으로
   apply({ ...v, file: null });
   if (!v.reopened) $('outPath').value = defaultOutPath(v.project.project_name, v.project.sources[0].metadata.has_video);
   status($('anStatus'), `${v.reopened ? '복구 목록에 있던 작업을 열었습니다' : '복구 작업으로 열었습니다'}: ${v.project.project_name}${v.working_copy ? ' · ' + v.working_copy.note : ''}`, 'ok');
@@ -1954,7 +1963,11 @@ $('sMode').onchange = () => sendFx('stabilize', { params: { mode: $('sMode').val
 $('stabCancel').onclick = () => api('/api/restore/stab/cancel', {}).then((v) => apply(v, { meta: false }));
 
 // ---------------------------------------------------------------- 타임라인 (FilmCraft식: 눈금자 · V1 · A1 · 재생 헤드)
-const T = { t: 0, in: 0, out: 10, thumbs: [], sel: false, zoom: 1, scroll: 0 }; // 표시 배율·이동은 원본/작업 구간과 별개
+// opening = 지금 여는 중인 클립 { label, img }, still = 개요가 오기 전에 보일 그림 { path, img }(D-163)
+const T = { t: 0, in: 0, out: 10, opening: null, still: null, sel: false, zoom: 1, scroll: 0 }; // 표시 배율·이동은 원본/작업 구간과 별개
+// 원본마다 만든 개요(그림·파형). 지금 원본 것만 그리고(다른 클립 것이 남아 보이지 않게), 다시 연 클립은 기다리지 않고 바로 보인다
+const overviews = new Map(); // 원본 key → { peaks, channel_peaks, thumbs }
+const overviewNow = () => overviews.get(srcKey());
 function updateWork() {
   const d = duration();
   T.in = Math.max(0, Math.min(T.in, d));
@@ -1964,17 +1977,31 @@ function updateWork() {
   schedulePv();
 }
 function loadThumbs() {
-  T.thumbs = (S.overview?.thumbs || []).map((th) => {
+  const key = srcKey(), had = overviews.get(key);
+  // 다시 연 클립이고 그림을 이미 다 받아 두었으면 그대로(다시 받느라 깜빡이지 않게)
+  const same = had?.thumbs.length && had.thumbs.length === S.overview?.thumbs.length && had.thumbs.every((t) => t.img.naturalWidth);
+  const thumbs = same ? had.thumbs : (S.overview?.thumbs || []).map((th) => {
     const img = new Image();
     img.onload = drawTimeline;
-    img.src = `/api/restore/thumb/${th.index}?t=${Date.now()}`;
+    img.src = `/api/restore/thumb/${th.index}?key=${encodeURIComponent(key)}&t=${Date.now()}`;
     return { ...th, img };
   });
+  overviews.delete(key);
+  overviews.set(key, { peaks: S.overview?.peaks, channel_peaks: S.overview?.channel_peaks, thumbs });
+  while (overviews.size > 12) overviews.delete(overviews.keys().next().value);
   drawTimeline();
 }
 const SHOW_CH = 4;
-function tlLayout(h) {
-  const vid = hasVideo(), aud = !!source()?.metadata.has_audio;
+// 그림 하나를 V1 줄에 나란히(전체 그림이 오기 전). 아직 받지 못했으면 빈 줄
+function tileStill(g, img, W, top, hh, dpr) {
+  if (!img?.complete || !img.naturalWidth) return;
+  const ih = Math.max(1, hh - 14 * dpr), iw = Math.max(40 * dpr, ih * 16 / 9);
+  g.globalAlpha = 0.55;
+  for (let left = 0; left < W; left += iw) g.drawImage(img, left, top + 12 * dpr, iw, ih);
+  g.globalAlpha = 1;
+}
+function tlLayout(h, opening = false) {
+  const vid = opening || hasVideo(), aud = !opening && !!source()?.metadata.has_audio;
   const ruler = 24, rest = h - ruler;
   const rows = [{ k: 'ruler', y: 0, h: ruler }];
   // 음성 줄은 항상 4개 이상(편집 타임라인 A1~A4와 같음, D-126) — 원본에 없는 채널은 빈 줄로 표시
@@ -1993,10 +2020,25 @@ function drawTimeline() {
   const g = fitCanvas(c), dpr = devicePixelRatio || 1;
   const W = c.width, H = c.height;
   g.clearRect(0, 0, W, H);
-  const rows = tlLayout(H / dpr).map((r) => ({ ...r, y: r.y * dpr, h: r.h * dpr }));
+  const rows = tlLayout(H / dpr, !!T.opening).map((r) => ({ ...r, y: r.y * dpr, h: r.h * dpr }));
   const heads = rows.map((r) => `<div style="height:${r.h / dpr}px" class="${r.k === 'ruler' ? '' : 'on'}">${r.k === 'ruler' ? '' : r.k}</div>`).join('');
   if (heads !== tlHeadsHtml) $('tlHeads').innerHTML = tlHeadsHtml = heads; // 같으면 DOM을 건드리지 않는다(레이아웃 재계산 방지)
-  const d = duration();
+  if (T.opening) {
+    // 여는 중: 앞 클립의 그림·파형·구간은 그리지 않는다
+    tlStaticOk = false;
+    g.fillStyle = uiColor('--tl-ruler'); g.fillRect(0, 0, W, rows[0].h);
+    for (const r of rows.slice(1)) {
+      const top = r.y + 3 * dpr, hh = r.h - 7 * dpr;
+      g.fillStyle = uiColor(r.k === 'V1' ? '--tl-video' : '--tl-track'); g.fillRect(0, top, W, hh);
+      if (r.k !== 'V1') continue;
+      tileStill(g, T.opening.img, W, top, hh, dpr);
+      g.fillStyle = uiColor('--tl-text'); g.font = `${12 * dpr}px "Malgun Gothic", sans-serif`;
+      g.fillText(`${T.opening.label} · 여는 중…`, 4 * dpr, top + 9 * dpr);
+    }
+    $('tlName').textContent = `타임라인: ${T.opening.label}`;
+    return;
+  }
+  const d = duration(), ov = overviewNow();
   TimelineView.sync('tl', T, d);
   if (!S.project || !d) { g.fillStyle = uiColor('--tl-text-faint'); g.font = `${13 * dpr}px "Malgun Gothic", sans-serif`; g.fillText('파일을 열면 클립이 표시됩니다.', 12 * dpr, H / 2); return; }
   const span = TimelineView.span(d, T.zoom);
@@ -2023,12 +2065,13 @@ function drawTimeline() {
     if (r.k === 'V1') {
       g.fillStyle = uiColor('--tl-video'); g.fillRect(0, top, W, hh);
       // 썸네일
-      const n = T.thumbs.length;
+      const n = ov?.thumbs.length || 0;
+      if (!n && T.still?.path === source().path) tileStill(g, T.still.img, W, top, hh, dpr);
       if (n) {
         const ih = Math.max(1, hh - 14 * dpr), iw = Math.max(40 * dpr, ih * 16 / 9);
         for (let left = 0; left < W; left += iw) {
           const t = TimelineView.toTime(left + iw / 2, W, T, d);
-          const th = T.thumbs.reduce((a, b) => Math.abs((a.time ?? 0) - t) <= Math.abs((b.time ?? 0) - t) ? a : b);
+          const th = ov.thumbs.reduce((a, b) => Math.abs((a.time ?? 0) - t) <= Math.abs((b.time ?? 0) - t) ? a : b);
           if (th.img.complete && th.img.naturalWidth) g.drawImage(th.img, left, top + 12 * dpr, iw, ih);
         }
       }
@@ -2041,7 +2084,7 @@ function drawTimeline() {
       g.fillText(`CH${r.ch + 1} — ${(S.info?.audio?.length || 0) > 1 ? '다른 음성 스트림(복구 대상 아님)' : '원본에 없음'}`, 4 * dpr, top + 10 * dpr);
     } else if (r.k.startsWith('A')) {
       g.fillStyle = uiColor('--tl-audio'); g.fillRect(0, top, W, hh);
-      const pk = S.overview?.channel_peaks?.[r.ch] || (r.ch === 0 ? S.overview?.peaks : null);
+      const pk = ov?.channel_peaks?.[r.ch] || (r.ch === 0 ? ov?.peaks : null);
       const mid = top + hh / 2;
       if (pk) {
         g.fillStyle = uiColor('--tl-wave');
@@ -2105,8 +2148,11 @@ function setPlayhead(t) {
   else if (S.preview && buffers && T.t >= S.preview.start && T.t <= S.preview.end) seek(T.t - S.preview.start);
   drawTimelineHead();
 }
+$('tlBox').addEventListener('pointermove', (e) => {
+  if (!e.buttons) $('tlBox').style.cursor = S.project && !T.opening && e.clientY - $('tlCanvas').getBoundingClientRect().top <= 24 ? 'var(--cur-head)' : '';
+});
 $('tlBox').addEventListener('pointerdown', (e) => {
-  if (!S.project) return;
+  if (!S.project || T.opening) return;
   const c = $('tlCanvas'), r = c.getBoundingClientRect();
   const tAt = (cx) => Math.min(duration(), Math.max(0, TimelineView.toTime(cx - r.left, r.width, T, duration())));
   // 눈금자(시간 표시 줄)·재생 헤드 머리: 그 자리로 이동하고 끌면 따라간다. 클립 줄: 클립을 고르고 그 자리로(편집 타임라인과 같음)

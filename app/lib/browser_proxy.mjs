@@ -39,6 +39,7 @@ export async function browserPlayable(ffprobe, file) {
   // 불러올 때 돌린 ffprobe 결과가 있으면 그것으로(D-129 — ffprobe 시작만 약 1초)
   const known = recallProbe(file)?.streams?.find((x) => x.codec_type === 'video' && !x.disposition?.attached_pic);
   const s = known || JSON.parse((await run(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,pix_fmt', '-of', 'json', file])).out || '{}').streams?.[0];
+  if (!s) return false; // 읽지 못한 것은 기억하지 않는다 — 재는 중에 카드를 뺐다 다시 꽂으면 다시 본다(D-163)
   const ok = !!s && ['h264', 'vp8', 'vp9', 'av1'].includes(s.codec_name) && ['yuv420p', 'yuvj420p'].includes(s.pix_fmt);
   playableCache.set(k, ok);
   return ok;
@@ -51,7 +52,8 @@ export async function avcIntraFullFile(ffprobe, file) {
   if (rangeCache.has(k)) return rangeCache.get(k);
   const known = recallProbe(file)?.streams?.find((x) => x.codec_type === 'video' && !x.disposition?.attached_pic);
   const s = known && 'color_range' in known ? known : JSON.parse((await run(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,profile,color_range', '-of', 'json', file])).out || '{}').streams?.[0];
-  const yes = !!s && avcIntraFullTag(s.codec_name, s.profile, s.color_range);
+  if (!s) return false; // 위와 같음(D-163)
+  const yes = avcIntraFullTag(s.codec_name, s.profile, s.color_range);
   rangeCache.set(k, yes);
   return yes;
 }
@@ -116,12 +118,14 @@ const drained = (res) => new Promise((r) => {
   res.on('drain', done); res.on('close', done);
 });
 
+// 파일을 보내는 중에 카드나 드라이브를 빼면 읽기 오류가 난다 — 받는 쪽 연결만 끊는다. 예전에는 받아 주는 곳이 없어 서버가 통째로 꺼졌다(D-163)
+export function pipeFile(res, stream) { stream.on('error', () => res.destroy()).pipe(res); }
 function sendRange(req, res, file, type = 'video/mp4') {
   const size = fs.statSync(file).size;
   const range = req.headers.range?.match(/bytes=(\d*)-(\d*)/);
   const start = range?.[1] ? Number(range[1]) : 0, end = range?.[2] ? Number(range[2]) : size - 1;
   res.writeHead(range ? 206 : 200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, 'Cache-Control': 'no-store', ...(range && { 'Content-Range': `bytes ${start}-${end}/${size}` }) });
-  fs.createReadStream(file, { start, end }).pipe(res);
+  pipeFile(res, fs.createReadStream(file, { start, end }));
 }
 
 // 구간 변환(D-106, proxy_segments.mjs): ?seg=info = 안내(mode 'seg'이면 구간으로, 'file'이면 예전처럼 이 주소를 그대로 재생),

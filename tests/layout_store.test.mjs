@@ -115,3 +115,24 @@ test('LAYOUT-7 화면 스크립트가 찾는 고정 ID가 index.html에 모두 �
   assert.deepEqual(fxTabs, ['audio', 'stab']);
   for (const gone of ['maskSvg', 'eEnabled', 'dEnabled', 'wEnabled', 'histo', 'shotcutBtn', 'analyzeBtn', 'arrangeBtn']) assert.ok(!set.has(gone), `지운 요소가 남음: ${gone}`);
 });
+
+test('LAYOUT-6 패널 크기(D-163): 되읽기, 범위 밖은 기본값, 끌기 한계, 화면의 손잡이와 이름이 같다', () => {
+  const raw = plain(LS.defaults());
+  assert.equal(raw.sizes.side, 340);
+  Object.assign(raw.sizes, { side: 500, bot: 99, tree: '40', xl: 38, xc: 60 });
+  const { layout, issues } = LS.validate(raw);
+  assert.deepEqual([layout.sizes.side, layout.sizes.bot, layout.sizes.tree], [500, 36, 38]);
+  assert.deepEqual([layout.sizes.xl, layout.sizes.xc], [18, 43], '오른쪽 칸이 사라지는 조합은 둘 다 기본값');
+  assert.equal(issues.length, 3);
+  const old = plain(LS.defaults()); // 예전 저장값(sizes 없음)
+  delete old.sizes;
+  assert.deepEqual(plain(LS.validate(old)), { layout: plain(LS.defaults()), issues: [] });
+  assert.equal(LS.clampSize('bot', 5), 18);
+  assert.equal(LS.clampSize('drawer', 5000), 900);
+  assert.equal(LS.clampSize('xl', 40, { xc: 60 }), 20);
+  assert.equal(LS.clampSize('nope', 1), null);
+  assert.equal(LS.clampSize('bot', NaN), null);
+  const html = fs.readFileSync(new URL('../app/public/index.html', import.meta.url), 'utf8');
+  const handles = [...html.matchAll(/class="split [^"]*" data-k="(\w+)"/g)].map((m) => m[1]).sort();
+  assert.deepEqual(handles, Object.keys(LS.SIZES).sort());
+});

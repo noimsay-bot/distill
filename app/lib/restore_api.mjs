@@ -976,7 +976,9 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     if (/^\/api\/restore\/(preview|frame|video|pv)/.test(p)) res.once('close', hashGate.hold()); // 사용자가 보고 듣는 것을 만드는 동안 원본 확인 읽기는 쉰다(D-131)
     const thumb = p.match(/^\/api\/restore\/thumb\/(\d+)$/);
     if (thumb) {
-      const t = st.overview?.thumbs.find((x) => x.index === Number(thumb[1]));
+      // key = 화면이 그리는 원본. 그새 다른 파일로 바뀌었으면 그 파일 그림을 대신 주지 않는다(D-163)
+      const want = url.searchParams.get('key');
+      const t = want && want !== srcKey(st.project?.sources[0] || { key: '-' }) ? null : st.overview?.thumbs.find((x) => x.index === Number(thumb[1]));
       if (!t || !fs.existsSync(t.file)) sendJson(res, 404, { error: '썸네일이 없습니다.', code: 'NO_THUMB' });
       else {
         res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });

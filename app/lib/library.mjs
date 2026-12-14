@@ -13,7 +13,7 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { FPS, P2Card } from './p2.mjs';
+import { clipMark, FPS, P2Card } from './p2.mjs';
 import { FFPROBE } from './paths.mjs';
 import { rememberProbe } from './probe_memo.mjs';
 
@@ -146,6 +146,16 @@ function walk(dir, out = [], depth = 0) {
   return out;
 }
 
+// 샷이 들어 있는 폴더: P2 = CONTENTS, 일반 파일 = 그 파일의 폴더
+export const shotHome = (shot) => { const d = path.dirname(shot.video[0]?.file || ''); return shot.source === 'p2' ? path.dirname(d) : d; };
+
+// 그 자리에 지금 있는 것이 이 샷의 원본이 아닌가(다른 카드로 바뀜, 파일이 바뀜 — D-163). 아예 없는 것은 여기서 가리지 않는다.
+// 카드 클립은 CLIP/<이름>.XML 내용, 일반 파일은 크기로 본다
+export function sourceReplaced(shot) {
+  if (shot.source === 'p2') return !!shot.marks && shot.parts.some((p, i) => { const want = shot.marks[i], now = want && clipMark(shotHome(shot), p.name, want); return !!now && now.sha !== want.sha; });
+  return shot.video.some((v, i) => { const size = shot.sizes?.[i]; try { return size != null && fs.statSync(v.file).size !== size; } catch { return false; } });
+}
+
 // 일반 카메라 샷의 key: 파일 경로·크기(같은 파일이면 같은 key)
 const fileKey = (files) => `file:${files.map((f) => `${path.resolve(f)}:${fs.statSync(f).size}`).join(',')}`;
 
@@ -227,6 +237,7 @@ export class Library {
         shootStart: s.shootStart,
         parts: s.parts,
         continuesOnOtherCard: s.continuesOnOtherCard,
+        marks: s.parts.map((p) => clipMark(contents, p.name)),
         video: s.parts.map((p) => ({ file: card.videoPath(p.name), frames: p.frames, audioIndex: -1 })),
         channels: Array.from({ length: s.channels }, (_, ch) => ({
           // ch1·ch3 = 무선/외부 마이크(음성 후보), ch2·ch4 = 프런트 마이크(현장음)
@@ -335,6 +346,7 @@ export class Library {
       startTc: tags.timecode || v.tags?.timecode || [created.getHours(), created.getMinutes(), created.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':'),
       shootStart: created.toISOString(),
       parts: video.map((p) => ({ name: path.basename(p.file), frames: p.frames })),
+      sizes: video.map((p) => fs.statSync(p.file).size),
       video,
       hasAudio: audio.length > 0,
       audioDesc: audio.map((a) => `${a.codec_name} ${a.channels}ch`).join(', '),
@@ -363,6 +375,7 @@ export class Library {
         id: s.id,
         name: s.id,
         key: s.key,
+        dir: shotHome(s), // 타임라인 클립이 적어 두었다가, 다시 켜거나 다시 꽂았을 때 원본을 찾는 자리(D-163)
         label: s.label,
         source: s.source,
         device: s.device,

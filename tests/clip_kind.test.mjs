@@ -88,3 +88,42 @@ test('KIND-3 모으기: 스케치 앞 · 싱크 뒤, 묶음 안 순서·in/out·
   assert.equal(O.gatherKinds(r.clips, kinds).moved, false);
   assert.equal(O.gatherKinds(clips.slice(0, 1), kinds).moved, false);
 });
+
+test('KIND-4 In~Out 안에서만 모으기: 밖의 클립과 경계에 걸친 클립은 그대로(D-163)', () => {
+  const clips = [
+    { id: 1, name: 'sy1', kind: 'sync', in: 0, out: 9 }, // 0~9 밖
+    { id: 2, name: 'sy2', kind: 'sketch', in: 0, out: 9 }, // 10~19
+    { id: 3, name: 'sk1', kind: 'sketch', in: 0, out: 4 }, // 20~24
+    { id: 4, name: 'sy1', kind: 'sketch', in: 0, out: 4 }, // 25~29
+    { id: 5, name: 'sk2', kind: 'sketch', in: 0, out: 9 }, // 30~39
+    { id: 6, name: 'sk1', kind: 'sketch', in: 0, out: 9 }, // 40~49
+  ], kinds = { sk1: 'sketch', sk2: 'sketch', sy1: 'sync', sy2: 'sync' }, order = (r) => r.clips.map((c) => c.id).join('');
+  let r = plain(O.gatherKinds(clips, kinds, [10, 39]));
+  assert.equal(order(r), '135246');
+  assert.deepEqual([r.at, r.sketch, r.sync, r.part, r.moved], [25, 2, 2, 0, true]);
+  assert.equal(r.clips[0].kind, 'sync');
+  // 걸친 클립(2번 앞부분, 5번 뒷부분)은 제자리, 개수를 알려 준다
+  r = plain(O.gatherKinds(clips, kinds, [15, 35]));
+  assert.equal(order(r), '123456');
+  assert.deepEqual([r.part, r.sketch, r.sync], [2, 1, 1]);
+  r = plain(O.gatherKinds(clips, kinds, [8, 45]));
+  assert.equal(order(r), '135246');
+  assert.equal(r.part, 2);
+  // 통째로 든 클립이 없으면 아무것도 옮기지 않는다, 구간이 전체면 예전과 같다
+  r = plain(O.gatherKinds(clips, kinds, [12, 14]));
+  assert.deepEqual([order(r), r.moved, r.sketch + r.sync, r.part], ['123456', false, 0, 1]);
+  assert.deepEqual(plain(O.gatherKinds(clips, kinds, [0, 49])), plain(O.gatherKinds(clips, kinds)));
+});
+
+test('KIND-5 파형 줄 높이·피크 읽기(D-163)', () => {
+  assert.deepEqual(plain(O.rowHeights([false, false, false, false], 100)), [25, 25, 25, 25]);
+  const h = plain(O.rowHeights([true, false, false, false], 100));
+  assert.equal(h[0], 44);
+  assert.ok(h.slice(1).every((x) => x === 18));
+  assert.ok(plain(O.rowHeights([true, true, false, false], 60)).every((x) => x >= 18), '좁아도 줄이 사라지지 않는다');
+  const p = Uint8Array.from([0, 0, 9, 0, 7]);
+  assert.equal(O.peakIn(p, 2.2, 2.4, 4), 9, '한 칸이 한 프레임보다 좁아도 그 프레임');
+  assert.equal(O.peakIn(p, 0, 2, 4), 0);
+  assert.equal(O.peakIn(p, 3, 9, 3), 0, '클립 끝 뒤는 보지 않는다');
+  assert.equal(O.peakIn(p, 3, 9, 4), 7);
+});

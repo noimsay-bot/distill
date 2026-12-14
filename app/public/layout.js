@@ -1,4 +1,4 @@
-// 한 화면 배치(2026-12-01 단순화, D-126): 파일 서랍 · 모니터 · 복구 카드 · 타임라인은 고정 자리다(경계 끌기·작업공간 메뉴 없음).
+// 한 화면 배치(2026-12-01 단순화, D-126): 파일 서랍 · 모니터 · 복구 카드 · 타임라인은 고정 자리다(작업공간 메뉴 없음). 크기는 패널 사이 경계를 끌어 바꾼다(D-163).
 // 여기서는 화면 전용 상태만 다룬다 — 접힌 설정 묶음, 설명 문단 보이기, 마지막에 고른 복구 카드·출력 대상, 파일 서랍 열림.
 // 저장 형식과 검사는 layout_store.js(이 브라우저의 localStorage에만 — 프로젝트·복구 설정과 따로).
 (() => {
@@ -61,6 +61,48 @@
   let stored = null;
   try { stored = localStorage.getItem(DRAWER_KEY); } catch {}
   setDrawer(stored == null ? true : stored === '1', { persist: false }); // 처음 실행은 열어 둔다(파일부터 고르게)
+
+  // ---------------------------------------------------------------- 패널 경계 끌기(D-163): 모든 화면의 패널 사이 틈. 더블클릭 = 처음 크기로
+  const root = document.documentElement, Z = L.sizes;
+  function applySizes() {
+    const set = (k, v) => root.style.setProperty(k, v);
+    set('--w-drawer', `${Z.drawer}px`); set('--w-side', `${Z.side}px`); set('--w-meter', `${Z.meter}px`);
+    set('--h-bot', `${Z.bot}%`); set('--h-tree', `${Z.tree}%`);
+    set('--mon-l', `${Z.mon}fr`); set('--mon-r', `${100 - Z.mon}fr`);
+    set('--x-l', `${Z.xl}fr`); set('--x-c', `${Z.xc}fr`); set('--x-r', `${100 - Z.xl - Z.xc}fr`);
+  }
+  applySizes();
+  // data-k = 크기 이름, data-dir = 끌 때 커지는 쪽(1 오른쪽·아래, −1 왼쪽·위). 세로 경계(.col)는 좌우로, 가로 경계(.line)는 위아래로
+  document.querySelectorAll('.split').forEach((el) => {
+    const k = el.dataset.k, dir = Number(el.dataset.dir || 1), col = el.classList.contains('col'), px = ['drawer', 'side', 'meter'].includes(k);
+    el.title = `끌어서 크기를 바꿉니다 · 더블클릭: 처음 크기로`;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      e.preventDefault(); // 포커스를 옮기지 않는다 — 화살표·스페이스 단축키가 그대로 듣게
+      const box = el.parentElement.getBoundingClientRect(), full = col ? box.width : box.height, at0 = col ? e.clientX : e.clientY;
+      // 창이 좁아 줄여 보이던 칸은 보이는 크기에서부터 끈다
+      const v0 = px ? $({ drawer: 'pBin', side: 'gSide', meter: 'pMeter' }[k]).getBoundingClientRect().width : Z[k];
+      let wait = 0;
+      const mv = (ev) => {
+        const d = ((col ? ev.clientX : ev.clientY) - at0) * dir;
+        Z[k] = Math.round(LS.clampSize(k, v0 + (px ? d : (d / full) * 100), Z) * 10) / 10;
+        if (!wait) wait = requestAnimationFrame(() => { wait = 0; applySizes(); window.dispatchEvent(new Event('resize')); });
+      };
+      const up = () => {
+        for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.removeEventListener(t, up);
+        el.removeEventListener('pointermove', mv);
+        document.body.classList.remove('sizing', 'sizing-col');
+        el.classList.remove('on');
+        applySizes(); save(); notify();
+      };
+      el.setPointerCapture(e.pointerId);
+      el.classList.add('on');
+      document.body.classList.add('sizing'); document.body.classList.toggle('sizing-col', col);
+      el.addEventListener('pointermove', mv);
+      for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(t, up);
+    });
+    el.addEventListener('dblclick', () => { Z[k] = LS.clampSize(k, LS.SIZES[k][2], Z); applySizes(); save(); notify(); });
+  });
 
   // 모니터 스크럽: 끄는 동안(data-drag)에는 재생·프레임 이동이 막대 위치를 덮어쓰지 않는다
   document.addEventListener('pointerdown', (e) => { if (e.target.matches?.('.scrub input')) e.target.dataset.drag = '1'; });

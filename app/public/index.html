@@ -12,6 +12,12 @@
 <style>
 /* 2026-12-01 단순화(D-126): 기능은 컷편집 · 음성 복구 · 흔들림 보정만. 배치는 한 화면(가운데 모니터 · 오른쪽 복구 카드 · 아래 타임라인),
    색은 fc-theme.css의 변수만 쓴다(다크·화이트, D-158) — 여기에 색을 직접 적지 않는다(영상이 나오는 검은 바탕은 예외) */
+/* 패널 크기(D-163): 경계를 끌면 layout.js가 바꾼다. 기본값은 layout_store.js의 SIZES와 같다.
+   --cur-head = 타임라인 시간 눈금의 커서: 재생 헤드 + 좌우 화살표(누르면 그 시각으로, 끌면 따라온다) */
+:root {
+  --w-drawer: 330px; --w-side: 340px; --w-meter: 92px; --h-bot: 36%; --h-tree: 38%; --mon-l: 50fr; --mon-r: 50fr; --x-l: 18fr; --x-c: 43fr; --x-r: 39fr;
+  --cur-head: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='26'%3E%3Cg stroke='%23fff' stroke-width='2.6' stroke-linejoin='round' fill='%23d92d33' paint-order='stroke'%3E%3Cpath d='M14 12v13' stroke-width='5'/%3E%3Cpath d='M8 2h12v7l-6 6-6-6z'/%3E%3Cpath d='M5.500 4.500v8l-4.500-4zM22.500 4.500v8l4.500-4z'/%3E%3C/g%3E%3Cpath d='M14 12v13' stroke='%23d92d33' stroke-width='2'/%3E%3C/svg%3E") 14 14, ew-resize;
+}
 html, body { height: 100%; overflow: hidden; }
 .app { display: grid; grid-template-rows: 48px minmax(0, 1fr) 22px; height: 100vh; min-width: 1024px; }
 
@@ -40,15 +46,26 @@ html, body { height: 100%; overflow: hidden; }
 #seqMonQ.on { color: var(--ok-text); border-color: var(--ok-text); }
 
 /* ---- 작업 화면: 파일 서랍(왼쪽, 접힘) | 모니터 | 복구 카드, 아래 타임라인 ---- */
-.ws { display: grid; grid-template-columns: 0 minmax(0, 1fr) 340px; grid-template-rows: minmax(160px, 1fr) minmax(190px, 36%); grid-template-areas: "drawer mon side" "drawer bot bot"; gap: 6px; padding: 6px; min-height: 0; min-width: 0; }
-body.drawer-open .ws { grid-template-columns: 330px minmax(0, 1fr) 340px; }
+.ws { position: relative; display: grid; grid-template-columns: 0 minmax(0, 1fr) min(var(--w-side), 36%); grid-template-rows: minmax(160px, 1fr) minmax(150px, var(--h-bot)); grid-template-areas: "drawer mon side" "drawer bot bot"; gap: 6px; padding: 6px; min-height: 0; min-width: 0; }
+body.drawer-open .ws { grid-template-columns: min(var(--w-drawer), 34%) minmax(0, 1fr) min(var(--w-side), 36%); }
+/* 패널 경계: 패널 사이 6px 틈에 놓인 손잡이. 자리는 grid-area로 정하고 틈 쪽으로 내민다 */
+.split { position: absolute; z-index: 15; touch-action: none; border-radius: 3px; }
+.split.col { top: 0; bottom: 0; width: 8px; cursor: col-resize; }
+.split.line { left: 0; right: 0; height: 8px; cursor: row-resize; }
+.split.col.before { left: -7px; } .split.col.after { right: -7px; } .split.line.before { top: -7px; }
+.split::after { content: ""; position: absolute; inset: 2px; border-radius: 2px; background: var(--focus); opacity: 0; transition: opacity .12s; }
+.split:hover::after, .split.on::after { opacity: .75; }
+body.sizing, body.sizing * { cursor: row-resize !important; user-select: none !important; }
+body.sizing-col, body.sizing-col * { cursor: col-resize !important; }
+body.sizing video, body.sizing canvas, body.sizing img { pointer-events: none; }
+body:not(.drawer-open) .split[data-k="drawer"] { display: none; }
 #pBin { grid-area: drawer; display: none; }
 body.drawer-open #pBin { display: flex; }
-.mon { grid-area: mon; display: grid; gap: 6px; min-width: 0; min-height: 0; }
-body.mode-restore .mon { grid-template-columns: 1fr 1fr; }
+.mon { position: relative; grid-area: mon; display: grid; gap: 6px; min-width: 0; min-height: 0; }
+body.mode-restore .mon { grid-template-columns: minmax(0, var(--mon-l)) minmax(0, var(--mon-r)); }
 .side { grid-area: side; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .side > .fc-panel { flex: 1; }
-.bot { grid-area: bot; display: grid; grid-template-rows: 40px minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) 92px; gap: 0 6px; min-width: 0; min-height: 0; }
+.bot { grid-area: bot; display: grid; grid-template-rows: 40px minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) var(--w-meter); gap: 0 6px; min-width: 0; min-height: 0; }
 .fc-panel { border-radius: 8px; border: 1px solid var(--separator); }
 body.mode-edit .only-restore, body.mode-export .only-restore { display: none !important; }
 body.mode-restore .only-edit, body.mode-export .only-edit { display: none !important; }
@@ -64,6 +81,8 @@ body.mode-edit[data-mon="src"] #pMonitor, body.mode-edit:not([data-mon="src"]) #
 .monitor .fc-body { display: flex; flex-direction: column; padding: 0; background: var(--monitor-bg); }
 .screen { flex: 1; min-height: 0; display: grid; place-items: center; padding: 8px; container-type: size; }
 .viewer { --ar: 1.7778; position: relative; background: #000; width: min(100cqw, 100cqh * var(--ar)); aspect-ratio: 16 / 9; user-select: none; touch-action: none; border-radius: 6px; overflow: hidden; }
+/* 전체 화면(편집 모니터 더블클릭, D-163): 화면 비율대로 검은 바탕 가운데 */
+.viewer:fullscreen { width: 100vw; height: 100vh; aspect-ratio: auto; border-radius: 0; }
 .viewer img, .viewer video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .viewer img { object-fit: fill; }
 .viewer video { object-fit: contain; background: #000; }
@@ -225,7 +244,10 @@ body.mode-edit[data-mon="src"] #pMonitor, body.mode-edit:not([data-mon="src"]) #
 #pTools .tsep { width: 1px; height: 18px; background: var(--separator); margin: 0 4px; flex: none; }
 #pTools .grow { flex: 1; }
 #pSeq, #pTimeline { border-radius: 0 0 0 8px; }
-.tl { display: grid; grid-template-columns: 64px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; overflow: hidden; }
+.trk.w-on { background: var(--tl-wave); color: var(--app-bg); border-color: var(--tl-wave); }
+.trk.wv { padding: 0 2px; display: inline-flex; align-items: center; height: 17px; }
+.trk.wv svg { width: 12px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; pointer-events: none; }
+.tl { display: grid; grid-template-columns: 92px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; overflow: hidden; }
 .tl-heads { border-right: 1px solid var(--separator); min-height: 0; overflow: hidden; }
 .tl-heads div { display: flex; align-items: center; justify-content: center; font-weight: 600; color: var(--text-dim); border-bottom: 1px solid var(--tl-line); font-size: 11px; }
 .tl-heads .on { background: var(--track-target); color: var(--track-ink); border-radius: 3px; margin: 2px 3px; }
@@ -243,7 +265,7 @@ body.mode-edit[data-mon="src"] #pMonitor, body.mode-edit:not([data-mon="src"]) #
 
 /* ---- 파일 서랍: 폴더 트리 + 클립 미리보기 / 불러온 파일 ---- */
 .binview { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.bfsplit { flex: 1; min-height: 120px; display: grid; grid-template-rows: minmax(90px, 38%) 1fr; gap: 6px; margin-top: 6px; }
+.bfsplit { position: relative; flex: 1; min-height: 120px; display: grid; grid-template-rows: minmax(60px, var(--h-tree)) minmax(60px, 1fr); gap: 6px; margin-top: 6px; }
 .bfsplit > div { min-height: 0; border: 1px solid var(--separator); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; background: var(--control-well); }
 .tree { flex: 1; overflow: auto; padding: 4px 0; font-size: 12px; outline: none; }
 .clipgrid { flex: 1; overflow: auto; padding: 6px; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); align-content: start; gap: 6px; outline: none; }
@@ -279,24 +301,52 @@ body.mode-edit[data-mon="src"] #pMonitor, body.mode-edit:not([data-mon="src"]) #
 .opened button .dir { color: var(--text-faint); margin-left: 6px; font-size: 11px; }
 
 /* ---- 내보내기(대상 · 설정 · 미리보기/요약) ---- */
-.ws-export { display: none; gap: 6px; padding: 6px; min-height: 0; grid-template-columns: minmax(200px, .2fr) minmax(320px, .4fr) minmax(280px, .4fr); }
+.ws-export { position: relative; display: none; gap: 6px; padding: 6px; min-height: 0; grid-template-columns: minmax(200px, var(--x-l)) minmax(380px, var(--x-c)) minmax(300px, var(--x-r)); }
+/* 크게 보기(D-163): 이 화면은 자리가 남는다 — 글씨·입력 칸·단추·간격을 키운다 */
+.ws-export { font-size: 16px; }
+.ws-export .fc-tabs { height: 44px; }
+.ws-export .fc-tabs > span.tab { height: 44px; line-height: 44px; font-size: 17px; }
+.ws-export .fc-body { padding: 14px 20px 20px; }
+.ws-export .small, .ws-export .hint, .ws-export .pdesc, .ws-export .faint { font-size: 14px; line-height: 1.6; }
+.ws-export .sect { font-size: 15px; margin: 20px 0 10px; }
+.ws-export .row { gap: 10px; }
+.ws-export input[type=text], .ws-export input[type=number], .ws-export select { font-size: 17px; padding: 10px 12px; min-height: 44px; border-radius: 7px; }
+.ws-export input[type=checkbox] { width: 20px; height: 20px; flex: none; }
+.ws-export .btn { font-size: 15px; padding: 9px 16px; min-height: 42px; border-radius: 7px; }
+.ws-export .fc-tabs .btn { min-height: 34px; padding: 5px 12px; }
+.ws-export #xqOpen { white-space: normal; padding: 9px 8px; }
+.ws-export .names { flex-wrap: wrap; }
+.ws-export .names input[type=text] { min-width: 104px; }
+.ws-export .btn.icon { padding: 6px 12px; }
+.ws-export .autobtn { font-size: 18px; padding: 15px 14px; }
+.ws-export .xl { width: 76px; flex: none; white-space: nowrap; font-size: 15px; color: var(--text-dim); }
+.ws-export .xsettings > .row, .ws-export .xsec > .row { margin-top: 12px; }
+.ws-export .fname { font-size: 18px; padding: 13px 14px; margin-top: 14px; line-height: 1.45; }
+.ws-export .chip { font-size: 14px; padding: 5px 13px; }
+.ws-export .chips { gap: 7px; margin-top: 10px; }
+.ws-export .status { font-size: 15px; }
+.ws-export .kv { font-size: 15px; gap: 7px 14px; }
+.ws-export .warnlist div { font-size: 14px; }
+.ws-export .progress { height: 9px; border-radius: 5px; margin-top: 12px; }
+.ws-export .verify { font-size: 14px; gap: 3px 14px; }
+.ws-export .badge { font-size: 13px; padding: 2px 9px; }
 body.mode-export .ws { display: none; }
 body.mode-export .ws-export { display: grid; }
-.xtargets button { display: block; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 6px; padding: 7px 9px; color: var(--text); cursor: pointer; margin-bottom: 3px; }
+.xtargets button { display: block; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 8px; padding: 13px 14px; color: var(--text); cursor: pointer; margin-bottom: 6px; font-size: 17px; font-weight: 600; }
 .xtargets button:hover { background: var(--hover); }
 .xtargets button.on { background: var(--row-selected); border-color: var(--focus); }
-.xtargets button .hint { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.xjobs > div { font-size: 11px; padding: 6px 7px; border: 1px solid var(--separator); border-radius: 6px; margin-bottom: 4px; word-break: keep-all; overflow-wrap: anywhere; }
-.xjobs b { font-weight: 600; display: block; }
+.xtargets button .hint { font-weight: 400; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xjobs > div { font-size: 14px; padding: 11px 13px; border: 1px solid var(--separator); border-radius: 6px; margin-bottom: 4px; word-break: keep-all; overflow-wrap: anywhere; }
+.xjobs b { font-weight: 600; display: block; font-size: 15px; }
 .xsec { display: none; }
 .xsec.on { display: block; }
 .xprev { position: relative; background: #000; aspect-ratio: 16 / 9; display: grid; place-items: center; border-radius: 6px; overflow: hidden; }
-.xprev img { max-width: 100%; max-height: 100%; display: block; }
+.xprev img { width: 100%; height: 100%; min-height: 0; object-fit: contain; display: block; }
 .xprev .empty { position: absolute; inset: 0; display: grid; place-items: center; }
-#pExPreview .kv { grid-template-columns: 96px 1fr; }
+#pExPreview .kv { grid-template-columns: 124px 1fr; }
 #pExPreview .kv .warn { color: var(--warn-text); }
-.presetForm { margin-top: 6px; padding: 6px; border: 1px solid var(--separator); border-radius: 6px; }
-.presetForm .pgrid { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; font-size: 12px; }
+.presetForm { margin-top: 12px; padding: 14px; border: 1px solid var(--separator); border-radius: 6px; }
+.presetForm .pgrid { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: center; font-size: 15px; }
 .verify { margin-top: 6px; font-size: 11px; display: grid; grid-template-columns: auto auto auto; gap: 1px 10px; }
 .verify .fail { color: var(--danger); } .verify .unknown { color: var(--text-faint); }
 .fname { margin-top: 6px; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--control-well); border: 1px dashed var(--field-border); font-family: var(--mono); word-break: break-all; }
@@ -378,6 +428,10 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
   </header>
 
   <main class="ws" id="ws">
+    <!-- 패널 경계(끌어서 크기 바꾸기, layout.js) -->
+    <i class="split col after" data-k="drawer" style="grid-area:drawer"></i>
+    <i class="split col before" data-k="side" data-dir="-1" style="grid-area:side"></i>
+    <i class="split line before" data-k="bot" data-dir="-1" style="grid-area:bot"></i>
     <!-- 파일 서랍: 폴더 트리 → 그 폴더의 클립(고르면 소스 모니터, 더블클릭·끌기 = 편집 타임라인. 복구는 타임라인 클립에서 "✦ 복구 열기") -->
     <section class="fc-panel" id="pBin">
       <div class="fc-tabs" id="binTabs"><button data-b="bin" class="on">폴더</button><button data-b="proj">복구 작업</button>
@@ -388,6 +442,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           <div class="binview" id="binFolder">
             <div class="row"><input type="text" id="browseDir" style="flex:1;width:0" placeholder="폴더 경로 (Enter로 이동)" title="경로를 입력하고 Enter"><button class="btn small" id="treeRefresh" title="드라이브 다시 읽기(카드를 꽂은 뒤)">↻</button><button class="btn small" id="pickFiles" title="영상 파일을 골라(여러 개 가능) 타임라인 끝에 얹습니다">파일…</button></div>
             <div class="bfsplit">
+              <i class="split line before" data-k="tree" style="grid-area:2/1"></i>
               <div><div class="tree" id="tree" tabindex="0"></div></div>
               <div><div class="clipgrid" id="clipGrid" tabindex="0"><div class="grp faint">위에서 폴더를 고르면 그 폴더의 영상이 보입니다.</div></div></div>
             </div>
@@ -408,6 +463,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
 
     <!-- 가운데: 편집 = 소스/타임라인 모니터(탭), 복구 = 원본 | 복구 결과 나란히 -->
     <div class="mon" id="gMon">
+      <i class="split col before only-restore" data-k="mon" style="grid-area:1/2"></i>
       <section class="fc-panel monitor only-edit" id="pSource">
         <div class="fc-tabs"><div class="montabs"><button data-mon="src" class="on">소스</button><button data-mon="tl">타임라인</button></div><div class="tools small muted"><span id="srcName"></span></div></div>
         <div class="fc-body">
@@ -673,6 +729,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
 
     <!-- 아래: 도구 줄 · 타임라인 · 미터 -->
     <div class="bot" id="gBot">
+      <i class="split col before" data-k="meter" data-dir="-1" style="grid-area:2/2"></i>
       <section class="fc-panel" id="pTools" aria-label="편집 도구">
         <div class="fc-body">
           <button class="tbtn only-edit" id="seqCut" title="재생 헤드에서 자르기 (C)">✂ 자르기 <small>C</small></button>
@@ -683,7 +740,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           <button class="tbtn only-edit" id="seqEditMode" title="소스·복사한 클립을 넣는 방식: 끼워 넣기(뒤를 밂) / 덮어쓰기 (Insert 키)">끼워 넣기</button>
           <button class="tbtn only-edit" id="seqKeysBtn" title="EDIUS 단축키 목록">⌨ 단축키</button>
           <button class="tbtn only-edit hue-shake" id="seqShake" title="클립 앞뒤 흔들림 찾기 — 녹화 시작·멈춤 때 흔들린 부분을 잘라 내자고 제안합니다(수락해야 자릅니다)">〰 앞뒤 흔들림</button>
-          <button class="tbtn only-edit hue-gather" id="seqGather" title="스케치는 앞으로, 싱크는 뒤로 모읍니다(각각의 순서는 그대로). 싱크 = 촬영 길이 20초 이상이고 CH1에 음성이 있는 클립. Ctrl+Z 한 번에 되돌립니다">SYNC/SK 모음</button>
+          <button class="tbtn only-edit hue-gather" id="seqGather" title="스케치는 앞으로, 싱크는 뒤로 모읍니다(각각의 순서는 그대로). In·Out을 잡아 두면 그 안에서만 모읍니다. 싱크 = 촬영 길이 20초 이상이고 CH1에 음성이 있는 클립. Ctrl+Z 한 번에 되돌립니다">SYNC/SK 모음</button>
           <button class="tbtn only-edit" id="seqMonQ" title="모니터 화질: 카메라 프록시(가벼움) / 원본(P2 카드 원본 AVC-Intra를 다시 압축하지 않고 그대로 — 선명하고 어느 프레임이든 바로 보임)">화질: 프록시</button>
           <span class="tsep only-edit"></span>
           <button class="tbtn only-edit primary" id="seqRestore" title="선택 클립을 복구 화면에서 열기">✦ 복구 열기</button>
@@ -724,6 +781,8 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
 
   <!-- 내보내기: 대상 · 설정 · 미리보기/규격 요약 (실제 출력 API 그대로) -->
   <div class="ws-export" id="wsExport">
+    <i class="split col before" data-k="xl" style="grid-area:1/2"></i>
+    <i class="split col before" data-k="xc" style="grid-area:1/3"></i>
     <section class="fc-panel" id="pExTargets">
       <div class="fc-tabs"><span class="tab on">대상</span><div class="tools"><button class="btn small" id="exportBack" title="이전 화면으로 (Esc)">← 돌아가기</button></div></div>
       <div class="fc-body">
@@ -739,7 +798,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
     </section>
     <section class="fc-panel" id="pExSettings">
       <div class="fc-tabs"><span class="tab on">설정</span></div>
-      <div class="fc-body">
+      <div class="fc-body xsettings">
         <div class="sect" style="margin-top:4px">MXF 파일 (XDCAM MPEG-2) · 편집 타임라인·복구 클립 공통</div>
           <div class="row">
             <label class="row small" style="gap:5px;cursor:pointer"><input type="checkbox" id="dateOn">오늘 날짜</label>
@@ -747,17 +806,17 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
             <button class="btn small" id="savePhrase">저장</button>
           </div>
           <div class="chips" id="chips"></div>
-          <input type="text" id="content" style="width:100%;margin-top:6px" placeholder="내용 (예: 방통위 브리핑)">
-          <div class="row" style="margin-top:6px">
-            <span class="small muted">영상취재</span><input type="text" id="camera" style="flex:1;width:0" placeholder="저장됨">
-            <span class="small muted" style="margin-left:4px">취재기자</span><input type="text" id="reporter" style="flex:1;width:0" placeholder="매번 입력">
+          <div class="row"><label class="xl" for="content">내용</label><input type="text" id="content" style="flex:1;width:0" placeholder="내용 (예: 방통위 브리핑)"></div>
+          <div class="row names">
+            <label class="xl" for="camera">영상취재</label><input type="text" id="camera" style="flex:1;width:0" placeholder="저장됨">
+            <label class="xl" for="reporter" style="width:auto;margin-left:6px">취재기자</label><input type="text" id="reporter" style="flex:1;width:0" placeholder="매번 입력">
             <label class="row small" style="gap:5px;margin-left:4px;cursor:pointer;white-space:nowrap" title="영상취재·취재기자 이름 대신 파일 이름 끝에 _JTBC를 붙입니다"><input type="checkbox" id="pool">풀취재</label>
           </div>
           <div class="pdesc" style="margin-top:3px">파일 이름: 문구 · 날짜 · 내용_취재기자 영상취재 (예: [정제본_영상취재] 20261018 방통위 브리핑_윤재영 정철원). 문구·이름은 비우면 빠집니다. <b>풀취재</b>를 체크하면 이름 대신 _JTBC가 붙습니다(예: 20261018 방통위 브리핑_JTBC).</div>
-          <div class="row" style="margin-top:6px"><span class="small muted" style="width:56px;white-space:nowrap">저장 위치</span><input type="text" id="outDir" style="flex:1;width:0" placeholder="폴더 선택을 누르거나 경로 입력"><button class="btn small" id="outDirPick" title="저장할 폴더를 고릅니다. 고른 폴더는 바꿀 때까지 기억합니다.">폴더 선택…</button><button class="btn icon" id="revealBtn" title="폴더 열기">📂</button></div>
+          <div class="row"><label class="xl" for="outDir">저장 위치</label><input type="text" id="outDir" style="flex:1;width:0" placeholder="폴더 선택을 누르거나 경로 입력"><button class="btn small" id="outDirPick" title="저장할 폴더를 고릅니다. 고른 폴더는 바꿀 때까지 기억합니다.">폴더 선택…</button><button class="btn icon" id="revealBtn" title="폴더 열기">📂</button></div>
           <div class="status" id="outDirStatus"></div>
           <div class="fname" id="fname"></div>
-          <div class="row" style="margin-top:6px"><span class="small muted" style="width:52px">프리셋</span><select id="presetSel" style="flex:1;width:0"></select><button class="btn small" id="presetEditBtn" title="프리셋 값 보기·새 프리셋 만들기">편집</button></div>
+          <div class="row"><label class="xl" for="presetSel">프리셋</label><select id="presetSel" style="flex:1;width:0"></select><button class="btn small" id="presetEditBtn" title="프리셋 값 보기·새 프리셋 만들기">편집</button></div>
           <div class="hint" id="presetDesc" style="margin-top:3px"></div>
           <div id="presetForm" class="presetForm" style="display:none">
             <div class="pgrid">
@@ -777,7 +836,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           <div class="hint" style="margin-top:4px">기본 프리셋은 실제 인제스트된 파일(EDIUS 출력)을 분석한 형식입니다. 이 앱 출력의 인제스트 수용은 아직 확인 전입니다. 출력 뒤 ffprobe로 다시 읽어 프리셋과 대조한 보고서(.export_report.json)를 같은 폴더에 씁니다.</div>
         <div class="xsec" data-x="restore">
           <div class="sect" style="margin-top:8px">복구 렌더 (지금 클립)</div>
-          <div class="row"><span class="small muted" style="width:52px">출력</span><select id="rMode" style="flex:1;width:0"><option value="mxf">MXF 파일 — 위 이름·저장 위치·프리셋</option><option value="file">복구 결과 파일만 — .mov / .mkv / .wav (경로 직접)</option></select></div>
+          <div class="row"><label class="xl" for="rMode">출력</label><select id="rMode" style="flex:1;width:0"><option value="mxf">MXF 파일 — 위 이름·저장 위치·프리셋</option><option value="file">복구 결과 파일만 — .mov / .mkv / .wav (경로 직접)</option></select></div>
           <div id="rFileOpts" style="display:none;margin-top:6px">
             <input type="text" id="outPath" style="width:100%" placeholder="출력 경로 (.wav / .mov / .mkv / .mxf)">
             <div class="row small" style="margin-top:6px">
