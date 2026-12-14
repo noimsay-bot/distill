@@ -648,10 +648,15 @@
     if (b <= a) return;
     g.save(); g.beginPath(); g.rect(a, top, b - a, hh); g.clip();
     g.fillStyle = g.strokeStyle = uiColor('--tl-wave');
-    const say = (t) => { g.globalAlpha = 0.85; g.font = '11px "Malgun Gothic", sans-serif'; g.fillText(t, Math.max(x0, 0) + 5, mid - 3); g.globalAlpha = 1; };
-    g.globalAlpha = 0.45; g.fillRect(a, Math.round(mid), b - a, 1); g.globalAlpha = 1;
-    if (!w.peaks) say(w.err ? '파형을 읽지 못함' : '파형 읽는 중…');
-    else {
+    const none = w.peaks && (O.peakIn(w.peaks, cl.in, cl.out + 1, cl.out) / 255) * WAVE_FLOOR <= WAVE_FLOOR - WAVE_LOW;
+    const say = !w.peaks ? (w.err ? '파형을 읽지 못함' : '파형 읽는 중…') : none ? '소리 없음' : '';
+    let line = a;
+    if (say) { // 글은 줄 가운데에 두고 가운데 줄은 글 뒤부터 긋는다 — 낮은 줄(18px)에서도 잘리지 않는다
+      const x = Math.max(x0, 0) + 5;
+      g.globalAlpha = 0.85; g.font = '11px "Malgun Gothic", sans-serif'; g.textBaseline = 'middle'; g.fillText(say, x, mid + 0.5); line = Math.ceil(x + g.measureText(say).width + 5);
+    }
+    g.globalAlpha = 0.45; if (b > line) g.fillRect(line, Math.round(mid), b - line, 1); g.globalAlpha = 1;
+    if (w.peaks) {
       const per = len(cl) / (x1 - x0), half = hh / 2 - 1;
       g.beginPath();
       for (let x = a; x < b; x++) {
@@ -659,7 +664,6 @@
         if (q > 0) { const h = Math.max(1, (q / WAVE_LOW) * half); g.rect(x, mid - h, 1, 2 * h); }
       }
       g.fill();
-      if ((O.peakIn(w.peaks, cl.in, cl.out + 1, cl.out) / 255) * WAVE_FLOOR <= WAVE_FLOOR - WAVE_LOW) say('소리 없음');
     }
     g.restore();
   }
@@ -832,7 +836,7 @@
     const h = hit(e.clientX - r.left, e.clientY - r.top, r.width);
     const row = layout(r.height).find((q) => e.clientY - r.top >= q.y && e.clientY - r.top < q.y + q.h);
     const audio = row && row.k !== 'V1' && row.k !== 'ruler';
-    box.style.cursor = h.zone === 'trimIn' || h.zone === 'trimOut' ? 'ew-resize' : h.zone === 'clip' ? (audio ? 'cell' : 'grab') : h.zone === 'empty' ? 'crosshair' : 'var(--cur-head)'; // 시간 눈금 = 재생 헤드 모양(D-163 — 예전 글자 입력 막대는 누르면 옮겨지는 곳으로 보이지 않았다)
+    box.style.cursor = h.zone === 'trimIn' || h.zone === 'trimOut' ? 'ew-resize' : h.zone === 'clip' ? (audio ? 'cell' : 'grab') : h.zone === 'empty' ? 'crosshair' : 'var(--cur-head)'; // 시간 눈금 = 구리색 화살표(D-164 — 예전 글자 입력 막대는 누르면 옮겨지는 곳으로 보이지 않았다)
   });
   box.addEventListener('pointerdown', (e) => {
     const r = box.getBoundingClientRect(), W = r.width;

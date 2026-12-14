@@ -185,7 +185,7 @@
     const v = TR.view;
     if (!v) return;
     if (!v.clips.length) {
-      $('clipGrid').innerHTML = `<div class="grp faint">${v.unsupported.length ? v.unsupported.map((u) => `${esc(u.file)} — ${esc(u.reason)}`).join('<br>') : '이 폴더 바로 안에는 영상이 없습니다. 하위 폴더를 고르세요.'}</div>`;
+      $('clipGrid').innerHTML = `<div class="grp faint">${v.unsupported.length ? v.unsupported.map((u) => `${esc(u.file)} — ${esc(u.reason)}`).join('<br>') : v.missing ? `${esc(v.dir)} 폴더를 찾지 못했습니다. 카드나 드라이브를 꽂으면 저절로 엽니다. 위에서 다른 폴더를 골라도 됩니다.` : '이 폴더 바로 안에는 영상이 없습니다. 하위 폴더를 고르세요.'}</div>`;
     } else {
       $('clipGrid').innerHTML = v.clips.map((c, i) => {
         const e = endTc(c);

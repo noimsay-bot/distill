@@ -25,8 +25,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("DISTILL")]
 [assembly: AssemblyProduct("DISTILL")]
 [assembly: AssemblyDescription("DISTILL — 방송 취재 원본 복구·컷편집(오프라인)")]
-[assembly: AssemblyVersion("0.1.3.0")]
-[assembly: AssemblyFileVersion("0.1.3.0")]
+[assembly: AssemblyVersion("0.1.4.0")]
+[assembly: AssemblyFileVersion("0.1.4.0")]
 
 static class NewsEditorApp {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attrs, string name);
@@ -214,13 +214,48 @@ static class Engine {
   }
 }
 
+// 여는 동안의 화면(D-164): 가운데에 로고(app\public\icon.ico의 256px 그림)와 이름
+class Splash : Control {
+  readonly Bitmap logo = LoadLogo();
+  public Splash() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); }
+
+  // ICO 안의 256px 칸은 PNG 그대로다(tools/make_icon.mjs). 읽지 못하면 이름만 보인다
+  static Bitmap LoadLogo() {
+    try {
+      byte[] b = File.ReadAllBytes(Path.Combine(NewsEditorApp.Root, @"app\public\icon.ico"));
+      for (int i = 0, n = BitConverter.ToUInt16(b, 4); i < n; i++) {
+        int e = 6 + 16 * i;
+        if (b[e] != 0) continue; // 0 = 256px
+        using (var ms = new MemoryStream(b, BitConverter.ToInt32(b, e + 12), BitConverter.ToInt32(b, e + 8)))
+        using (var im = Image.FromStream(ms)) return new Bitmap(im);
+      }
+    } catch { }
+    return null;
+  }
+
+  protected override void OnPaint(PaintEventArgs e) {
+    var g = e.Graphics;
+    float k = g.DpiY / 96f, size = 136 * k, gap = 22 * k;
+    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+    g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+    using (var font = new Font("Segoe UI", 30 * k, FontStyle.Bold, GraphicsUnit.Pixel))
+    using (var brush = new SolidBrush(ForeColor)) {
+      var t = g.MeasureString(Install.AppName, font);
+      float top = (Height - size - gap - t.Height) / 2;
+      if (logo != null) g.DrawImage(logo, (Width - size) / 2, top, size, size);
+      g.DrawString(Install.AppName, font, brush, (Width - t.Width) / 2, top + size + gap);
+    }
+  }
+}
+
 class MainForm : Form {
   [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
   // 화면 색(D-158): 화면의 어두운/밝은 전환을 따라 제목줄과 바탕색을 바꾸고, 다음에 열 때의 색으로 적어 둔다
   static string ThemeFile { get { return Path.Combine(NewsEditorApp.DataDir, "theme.txt"); } }
   bool light;
   readonly WebView2 web = new WebView2();
-  readonly Label splash = new Label();
+  readonly Splash splash = new Splash();
   readonly DateTime started = DateTime.Now;
   bool allowClose, pageReady;
   public int ExitCode;
@@ -234,9 +269,6 @@ class MainForm : Form {
     Size = new Size(1600, 950);
     WindowState = FormWindowState.Maximized;
     splash.Dock = DockStyle.Fill;
-    splash.TextAlign = ContentAlignment.MiddleCenter;
-    splash.Font = new Font("Malgun Gothic", 12f);
-    splash.Text = "DISTILL을 여는 중…";
     web.Dock = DockStyle.Fill;
     web.Visible = false;
     Controls.Add(web);
@@ -246,15 +278,28 @@ class MainForm : Form {
 
   void ApplyTheme() {
     BackColor = light ? Color.FromArgb(243, 240, 237) : Color.FromArgb(20, 16, 14); // fc-theme.css의 --app-bg
-    splash.ForeColor = light ? Color.FromArgb(110, 94, 84) : Color.FromArgb(184, 165, 152);
+    splash.ForeColor = light ? Color.FromArgb(42, 33, 29) : Color.FromArgb(241, 232, 225); // --text
     web.DefaultBackgroundColor = BackColor;
     if (!IsHandleCreated) return;
     int dark = light ? 0 : 1; // 제목줄(Windows 10 20H1 이후)
     try { DwmSetWindowAttribute(Handle, 20, ref dark, 4); } catch { }
   }
 
-  // 화면이 보내는 말: 'theme:light' / 'theme:dark'
+  // 화면은 로고 뒤에서 먼저 그리고, 다 그렸다고 알려 오면(못 알리면 1.5초 뒤) 로고를 치운다 — 사이에 빈 화면이 보이지 않게(D-164)
+  readonly TaskCompletionSource<bool> painted = new TaskCompletionSource<bool>();
+  async void Reveal() {
+    splash.BringToFront();
+    web.Visible = true;
+    try { await web.CoreWebView2.ExecuteScriptAsync("requestAnimationFrame(()=>requestAnimationFrame(()=>chrome.webview.postMessage('painted')))"); } catch { }
+    await Task.WhenAny(painted.Task, Task.Delay(1500));
+    await Task.Delay(350); // 그린 화면이 창에 올라올 때까지
+    splash.Visible = false;
+    NewsEditorApp.ShowManualOnce();
+  }
+
+  // 화면이 보내는 말: 'painted'(첫 화면을 그림), 'theme:light' / 'theme:dark'
   void OnWebMessage(string msg) {
+    if (msg == "painted") { painted.TrySetResult(true); return; }
     if (msg != "theme:light" && msg != "theme:dark") return;
     bool now = msg == "theme:light";
     if (now == light) return;
@@ -282,6 +327,7 @@ class MainForm : Form {
 
   protected override async void OnShown(EventArgs e) {
     base.OnShown(e);
+    splash.Refresh(); // 엔진을 켜기 전에 로고부터
     Engine.Ready += (url) => BeginInvoke(new Action(() => Navigate(url)));
     Engine.Exited += (code) => BeginInvoke(new Action(() => EngineExited(code)));
     try { Engine.Start("--embedded"); }
@@ -307,7 +353,7 @@ class MainForm : Form {
       c.NewWindowRequested += (o, a) => { a.Handled = true; };                          // 새 창 열지 않음
       c.ContextMenuRequested += (o, a) => { if (!a.ContextMenuTarget.IsEditable) a.Handled = true; }; // 글 칸에서만 복사·붙여넣기 메뉴
       c.ProcessFailed += (o, a) => { if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited || a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) try { c.Reload(); } catch { } };
-      c.NavigationCompleted += (o, a) => { if (!a.IsSuccess) return; bool first = !pageReady; pageReady = true; splash.Visible = false; web.Visible = true; if (first) NewsEditorApp.ShowManualOnce(); };
+      c.NavigationCompleted += (o, a) => { if (!a.IsSuccess) return; bool first = !pageReady; pageReady = true; if (first) Reveal(); };
       if (File.Exists(ThemeFile)) await TellTheme(); // 아직 고른 적이 없으면 화면의 기본값(다크)
       webReady = true;
       if (pendingUrl != null) web.CoreWebView2.Navigate(pendingUrl);

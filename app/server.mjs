@@ -267,7 +267,7 @@ async function browseFolder(dir) {
   while (browseCache.size > 8) browseCache.delete(browseCache.keys().next().value); // 최근 8개 폴더만
   const inBin = new Set(state.lib?.shots.map((x) => x.key) || []);
   return {
-    dir: d, p2: !!findP2Contents(d), empty: empty && !lib.unsupported.length,
+    dir: d, p2: !!findP2Contents(d), empty: empty && !lib.unsupported.length, missing: !fs.existsSync(d),
     clips: lib.shots.map((x) => ({ id: x.id, key: x.key, label: x.label, source: x.source, device: x.device, codec: x.codec, frames: x.frames, seconds: x.seconds,
       startTc: x.startTc, shootStart: x.shootStart, parts: x.parts.length, channels: x.channels.length, audioDesc: x.audioDesc || null, vertical: !!x.vertical, vfr: !!x.vfr,
       files: x.source === 'p2' ? x.parts.map((p) => p.name) : x.files.map((f) => path.basename(f)), inBin: inBin.has(x.key) })),

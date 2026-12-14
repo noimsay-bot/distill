@@ -13,10 +13,10 @@
 /* 2026-12-01 단순화(D-126): 기능은 컷편집 · 음성 복구 · 흔들림 보정만. 배치는 한 화면(가운데 모니터 · 오른쪽 복구 카드 · 아래 타임라인),
    색은 fc-theme.css의 변수만 쓴다(다크·화이트, D-158) — 여기에 색을 직접 적지 않는다(영상이 나오는 검은 바탕은 예외) */
 /* 패널 크기(D-163): 경계를 끌면 layout.js가 바꾼다. 기본값은 layout_store.js의 SIZES와 같다.
-   --cur-head = 타임라인 시간 눈금의 커서: 재생 헤드 + 좌우 화살표(누르면 그 시각으로, 끌면 따라온다) */
+   --cur-head = 타임라인 시간 눈금의 커서: 구리색 기본 화살표(누르면 그 시각으로, 끌면 따라온다) */
 :root {
   --w-drawer: 330px; --w-side: 340px; --w-meter: 92px; --h-bot: 36%; --h-tree: 38%; --mon-l: 50fr; --mon-r: 50fr; --x-l: 18fr; --x-c: 43fr; --x-r: 39fr;
-  --cur-head: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='26'%3E%3Cg stroke='%23fff' stroke-width='2.6' stroke-linejoin='round' fill='%23d92d33' paint-order='stroke'%3E%3Cpath d='M14 12v13' stroke-width='5'/%3E%3Cpath d='M8 2h12v7l-6 6-6-6z'/%3E%3Cpath d='M5.500 4.500v8l-4.500-4zM22.500 4.500v8l4.500-4z'/%3E%3C/g%3E%3Cpath d='M14 12v13' stroke='%23d92d33' stroke-width='2'/%3E%3C/svg%3E") 14 14, ew-resize;
+  --cur-head: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='26'%3E%3Cpath d='M2 2v18.500l4.300-4 2.900 6.700 3.400-1.500-2.900-6.500h6z' fill='%23c86f3c' stroke='%23fff' stroke-width='1.500' stroke-linejoin='round'/%3E%3C/svg%3E") 2 2, default;
 }
 html, body { height: 100%; overflow: hidden; }
 .app { display: grid; grid-template-rows: 48px minmax(0, 1fr) 22px; height: 100vh; min-width: 1024px; }
