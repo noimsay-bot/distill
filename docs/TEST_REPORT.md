@@ -9,6 +9,11 @@
 - 전체 `npm test`: 468/469(20분). 실패 1개는 RANGE-4 — 보고서의 `renderer.used`가 `true`로 덮이던 서버 버그(시험이 잡음). 고친 뒤 `export_range` 4/4 통과(RANGE-4 25.5초 → 15.8초, 서버가 빠른 출력을 씀).
 - 확인 못 한 것: 화면에서 '내보내기'를 눌러 실제 카드 41분을 끝까지(모듈로 직접 돌림, 서버 흐름은 export_range로 확인). 작업 PC 설치.
 
+### 0.1.8 설치 확인(2026-12-15)
+- `node tools/package.mjs --verify --installer`(커밋 80ff0ef): 파일 4766개·648MB, 해시 일치, 포함된 node로 서버 실행, 음성 분리 켜짐. 설치 파일 255MB, SHA-256 `7c6cfaad…79fafca4`.
+- 작업 PC 0.1.7 → 0.1.8(`--auto`, DISTILL이 꺼져 있을 때): 종료 코드 0, 설치된 파일 4766/4766 해시 일치(`fast_export.mjs`·`avformat-novalidate` 들어 있음), 실행 파일 0.1.8.0, 제거 목록 0.1.8. 데이터 폴더의 파일 7개 설치 전후 같음, 폴더 수 10/10.
+- GitHub 릴리스는 올리지 않음(배포본 0.1.4 그대로).
+
 ## 세션 2026-12-15 (D-167) — 드라이브 맨 위 저장 위치
 - 재현: 이 PC의 Node 24에서 `fs.mkdirSync('C:\\', {recursive:true})`·`'D:\\'` 모두 EPERM(비동기도 같음). `D:\하위 폴더`는 만들어짐. subst로 만든 드라이브 맨 위는 EPERM이 나지 않아 시험에 쓸 수 없음.
 - 새 시험 `tests/ensure_dir.test.mjs`: 실제 `C:\`에서 mkdir은 EPERM·`ensureDir`은 통과, 여러 단계 만들기·같은 이름의 파일이면 오류, 출력·복구 프로젝트 저장이 `ensureDir`을 씀. `export_range`(실제 서버로 MXF 출력)·`engine`과 함께 36/36 통과.
