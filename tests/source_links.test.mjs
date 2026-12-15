@@ -134,3 +134,17 @@ test('LINK-6 보내는 중에 카드를 빼서 읽기가 실패하면 그 연결
   await closed;
   assert.equal(res.destroyed, true);
 });
+
+test('LINK-BARE 이름표 없는 옛 클립(D-165): 전에 쓰던 폴더에서 이름·길이가 같은 것이 하나일 때만 잇는다', async () => {
+  const C = card('bare1', [['0007AB', 120, '2026-12-01T08:00:00+00:00'], ['0008CD', 90, '2026-12-01T08:10:00+00:00']]);
+  let lib = null; const known = [path.dirname(C)];
+  const links = createSourceLinks({ getLib: () => lib, places: () => known, letters: () => [], addFiles: () => {}, addDir: (d, only) => { lib ??= new Library(); lib.add(d, { only, shallow: true }); } });
+  assert.equal((await links.check({ bare: [{ name: '0007AB', frames: 121 }, { name: '0009ZZ', frames: 5 }] })).changed, false);
+  assert.equal(lib, null, '길이가 다르면 넣지 않는다');
+  const r = await links.check({ bare: [{ name: '0007AB', frames: 120 }] });
+  assert.equal(r.changed, true);
+  assert.deepEqual(lib.shots.map((s) => [s.id, s.frames]), [['0007AB', 120]]);
+  // 같은 이름·길이의 클립이 다른 카드에도 있으면 어느 것인지 모르므로 잇지 않는다
+  known.push(card('bare2', [['0008CD', 90, '2026-12-09T08:10:00+00:00']]));
+  assert.equal((await links.check({ bare: [{ name: '0008CD', frames: 90 }] })).changed, false);
+});

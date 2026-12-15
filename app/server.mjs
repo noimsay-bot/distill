@@ -23,6 +23,7 @@ import { appWindowArgs, createWindowWatch, findBrowser } from './lib/app_window.
 import { DATA_DIR, FFMPEG, FFPROBE, MELT, SETTINGS_FILE, SHOTCUT, SHOTCUT_DIR } from './lib/paths.mjs';
 import { buildProject, exportXdcam } from './lib/project.mjs';
 import { createRestoreService } from './lib/restore_api.mjs';
+import { createWorkStore } from './lib/work_store.mjs';
 import { createEdgeShakeService } from './lib/edge_shake_api.mjs';
 import { createClipKindService } from './lib/clip_kind.mjs';
 import { hashGate } from './lib/restore_source.mjs';
@@ -663,7 +664,9 @@ function sendFileRange(req, res, file, type) {
 }
 // 복구 화면(/restore): engine/을 호출하는 API
 // 화면의 '종료'(작업 저장/초기화 뒤): 응답을 보낸 다음 서버를 끈다
-const restoreApi = createRestoreService({ workDir: DATA_DIR, speeds, getShot: liveShot, onExit: () => setTimeout(() => process.exit(0), 100) });
+// 편집 화면 작업의 저장본(D-165): 바뀔 때마다 화면이 보낸다 — 컴퓨터가 꺼져도 남고, '저장 안 하고 종료'면 비운다
+const workStore = createWorkStore(path.join(DATA_DIR, 'work-session.json'));
+const restoreApi = createRestoreService({ workDir: DATA_DIR, speeds, getShot: liveShot, onExit: () => setTimeout(() => shutdown('종료'), 100), onWork: (save, work) => { if (!save) workStore.clear(); else if (work) workStore.save({ ...work, at: Math.max(Number(work.at) || 0, workStore.get()?.at || 0) }); } });
 
 // 편집 타임라인의 앞뒤 흔들림 찾기(D-142). 화면이 구간을 기다리는 동안은 쉰다
 const edgeShake = createEdgeShakeService({ getShot: liveShot, shotDir, quiet: () => screenQuiet(5000) });
@@ -678,10 +681,11 @@ const sourceLinks = createSourceLinks({
   getLib: () => state.lib,
   addDir: (dir, keys) => loadSources([dir], true, keys),
   addFiles: (paths) => loadFiles(paths),
+  places: () => [...(settings.sources || []), settings.contentsDir],
   onMoved: () => { settings.sources = state.lib.sources.map((s) => s.dir); saveSettings(settings); },
 });
 async function checkLinks(body) {
-  const r = await sourceLinks.check({ shots: Array.isArray(body.shots) ? body.shots.filter((s) => typeof s?.key === 'string') : [], restored: Array.isArray(body.restored) ? body.restored.filter((f) => typeof f === 'string' && path.isAbsolute(f)) : [] });
+  const r = await sourceLinks.check({ shots: Array.isArray(body.shots) ? body.shots.filter((s) => typeof s?.key === 'string') : [], bare: Array.isArray(body.bare) ? body.bare.filter((b) => typeof b?.name === 'string' && b.frames > 0 && !/[\\/:]/.test(b.name)) : [], restored: Array.isArray(body.restored) ? body.restored.filter((f) => typeof f === 'string' && path.isAbsolute(f)) : [] });
   return { shots: r.shots, restored: r.restored, ...(r.changed && { card: summary() }) };
 }
 
@@ -732,6 +736,8 @@ const server = http.createServer(async (req, res) => {
       if (!file.startsWith(path.join(HERE, 'public'))) return send(res, 403, { error: 'forbidden' });
       return send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || 'application/octet-stream');
     }
+    if (p === '/api/work.js' && req.method === 'GET') return send(res, 200, workStore.script(), MIME['.js']);
+    if (p === '/api/work' && req.method === 'POST') return send(res, 200, { ok: workStore.save(await readBody(req)) });
     if (p === '/api/state') {
       return send(res, 200, {
         settings,
@@ -903,7 +909,7 @@ function openScreen(url, { keep = false } = {}) {
   console.log(`앱 창: ${browser}`);
 }
 // 창을 닫으면(앱 모드): 출력 중이면 멈추고, 미리보기 작업자(ffmpeg)를 닫고 끝낸다.
-// 작업 목록은 저장도 초기화도 하지 않는다(브라우저 탭을 닫던 예전과 같음 — 저장은 화면의 '종료')
+// 저장 여부는 닫기 전에 화면이 묻는다(D-165). 묻지 못하고 꺼지면 타임라인은 마지막 모습 그대로 남는다
 let closing = false;
 async function shutdown(reason) {
   if (closing) return;

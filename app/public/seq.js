@@ -13,7 +13,7 @@
   };
   const store = {
     get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} window.nrsWork?.touch(k); }, // nrsWork = 서버 파일에도 저장(D-165)
   };
   const FPS = 30000 / 1001;
   const tc = (frames) => {
@@ -57,6 +57,9 @@
   const picked = (id) => (Q.pick.size || Q.pickCh.size ? Q.pick.has(id) : id === Q.sel); // 통째로 고른 클립인가
   const saveIO = () => store.set('nrs.seqio', { in: Q.tIn, out: Q.tOut });
   const saveMarks = () => store.set('nrs.seqmarks', Q.markers);
+  // 종료할 때 재생 위치도 적어 두었다가 다음에 그 자리에서 시작한다(D-165)
+  window.seqKeepPos = () => store.set('nrs.seqpos', Q.t);
+  Q.t = Math.max(0, Number(store.get('nrs.seqpos', 0)) || 0);
   let nextId = Math.max(0, ...Q.clips.map((c) => c.id || 0)) + 1;
   const newId = () => nextId++;
   const O = window.SeqOps;
@@ -215,7 +218,9 @@
     LK.busy = true;
     try {
       const refs = new Map(Q.clips.filter((c) => c.key).map((c) => [c.key, { key: c.key, dir: c.dir, frames: c.frames, start: c.start }]));
-      const r = await api('/api/sequence/links', { shots: [...refs.values()], restored: [...new Set(Q.clips.filter((c) => c.restored).map((c) => c.restored.file))] });
+      // 옛 버전이 저장한 클립에는 이름표가 없다 — 이름과 길이로 카드에서 찾게 한다(찾으면 relink가 이름표를 적는다, D-165)
+      const bare = new Map(Q.clips.filter((c) => !c.key && c.frames && !shotFor(c)).map((c) => [`${c.name}|${c.frames}`, { name: c.name, frames: c.frames }]));
+      const r = await api('/api/sequence/links', { shots: [...refs.values()], bare: [...bare.values()], restored: [...new Set(Q.clips.filter((c) => c.restored).map((c) => c.restored.file))] });
       const was = new Map(Q.clips.map((c) => [c.id, linkOk(c)]));
       for (const [key, v] of Object.entries(r.shots)) LK.shot.set(v.key || key, v.ok);
       for (const [f, ok] of Object.entries(r.restored)) LK.rest.set(f, ok);

@@ -2377,24 +2377,34 @@ const busy = () => (S.job && !S.job.finished) || (M.want && !['done', 'failed'].
 addEventListener('beforeunload', (e) => { if (!exited && (S.workspace?.dirty || busy())) { e.preventDefault(); e.returnValue = ''; } });
 // 앱 창 연결(D-152): 열어 두는 동안 창이 살아 있는 것. 앱 모드에서는 연결이 모두 끊기면 서버가 끝난다
 try { new EventSource('/api/window'); } catch { /* 오래된 브라우저 */ }
-// 프로그램 창(DISTILL.exe, D-153)이 닫기 전에 묻는다: 'busy' = 렌더·출력 중, 'dirty' = 저장 안 한 복구 작업
-window.nrsCloseCheck = () => (exited ? '' : busy() ? 'busy' : S.workspace?.dirty ? 'dirty' : '');
-
-// 종료: 작업을 저장하면 다음 실행에 이어서, 저장하지 않으면 불러온 파일·설정을 모두 초기화하고 서버를 끈다
+// 종료(D-165): 저장하면 다음 실행에 타임라인과 복구 작업을 이어서, 저장하지 않으면 빈 화면으로 새로 시작한다
 let exited = false;
-$('exitBtn').onclick = () => {
-  const n = S.workspace?.items.length || 0;
-  $('exitMsg').textContent = n ? `불러온 파일 ${n}개와 복구 설정을 저장할까요?` : '불러온 파일이 없습니다.';
-  $('exitSave').style.display = n ? '' : 'none';
-  $('exitDlg').showModal();
+const workLeft = () => {
+  const w = window.nrsWork.count(), n = S.workspace?.items.length || 0;
+  return [w.clips && `타임라인 클립 ${w.clips}개`, !w.clips && w.marks && `마커 ${w.marks}개`, w.queue && `내보내기 목록 ${w.queue}개`, n && `복구 파일 ${n}개`].filter(Boolean);
 };
+function askExit() {
+  const left = workLeft();
+  $('exitMsg').textContent = left.length ? `${left.join(', ')} — 지금 작업을 저장할까요?` : '저장할 작업이 없습니다.';
+  $('exitBusy').textContent = busy() ? '렌더 또는 출력이 진행 중입니다. 종료하면 그 작업은 멈춥니다.' : '';
+  $('exitStatus').textContent = '';
+  $('exitSave').style.display = left.length ? '' : 'none';
+  $('exitDiscard').textContent = left.length ? '저장 안 하고 종료' : '종료';
+  if (!$('exitDlg').open) $('exitDlg').showModal();
+}
+$('exitBtn').onclick = askExit;
+// 프로그램 창(DISTILL.exe, D-153)의 X: 물을 것이 있으면 같은 창을 띄우고 true(창은 열어 둔다), 없으면 false(그대로 닫는다)
+window.nrsAskExit = () => { if (exited || (!busy() && !workLeft().length)) return false; askExit(); return true; };
 $('exitCancel').onclick = () => $('exitDlg').close();
 const exitApp = (save) => guarded($('exitStatus'), async () => {
   stop();
-  await api('/api/restore/exit', { save });
+  window.seqStop?.();
+  window.seqKeepPos?.();
+  const work = await window.nrsWork.finish();
+  try { await api('/api/restore/exit', { save, force: true, work: save ? work : null }); } catch (e) { window.nrsWork.resume(); throw e; }
   exited = true;
   $('exitDlg').close();
-  document.body.innerHTML = `<div style="display:grid;place-items:center;height:100vh;font-size:15px;text-align:center">${save ? '작업을 저장하고 종료했습니다. 다음에 실행하면 이어서 할 수 있습니다.' : '저장하지 않고 종료했습니다. 다음 실행은 빈 목록으로 시작합니다.'}<br><br>이 창을 닫으세요.</div>`;
+  document.body.innerHTML = `<div style="display:grid;place-items:center;height:100vh;font-size:15px;text-align:center">${save ? '작업을 저장하고 종료했습니다. 다음에 실행하면 이어서 할 수 있습니다.' : '저장하지 않고 종료했습니다. 다음에는 빈 화면으로 새로 시작합니다.'}<br><br>이 창을 닫으세요.</div>`;
   window.close();
 });
 $('exitSave').onclick = () => exitApp(true);

@@ -34,7 +34,7 @@
 //   POST /api/restore/select   {index}            목록의 다른 파일로 전환(SHA-256 다시 계산하지 않음)
 //   POST /api/restore/remove   {index}            목록에서 파일 하나 빼기(원본·렌더 결과는 그대로)
 //   POST /api/restore/session/save               작업 목록 전체 저장 → 다음 실행 때 이어서
-//   POST /api/restore/exit     {save}             저장(save=true) 또는 초기화(저장본 삭제) 뒤 서버 종료
+//   POST /api/restore/exit     {save, work, force} 저장(save=true) 또는 초기화(저장본 삭제) 뒤 서버 종료. work = 편집 화면 작업(D-165), force = 렌더 중이면 멈추고
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -166,7 +166,7 @@ async function displayProxy(shot, info) {
 const srcKey = (s) => s.key || s.sha256.slice(0, 16);
 
 // getShot(name): 빈의 샷(라이브러리 내부 구조) 또는 null
-export function createRestoreService({ workDir, getShot = () => null, onExit = () => {}, speeds = { get: () => null, set: () => {} } }) {
+export function createRestoreService({ workDir, getShot = () => null, onExit = () => {}, onWork = () => {}, speeds = { get: () => null, set: () => {} } }) {
   const st = { info: null, project: null, file: null, dirty: false, validation: null, preview: null, frame: null, job: null, abort: null, stabJob: null, stabAbort: null, faceJob: null, faceAbort: null };
   // 작업 목록: 항목마다 {project, info, file, dirty, validation}. ws.active 항목이 지금 화면에 열린 파일이다.
   const ws = { items: [], active: -1, dirty: false, saved_at: null };
@@ -588,8 +588,13 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         return view();
       }
       case '/api/restore/exit': {
-        if (st.job && !st.job.finished) throw new EngineError('BUSY', '렌더가 끝난 뒤 종료하세요.', 2);
+        if (st.job && !st.job.finished) {
+          if (!body.force) throw new EngineError('BUSY', '렌더가 끝난 뒤 종료하세요.', 2);
+          st.abort?.abort();
+          for (let i = 0; i < 100 && !st.job.finished; i++) await new Promise((r) => setTimeout(r, 100)); // 만들던 파일을 치울 때까지
+        }
         if (body.save) { await ensureAllHashed(); saveSession(); } else discardSession();
+        onWork(!!body.save, body.work);
         await framePv.close(); // 미리보기 작업자와 그 디코더(ffmpeg)를 닫는다
         await Promise.all([audioPv.close(), audioNext.close()]);
         res.on('finish', () => onExit());

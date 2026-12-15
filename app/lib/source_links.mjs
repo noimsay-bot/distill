@@ -32,8 +32,9 @@ export function moveShot(shot, letter) {
   if (isFileKey(shot.key)) shot.key = `file:${filesOfKey(shot.key).map((f) => `${mv(f.file)}:${f.size}`).join(',')}`;
 }
 
+// known = 전에 쓰던 폴더들(이름표 없는 옛 클립을 찾을 자리)
 // getLib() → 지금 빈(없으면 null), addDir(dir, keys) / addFiles(paths) → 빈에 등록, onMoved() → 경로가 바뀐 뒤 저장
-export function createSourceLinks({ getLib, addDir, addFiles, onMoved = () => {}, letters = driveLetters, stat = fs.promises.stat }) {
+export function createSourceLinks({ getLib, addDir, addFiles, onMoved = () => {}, places: known = () => [], letters = driveLetters, stat = fs.promises.stat }) {
 
   const cards = new Map(); // CONTENTS → { stamp, card | null }
   const failed = new Map(); // 등록에 실패한 것 → 다시 해 볼 시각
@@ -73,7 +74,18 @@ export function createSourceLinks({ getLib, addDir, addFiles, onMoved = () => {}
     return null;
   }
 
-  async function run({ shots = [], restored = [] }) {
+  // 이름표 없는 옛 클립(D-165): 이름과 길이가 같은 것이 한 곳에만 있을 때만 그것으로 본다
+  async function findBare({ name, frames }) {
+    const dirs = [...new Map([...known().filter(Boolean), ...letters().map((l) => `${l[0]}:\\`)].flatMap((d) => [d, path.join(d, 'CONTENTS')]).map((d) => [path.resolve(d).toLowerCase(), path.resolve(d)])).values()];
+    const hits = new Map();
+    for (const d of dirs) {
+      const card = await cardAt(d, name), s = card?.shot(name);
+      if (s?.frames === frames && (await sizeOf(card.videoPath(s.parts[0].name))) != null) { const key = `p2:${card.id}:${s.name}`; if (!hits.has(key)) hits.set(key, { dir: d, key }); }
+    }
+    return hits.size === 1 ? [...hits.values()][0] : null;
+  }
+
+  async function run({ shots = [], bare = [], restored = [] }) {
     const out = {}, toAdd = new Map(), later = [];
     let changed = false;
     const lib = getLib(), byKey = (key) => getLib()?.shots.find((s) => sameShotKey(s.key, key));
@@ -105,6 +117,15 @@ export function createSourceLinks({ getLib, addDir, addFiles, onMoved = () => {}
         if (at) { if (!toAdd.has(at.dir)) toAdd.set(at.dir, []); toAdd.get(at.dir).push([ref, at.key]); }
       }
     }
+    const tried = new Map();
+    for (const b of bare) {
+      const id = `bare:${b.name}:${b.frames}`;
+      if ((failed.get(id) || 0) > Date.now()) continue;
+      const at = await findBare(b);
+      failed.set(id, Date.now() + 30000); // 찾아서 넣으면 화면이 이름표를 적어 다음부터는 묻지 않는다
+      if (at) tried.set(at.key, at.dir);
+    }
+    for (const [key, dir] of tried) { if (!toAdd.has(dir)) toAdd.set(dir, []); toAdd.get(dir).push([{ key }, key]); }
     for (const [dir, list] of toAdd) later.push([null, () => addDir(dir, [...new Set(list.map(([, k]) => k))]), null, list]); // 카드마다 한 번에
     for (const [ref, add, match, list] of later) {
       const refs = list || [[ref, null]];

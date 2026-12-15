@@ -17,7 +17,7 @@
   // 구간 하나: { id, name, range: { in, out }, clips, tracks, status: waiting | running | done | failed | cancelled, error, target, seconds, verify }
   let items = (() => { try { const v = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(v) ? v : []; } catch { return []; } })();
   let batch = null, job = null, starting = false, polling = false, seq = 0;
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch {} };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch {} window.nrsWork?.touch(KEY); };
   const running = () => starting || (!!batch && !batch.finished);
   window.xqRunning = running;
   const left = () => items.filter((it) => it.status !== 'done');

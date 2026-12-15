@@ -159,3 +159,21 @@ test('WS 목록에서 파일 빼기: 다른 파일·열린 파일·마지막 파
   b.close();
   assert.deepEqual(await Promise.all([video, stereo, noisy].map(sha256File)), before, '원본이 바뀜');
 });
+
+test('WS 렌더 중 종료: 그냥은 거절, 확인(force)하면 렌더를 멈추고 저장하고 끝낸다(D-165)', async () => {
+  const a = await start(), out = path.join(ctx.dir, 'exit-while.mov');
+  await a.call('/api/restore/add', { paths: [ctx.files.video] });
+  await settled(a.call);
+  assert.equal((await a.call('/api/restore/render', { output: out })).status, 200);
+  assert.equal((await a.call('/api/restore/exit', { save: true })).body.code, 'BUSY');
+  assert.equal(a.exits.length, 0);
+  assert.equal((await a.call('/api/restore/exit', { save: true, force: true })).body.saved, true);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(a.exits.length, 1);
+  assert.equal(fs.existsSync(out), false, '만들다 만 파일이 남음');
+  a.close();
+  const b = await start();
+  assert.deepEqual(names((await b.call('/api/restore/state')).body), [path.basename(ctx.files.video)]);
+  await b.call('/api/restore/exit', { save: false });
+  b.close();
+});

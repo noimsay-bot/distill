@@ -25,8 +25,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("DISTILL")]
 [assembly: AssemblyProduct("DISTILL")]
 [assembly: AssemblyDescription("DISTILL — 방송 취재 원본 복구·컷편집(오프라인)")]
-[assembly: AssemblyVersion("0.1.4.0")]
-[assembly: AssemblyFileVersion("0.1.4.0")]
+[assembly: AssemblyVersion("0.1.5.0")]
+[assembly: AssemblyFileVersion("0.1.5.0")]
 
 static class NewsEditorApp {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attrs, string name);
@@ -394,19 +394,22 @@ class MainForm : Form {
     ExitCode = code; allowClose = true; Close();
   }
 
+  // 창의 X: 저장할 작업이 있거나 렌더 중이면 화면이 '종료' 창(저장하고 / 저장 안 하고 / 취소)을 띄운다(D-165).
+  // 고르면 화면이 window.close를 불러 WindowCloseRequested로 닫힌다. 물을 것이 없으면 바로 닫는다
   bool asking;
   protected override async void OnFormClosing(FormClosingEventArgs e) {
-    if (allowClose || !pageReady || web.CoreWebView2 == null) { base.OnFormClosing(e); return; }
+    if (allowClose || !pageReady || web.CoreWebView2 == null || e.CloseReason == CloseReason.WindowsShutDown) { base.OnFormClosing(e); return; }
     e.Cancel = true;
     if (asking) return;
     asking = true;
-    string state = "";
-    try { state = await web.CoreWebView2.ExecuteScriptAsync("window.nrsCloseCheck ? window.nrsCloseCheck() : ''"); } catch { }
+    string asked = null;
+    try {
+      Task<string> t = web.CoreWebView2.ExecuteScriptAsync("!!(window.nrsAskExit && window.nrsAskExit())");
+      if (await Task.WhenAny(t, Task.Delay(8000)) == t) asked = t.Result;
+    } catch { asked = "false"; }
+    if (asked == null && MessageBox.Show(this, "화면이 응답하지 않습니다. 그래도 닫을까요?\n타임라인은 마지막 모습대로 남아 있습니다.", Install.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) asked = "true";
     asking = false;
-    string msg = null;
-    if (state.Contains("busy")) msg = "렌더 또는 출력이 진행 중입니다. 닫으면 작업이 멈춥니다.\n그래도 닫을까요?";
-    else if (state.Contains("dirty")) msg = "저장하지 않은 복구 작업이 있습니다. 화면의 '종료'에서 저장할 수 있습니다.\n저장하지 않고 닫을까요?";
-    if (msg != null && MessageBox.Show(this, msg, Install.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+    if (asked == "true") { if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); return; }
     allowClose = true;
     Close();
   }
