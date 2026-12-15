@@ -1,5 +1,10 @@
 # 테스트 보고서 (TEST_REPORT)
 
+## 세션 2026-12-15 (D-167) — 드라이브 맨 위 저장 위치
+- 재현: 이 PC의 Node 24에서 `fs.mkdirSync('C:\\', {recursive:true})`·`'D:\\'` 모두 EPERM(비동기도 같음). `D:\하위 폴더`는 만들어짐. subst로 만든 드라이브 맨 위는 EPERM이 나지 않아 시험에 쓸 수 없음.
+- 새 시험 `tests/ensure_dir.test.mjs`: 실제 `C:\`에서 mkdir은 EPERM·`ensureDir`은 통과, 여러 단계 만들기·같은 이름의 파일이면 오류, 출력·복구 프로젝트 저장이 `ensureDir`을 씀. `export_range`(실제 서버로 MXF 출력)·`engine`과 함께 36/36 통과.
+- 확인 못 한 것: `D:\`에 실제로 MXF를 출력해 보기(사용자 드라이브 맨 위에 시험 파일을 쓰지 않음) — 설치 뒤 사용자 확인 필요. 전체 `npm test`는 이번에는 돌리지 않음.
+
 ## 세션 2026-12-15 (D-166) — 선택창을 PowerShell 없이
 - 새 시험(`tests/file_dialog.test.mjs`): spawn이 바로 던지는 EPERM → 백신 알림, 화면의 모든 선택창이 `nrsPick`을 거치고 창 프로그램은 PowerShell을 띄우지 않음·미디어 필터가 서버 쪽과 같음, `nrsPick` 주고받기(폴더·여러 파일·취소·오류·창이 없을 때 서버 길). 파일 7/7 통과.
 - 창 프로그램: `compileLauncher`로 컴파일 통과.

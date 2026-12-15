@@ -32,6 +32,7 @@ import { createExportBatch } from './lib/export_batch.mjs';
 import { batchRemaining, createEta, exportRemaining, overheadMs } from './lib/eta.mjs';
 import { DEFAULT_PRESET, checkSupported, describePreset, ffmpegCaps, finalizeArgs, finalizeMxf, presetArgs, validatePreset, verifyExport } from './lib/export_preset.mjs';
 import { sha256File } from '../engine/hash.mjs';
+import { ensureDir } from '../engine/ensure_dir.mjs';
 import { applyChannelState, basePlan, writeShotMlt, clipChannels, rangeTag } from './lib/shotxml.mjs';
 import { emptyCandidates } from './lib/channel_presence.mjs';
 import { createChannelSoundService } from './lib/channel_sound.mjs';
@@ -513,7 +514,7 @@ async function beginExport(source, body) {
   checkSupported(preset, await ffmpegCaps(FFMPEG));
   if (state.exportJob && !state.exportJob.finished) throw new Error('이미 출력 중입니다.');
   const outDir = body.outDir || settings.outDir;
-  fs.mkdirSync(outDir, { recursive: true });
+  ensureDir(outDir); // D:\ 같은 드라이브 맨 위도(D-167)
   const target = exportTarget(outDir, exportTarget(outDir, body.filename).name || '출력').path;
   if (fs.existsSync(target) && !body.overwrite) {
     const e = new Error('같은 이름의 파일이 있습니다.');

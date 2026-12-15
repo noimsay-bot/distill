@@ -12,6 +12,7 @@ import { sha256File } from './hash.mjs';
 import { inspect, videoTimestamps } from './media_io.mjs';
 import { WB_ALGORITHM_V3 } from './whitebalance.mjs';
 import { EngineError } from './tools.mjs';
+import { ensureDir } from './ensure_dir.mjs';
 
 export const SCHEMA_VERSION = 1;
 
@@ -115,7 +116,7 @@ export function saveProject(project, file) {
   // 상대 경로도 함께 기록(프로젝트 폴더를 옮겼을 때 찾기 위해)
   for (const s of project.sources) s.rel_path = path.relative(path.dirname(out), s.path).split(path.sep).join('/');
   project.history.push({ at: project.updated_at, action: 'save' });
-  fs.mkdirSync(path.dirname(out), { recursive: true });
+  ensureDir(path.dirname(out)); // D:\ 같은 드라이브 맨 위도(D-167)
   const tmp = `${out}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(project, null, 2) + '\n');
   fs.renameSync(tmp, out);
