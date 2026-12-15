@@ -32,7 +32,9 @@ export function shotXml(shot, plan) {
     out.push(`  <producer id="${pid}" in="0" out="${frames - 1}">`);
     out.push(`    <property name="length">${frames}</property>`);
     out.push(`    <property name="resource">${esc(fwd(file))}</property>`);
-    out.push('    <property name="mlt_service">avformat</property>');
+    // avformat-novalidate(D-168): 불러올 때 파일을 미리 열어 보지 않는다(Shotcut 프로젝트와 같은 방식). 렌더 결과는 같다(실측 바이트 비교).
+    // 그냥 avformat이면 melt가 시작하며 모든 조각을 열어 62클립 타임라인이 첫 프레임까지 75초 넘게 걸렸다
+    out.push('    <property name="mlt_service">avformat-novalidate</property>');
     // 전체 범위 꼬리표를 단 AVC-Intra(D-138)는 방송 범위로 읽는다 — 꼬리표대로면 melt가 값을 16~235로 눌러 검정이 뜨고 흰색이 낮아진다
     if (limited) out.push('    <property name="force_full_range">0</property>');
     if (video) out.push('    <property name="audio_index">-1</property>');

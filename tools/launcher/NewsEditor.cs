@@ -25,8 +25,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("DISTILL")]
 [assembly: AssemblyProduct("DISTILL")]
 [assembly: AssemblyDescription("DISTILL — 방송 취재 원본 복구·컷편집(오프라인)")]
-[assembly: AssemblyVersion("0.1.7.0")]
-[assembly: AssemblyFileVersion("0.1.7.0")]
+[assembly: AssemblyVersion("0.1.8.0")]
+[assembly: AssemblyFileVersion("0.1.8.0")]
 
 static class NewsEditorApp {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attrs, string name);

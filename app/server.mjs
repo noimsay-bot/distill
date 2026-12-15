@@ -30,8 +30,11 @@ import { hashGate } from './lib/restore_source.mjs';
 import { linkRestored, restoredPreview, restoredShot, shotsForSource } from './lib/restored_clip.mjs';
 import { createExportBatch } from './lib/export_batch.mjs';
 import { batchRemaining, createEta, exportRemaining, overheadMs } from './lib/eta.mjs';
-import { DEFAULT_PRESET, checkSupported, describePreset, ffmpegCaps, finalizeArgs, finalizeMxf, presetArgs, validatePreset, verifyExport } from './lib/export_preset.mjs';
+import { DEFAULT_PRESET, checkSupported, describePreset, ffmpegCaps, ffmpegVideoArgs, finalizeArgs, finalizeMxf, presetArgs, validatePreset, verifyExport } from './lib/export_preset.mjs';
 import { sha256File } from '../engine/hash.mjs';
+import { planFast, renderFast, videoFacts, warmVideoFacts } from './lib/fast_export.mjs';
+import { recallProbe } from './lib/probe_memo.mjs';
+
 import { ensureDir } from '../engine/ensure_dir.mjs';
 import { applyChannelState, basePlan, writeShotMlt, clipChannels, rangeTag } from './lib/shotxml.mjs';
 import { emptyCandidates } from './lib/channel_presence.mjs';
@@ -206,6 +209,11 @@ function monitorShot(shot, orig) {
   return { id: `${shot.id}_orig`, proxy: shot.video[0].file, ...(audioInputs.length && { audioInputs }) };
 }
 // only: 소스 브라우저에서 고른 클립(샷 key)만 넣는다 — 그 폴더 바로 안(P2는 카드)에서 찾는다
+// 불러온 샷의 원본 형식(ffprobe)을 뒤에서 미리 읽어 둔다(D-168) — 출력할 때 '준비 중'이 바로 끝나게. 낮은 우선순위로 2개씩
+function warmCard(lib) {
+  const files = lib.shots.flatMap((s) => s.video.map((v) => v.file));
+  warmVideoFacts(FFPROBE, files, { concurrency: 2, background: true }).catch(() => {});
+}
 async function loadSources(dirs, append, only = null) {
   await prefetchProbes(dirs, { shallow: !!only }); // 카메라 파일 검사를 병렬·비동기로 먼저(서버가 멈추지 않게)
   const lib = append && state.lib ? state.lib : new Library();
@@ -216,6 +224,7 @@ async function loadSources(dirs, append, only = null) {
   }
   for (const d of dirs) lib.add(d, only ? { only, shallow: true } : {});
   state.lib = lib;
+  warmCard(lib);
   for (const s of lib.shots) {
     attachCachedFileAudio(s, shotDir(s));
     if (!state.analysis[s.id]) {
@@ -244,6 +253,7 @@ async function loadFiles(paths) {
   const lib = state.lib || new Library();
   const shots = lib.addPaths(list);
   state.lib = lib;
+  warmCard(lib);
   for (const s of lib.shots) {
     attachCachedFileAudio(s, shotDir(s));
     if (!state.analysis[s.id]) { const cached = loadCachedAnalysis(s); if (cached) state.analysis[s.id] = cached; }
@@ -375,6 +385,13 @@ async function makeSequence(body, tag, shotTag = '') {
   if (!lib) throw new Error('먼저 빈에 소스를 불러오세요.');
   const clips = Array.isArray(body.clips) ? body.clips : [];
   if (!clips.length) throw new Error('타임라인에 클립이 없습니다.');
+  // 원본 형식(ffprobe)을 먼저 여러 개씩 동시에 — 예전에는 클립마다 차례로 돌아 62클립에 약 30초가 '준비 중'이었다(D-168).
+  // 카드를 불러올 때 뒤에서 미리 해 두므로(warmCard) 보통은 바로 끝난다
+  await warmVideoFacts(FFPROBE, clips.flatMap((c) => {
+    if (c.restored?.has_video) return [c.restored.file];
+    const shot = c.key ? lib.shots.find((s) => sameShotKey(s.key, c.key)) : lib.shot(String(c.name));
+    return shot ? shot.video.map((v) => v.file) : [];
+  }));
   const items = [];
   for (const [i, c] of clips.entries()) {
     // key(D-163): 그 원본 샷이어야 한다 — 이름만 같은 다른 카드의 클립으로 바꿔 내보내지 않는다
@@ -410,6 +427,8 @@ async function makeSequence(body, tag, shotTag = '') {
   const file = path.join(dir, `${tag}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.mlt`);
   fs.writeFileSync(file, result.xml);
   const project = { path: file, createdAt: Date.now(), total: result.total, clips: items.length, fromSequence: true,
+    // 빠른 출력(D-168)이 해독할 원본 조각: 클립마다 영상 파일 조각과 샷 기준 구간(shot MLT와 같은 계산)
+    fastItems: items.map((it) => ({ shot: { label: it.label, video: it.shot.video.map((v) => ({ file: v.file, frames: v.frames })) }, label: it.label, range: it.range })),
     clipList: clips.map((c, i) => ({ index: i + 1, shot: String(c.name), label: items[i].label, in: Math.round(Number(c.in)), out: Math.round(Number(c.out)), restored: c.restored ? { file: c.restored.file, sha256: c.restored.sha256, effects: c.restored.effects, report: c.restored.report } : null })) };
   return project;
 }
@@ -509,6 +528,36 @@ async function startExport(body) {
   return { target: job.target, savedInShotcut: job.savedInShotcut };
 }
 // 출력 하나를 시작한다 → { job, done }. done은 검증·보고서까지 끝나면(실패해도) 풀린다. 결과는 job.ok
+// 보고서 쓰기: 임시 이름 → 이름 바꾸기(반쯤 쓴 보고서가 남지 않게)
+function writeReport(file, report) {
+  fs.writeFileSync(file + '.tmp', JSON.stringify(report, null, 2) + '\n');
+  fs.renameSync(file + '.tmp', file);
+}
+// 출력 SHA-256은 출력이 끝난 뒤 뒤에서 하나씩(D-168): 다 읽어야 하는 일이라(16GB 40초) 끝남을 붙잡지 않는다.
+// 다 되면 보고서의 output.sha256을 채운다. 그 사이 파일이 바뀌면(크기·시각) 기록하지 않고 그렇다고 남긴다
+let hashChain = Promise.resolve();
+function hashLater(job, file, reportPath) {
+  const before = fs.statSync(file);
+  hashChain = hashChain.then(async () => {
+    let sha = null, status;
+    try {
+      sha = await sha256File(file);
+      const after = fs.statSync(file);
+      status = after.size === before.size && after.mtimeMs === before.mtimeMs ? '완료' : '계산 중 파일이 바뀌어 기록하지 않음';
+      if (status !== '완료') sha = null;
+    } catch (e) { status = `계산 실패: ${e.message}`; }
+    try {
+      const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+      if (report.output?.path === file) {
+        Object.assign(report.output, { sha256: sha, sha256_status: status });
+        writeReport(reportPath, report);
+      }
+    } catch (e) { status = `보고서에 기록 못 함: ${e.message}`; }
+    job.sha256 = sha || status;
+  });
+  return hashChain;
+}
+
 async function beginExport(source, body) {
   const preset = presetById(body.presetId ?? settings.presetId) || DEFAULT_PRESET;
   checkSupported(preset, await ffmpegCaps(FFMPEG));
@@ -542,9 +591,28 @@ async function beginExport(source, body) {
   let lap = performance.now();
   const mark = (k) => { const now = performance.now(); job.timings_ms[k] = Math.round(now - lap); lap = now; };
   job.abort = new AbortController();
-  const done = exportXdcam(project.path, encoded, (p, frame) => { job.percent = Math.min(99, p); job.clock.eta.update(frame); }, { args: presetArgs(preset), onSpawn: (p) => (job.proc = p) }).then(async (r) => {
+  // 1) 빠른 출력(D-168): ffmpeg가 원본을 직접 해독·인코드해 최종 MXF를 바로 쓴다(음성은 같은 MLT를 melt가 렌더).
+  //    이 길로 같은 결과를 낼 수 없는 원본(fastBlocker)이 있거나 도중에 문제가 생기면 2) 예전 melt 출력으로 한다
+  const runFast = async () => {
+    const items = project.fastItems;
+    if (!items?.length) return { skipped: '타임라인 정보 없음' };
+    await warmVideoFacts(FFPROBE, items.flatMap((it) => it.shot.video.map((v) => v.file)));
+    const plan = planFast(items, preset, (file) => videoFacts(recallProbe(file)));
+    if (!plan.segments) return { skipped: plan.reason };
+    job.renderer = 'ffmpeg';
+    const f = renderFast({ ffmpeg: FFMPEG, melt: MELT, projectPath: project.path, plan, preset, out: temp, onProgress: (p, frame) => { job.percent = p; job.clock.eta.update(frame); } });
+    const stop = () => f.cancel();
+    job.abort.signal.addEventListener('abort', stop);
+    const r = await f.done;
+    job.abort.signal.removeEventListener('abort', stop);
+    job.fast_timings_ms = r.timings_ms;
+    return { r, segments: plan.segments.length };
+  };
+  const runMelt = async () => {
+    job.renderer = 'melt';
+    const r = await exportXdcam(project.path, encoded, (p, frame) => { job.percent = Math.min(99, p); job.clock.eta.update(frame); }, { args: presetArgs(preset), onSpawn: (p) => (job.proc = p) });
+    job.proc = undefined;
     mark('encode');
-    job.clock.postStartedAt = Date.now();
     let ok = r.ok && !job.abort.signal.aborted;
     if (ok) {
       job.phase = 'finalize';
@@ -559,6 +627,32 @@ async function beginExport(source, body) {
       mark('finalize');
     }
     fs.rmSync(encoded, { force: true });
+    return { ...r, ok };
+  };
+  const done = (async () => {
+    let r;
+    const fast = await runFast().catch((e) => ({ r: { ok: false, log: e.message } }));
+    if (fast.skipped) job.fast = { used: false, reason: fast.skipped };
+    if (fast.r?.ok) {
+      job.fast = { used: true, segments: fast.segments };
+      r = fast.r;
+      mark('encode');
+    } else if (fast.r && job.abort.signal.aborted) {
+      r = fast.r;
+      mark('encode');
+    } else {
+      if (fast.r) {
+        // 빠른 출력이 도중에 실패 — 지우고 처음부터 melt로(예전 방식). 무엇이 실패했는지는 보고서에 남긴다
+        job.fast = { used: false, reason: '빠른 출력 실패 → melt로 다시 출력', log: fast.r.log.slice(0, 1500) };
+        fs.rmSync(temp, { force: true });
+        Object.assign(job, { percent: 0 });
+        job.clock.eta = createEta({ total: project.total });
+        mark('fast_failed');
+      }
+      r = await runMelt();
+    }
+    job.clock.postStartedAt = Date.now();
+    let ok = r.ok && !job.abort.signal.aborted;
     // 출력 검증(ffprobe 다시 읽기)은 최종 이름을 붙이기 전에 임시 파일로(D-088) — 최종 이름의 파일은 검증이 끝난 뒤에만 생긴다.
     // 검증이 실패해도 파일은 지우지 않고(예전과 같이) 최종 이름으로 두고 화면·보고서에 실패로 남긴다
     let verify = null, verifyError = null;
@@ -583,25 +677,29 @@ async function beginExport(source, body) {
     }
     job.seconds = (Date.now() - job.startedAt) / 1000;
     if (ok) {
-      // 보고서: 위 검증 결과 + 최종 파일 SHA-256
+      // 보고서: 위 검증 결과. 출력 SHA-256(16GB면 40초 남짓)은 뒤에서 계산해 보고서에 채운다(D-168) — 끝났다고 보이면 바로 끝
       job.phase = 'report';
       try {
         if (verifyError) throw verifyError;
         job.reportPath = target.replace(/\.mxf$/i, '') + '.export_report.json';
+        const fastUsed = job.fast?.used;
         const report = {
           tool: `DISTILL — ${{ restore: '복구 결과 출력', range: '타임라인 구간 출력' }[project.origin] || '타임라인 출력'}`, finished_at: new Date().toISOString(), no_generation: true,
           note: '방송사 송출 규격 미확정 · 수신/인제스트 시스템 미검증. 아래 값은 이 파일을 ffprobe로 다시 읽어 프리셋과 대조한 결과입니다.',
-          output: { path: target, size: fs.statSync(target).size, sha256: await sha256File(target), seconds: job.seconds },
-          preset: { ...preset, desc: describePreset(preset), melt_args: presetArgs(preset), finalize_args: finalizeArgs(preset, 'melt.mxf', 'out.mxf').slice(4, -1) },
+          output: { path: target, size: fs.statSync(target).size, sha256: null, sha256_status: '계산 중', seconds: job.seconds },
+          preset: { ...preset, desc: describePreset(preset), melt_args: presetArgs(preset), ...(fastUsed ? { ffmpeg_video_args: ffmpegVideoArgs(preset) } : { finalize_args: finalizeArgs(preset, 'melt.mxf', 'out.mxf').slice(4, -1) }) },
+          // 렌더러(D-168): ffmpeg = 원본을 ffmpeg가 직접 해독·인코드(음성은 melt) · melt = 예전 방식(melt 인코드 → ffmpeg 마무리)
+          renderer: { ...job.fast, used: fastUsed ? 'ffmpeg' : 'melt', ...(job.fast_timings_ms && { fast_timings_ms: job.fast_timings_ms }) },
           not_reproduced: ['SMPTE 436M ANC 데이터 트랙(레퍼런스는 빈 트랙) — 만들지 않음'],
           verification: verify,
           timeline: { mlt: project.path, frames: project.total, from_sequence: !!project.fromSequence, origin: project.origin || 'timeline', ...(project.range && { range: project.range }), clips: project.clipList || null },
-          // 단계별 시간(D-088): melt 인코드 · 마무리(영상 stream-copy, 트랙·타임코드) · 검증(최종 이름 붙이기 전 임시 파일) · 이름 바꾸기
+          // 단계별 시간(D-088): 인코드 · 마무리(melt 길만) · 검증(최종 이름 붙이기 전 임시 파일) · 이름 바꾸기
           timings_ms: job.timings_ms, temp_files: job.temp,
         };
-        fs.writeFileSync(job.reportPath + '.tmp', JSON.stringify(report, null, 2) + '\n');
-        fs.renameSync(job.reportPath + '.tmp', job.reportPath);
+        writeReport(job.reportPath, report);
         job.verify = { ok: verify.ok, fails: verify.fails, unknown: verify.unknown, checks: verify.checks };
+        job.sha256 = 'pending';
+        hashLater(job, target, job.reportPath);
       } catch (e) {
         job.verify = { ok: false, error: e.message };
       }
@@ -611,9 +709,9 @@ async function beginExport(source, body) {
     job.ok = ok;
     job.percent = ok ? 100 : job.percent;
     if (ok) speeds.set(speedKind, { encode: job.timings_ms.encode / project.total, post: (Date.now() - job.clock.postStartedAt) / project.total });
-    if (!ok) job.log = r.log.slice(-3000);
+    if (!ok) job.log = String(r.log || '').slice(-3000);
     job.proc = undefined;
-  }).catch((e) => { Object.assign(job, { finished: true, ok: false, phase: undefined, proc: undefined, log: e.message }); }); // 뜻밖의 파일 오류로 '출력 중'에 멈춰 있지 않게
+  })().catch((e) => { Object.assign(job, { finished: true, ok: false, phase: undefined, proc: undefined, log: e.message }); }); // 뜻밖의 파일 오류로 '출력 중'에 멈춰 있지 않게
   return { job, done };
 }
 

@@ -497,8 +497,9 @@
     if (ex.ok) {
       clearCredit();
       $('exStatus').className = 'status ok';
-      $('exStatus').innerHTML = `완료 (${Math.round(ex.seconds)}초) · <span class="mono">${esc(ex.target)}</span> <a href="#" id="openOut" style="color:var(--hot-text)">폴더 열기</a>`;
+      $('exStatus').innerHTML = `완료 (${Math.round(ex.seconds)}초${ex.renderer === 'ffmpeg' ? '' : ' · 예전 방식(melt)'}) · <span class="mono">${esc(ex.target)}</span> <a href="#" id="openOut" style="color:var(--hot-text)">폴더 열기</a>`;
       $('openOut').onclick = (e) => { e.preventDefault(); api('/api/reveal', { path: ex.target }); };
+      if (ex.sha256 === 'pending') $('exStatus').insertAdjacentHTML('beforeend', ' <span class="faint">· 출력 SHA-256은 뒤에서 계산해 보고서에 적습니다</span>');
       showVerify(ex);
     } else status($('exStatus'), '출력 실패 또는 중지됨. 로그는 서버 창을 확인하세요.', 'err');
   }

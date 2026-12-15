@@ -143,7 +143,7 @@ export function buildProject(items, opts) {
 // melt 단계는 PCM 16bit 스테레오 한 트랙으로 쓰고, 모노 트랙 2개·타임코드는 export_preset.mjs finalizeMxf가 마무리한다.
 export const XDCAM_ARGS = [
   'f=mxf', 'vcodec=mpeg2video', 'top_field_first=1', 'progressive=0', 'pix_fmt=yuv422p',
-  'minrate=50M', 'maxrate=50M', 'vb=50M', 'dc=10', 'intra_vlc=1', 'non_linear_quant=1',
+  'minrate=50M', 'maxrate=50M', 'vb=50M', 'intra_dc_precision=2', 'alternate_scan=1', 'intra_vlc=1', 'non_linear_quant=1', // DC 10비트·교차 스캔(D-168 — melt는 'dc=10'을 무시했다)
   'lmin=1*QP2LAMBDA', 'rc_max_vbv_use=1', 'rc_min_vbv_use=1', 'qmin=1', 'qmax=12',
   'bufsize=17825792', 'g=15', 'bf=2', 'vtag=xd5e',
   'acodec=pcm_s16le', 'channels=2', 'ar=48000',

@@ -113,7 +113,7 @@ test('RANGE-4 실제 출력: 전체와 일부 구간을 한 번에 → 일부의
   // 프레임마다 화면이 다른 시험 영상 3초 + 채널마다 높이가 다른 소리(CH1 400Hz · CH2 1500Hz)
   for (const [i, f] of src.entries()) {
     const r = await run(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=s=1920x1080:r=30000/1001:d=3,hue=h=${i * 120}`, '-f', 'lavfi', '-i', 'sine=f=400:r=48000:d=3', '-f', 'lavfi', '-i', 'sine=f=1500:r=48000:d=3',
-      '-filter_complex', '[1:a][2:a]join=inputs=2:channel_layout=stereo[a]', '-map', '0:v', '-map', '[a]', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '12', '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le', f]);
+      '-filter_complex', '[1:a][2:a]join=inputs=2:channel_layout=stereo[a]', '-map', '0:v', '-map', '[a]', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '12', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'pcm_s16le', f]); // BT.709 표시 → 빠른 출력(D-168)
     assert.equal(r.code, 0, r.stderr);
   }
   const before = await Promise.all(src.map(sha256File));
@@ -147,8 +147,14 @@ test('RANGE-4 실제 출력: 전체와 일부 구간을 한 번에 → 일부의
   assert.ok(known.length > 0 && known.every(([all]) => all >= 0 && all < 300000), JSON.stringify(etas));
   assert.equal((await api('/api/state')).project, null, '편집 타임라인의 출력용 프로젝트는 바꾸지 않음');
   const files = items.map((x) => path.join(out, `${x.filename}.mxf`));
-  assert.deepEqual(fs.readdirSync(out).filter((f) => !f.endsWith('.json')).sort(), ['일부 sk.mxf', '전체.mxf'].sort(), '임시 파일이 남지 않음');
-  const rep = JSON.parse(fs.readFileSync(path.join(out, '일부 sk.export_report.json'), 'utf8'));
+  assert.deepEqual(fs.readdirSync(out).filter((f) => !/\.json(\.tmp)?$/.test(f)).sort(), ['일부 sk.mxf', '전체.mxf'].sort(), '임시 파일이 남지 않음'); // 보고서는 SHA-256을 채우며 잠깐 .tmp로 다시 쓴다
+  // 출력 SHA-256은 끝난 뒤 뒤에서 계산해 보고서에 채운다(D-168) — 끝났다고 알린 때는 '계산 중'일 수 있다
+  const reportOf = () => JSON.parse(fs.readFileSync(path.join(out, '일부 sk.export_report.json'), 'utf8'));
+  for (let i = 0; reportOf().output.sha256_status === '계산 중'; i++) { assert.ok(i < 200, 'SHA-256이 보고서에 채워지지 않음'); await new Promise((r) => setTimeout(r, 100)); }
+  const rep = reportOf();
+  assert.equal(rep.output.sha256_status, '완료');
+  assert.ok(!fs.readdirSync(out).some((f) => f.endsWith('.tmp')), '보고서 임시 파일이 남지 않음');
+  assert.equal(rep.renderer.used, 'ffmpeg', JSON.stringify(rep.renderer)); // BT.709 표시 1080p 원본은 빠른 출력으로 — 아래 In·Out 프레임 확인이 빠른 출력의 프레임 위치를 지킨다
   assert.deepEqual(rep.timeline.range, { in_frame: A, out_frame_inclusive: B });
   assert.equal(rep.timeline.frames, B - A + 1);
   assert.equal(rep.output.sha256, await sha256File(files[1]));
