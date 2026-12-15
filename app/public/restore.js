@@ -352,7 +352,7 @@ async function loadFrameTimes() {
 }
 // 파일 불러오기는 언제나 편집 타임라인으로 — 복구는 타임라인에서 클립을 골라 "✦ 복구 열기"로만 연다(D-135)
 $('newBtn').onclick = () => guarded($('projStatus'), async () => {
-  const picked = (await api('/api/file-dialog', { kind: 'media', multiple: true })).paths || [];
+  const picked = await window.nrsPick('media', { multiple: true });
   if (!picked.length) return;
   status($('projStatus'), `${picked.length}개를 타임라인에 내리는 중…`);
   await window.binDeliver(await window.binAddFiles(picked));
@@ -667,7 +667,7 @@ $('skBox').onchange = (e) => {
 };
 // 톤 맞추기(D-068): 기준 파일·채널·구간·강도·음량 맞춤
 $('setMatch').onclick = () => guarded($('fxStatus'), async () => {
-  const { paths } = await api('/api/file-dialog', { kind: 'media', multiple: false });
+  const paths = await window.nrsPick('media'); // 예전엔 한 개 고르기 응답({path})을 paths로 읽어 늘 빈 값이었다
   if (!paths?.length) return;
   const cur = effP().match || {};
   setParams({ match: { ref_path: paths[0], ref_channel: cur.ref_channel ?? 0, amount: cur.amount ?? 100, level: cur.level ?? true } });

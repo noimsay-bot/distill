@@ -25,8 +25,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("DISTILL")]
 [assembly: AssemblyProduct("DISTILL")]
 [assembly: AssemblyDescription("DISTILL — 방송 취재 원본 복구·컷편집(오프라인)")]
-[assembly: AssemblyVersion("0.1.5.0")]
-[assembly: AssemblyFileVersion("0.1.5.0")]
+[assembly: AssemblyVersion("0.1.6.0")]
+[assembly: AssemblyFileVersion("0.1.6.0")]
 
 static class NewsEditorApp {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attrs, string name);
@@ -300,6 +300,7 @@ class MainForm : Form {
   // 화면이 보내는 말: 'painted'(첫 화면을 그림), 'theme:light' / 'theme:dark'
   void OnWebMessage(string msg) {
     if (msg == "painted") { painted.TrySetResult(true); return; }
+    if (msg != null && msg.StartsWith("pick\t", StringComparison.Ordinal)) { BeginInvoke(new Action(() => Pick(msg))); return; } // 받는 처리가 끝난 뒤에 선택창(모달)을 띄운다
     if (msg != "theme:light" && msg != "theme:dark") return;
     bool now = msg == "theme:light";
     if (now == light) return;
@@ -307,6 +308,23 @@ class MainForm : Form {
     ApplyTheme();
     try { File.WriteAllText(ThemeFile, light ? "light" : "dark"); } catch { }
     var _ = TellTheme();
+  }
+
+  // 파일·폴더 선택창(D-166): 'pick\t번호\t종류(media/project/folder)\t여러개(1/0)\t시작 폴더' → 'picked\t번호\t경로들(줄바꿈)' / 'pickerror\t번호\t알림'.
+  // 예전엔 서버가 PowerShell로 띄웠는데 백신(V3)이 악성 행위로 보고 PowerShell을 끝내 '확인'이 먹지 않았다 — 이 창이 직접 띄우면 PowerShell이 없다.
+  // 선택창의 주인이 이 창이라 맨 앞에 뜨고 화면 밖으로 밀리지 않는다.
+  void Pick(string msg) {
+    string[] a = msg.Split('\t');
+    string id = a.Length > 1 ? a[1] : "", kind = a.Length > 2 ? a[2] : "", start = a.Length > 4 ? a[4] : "";
+    bool multiple = a.Length > 3 && a[3] == "1";
+    string reply;
+    try {
+      string[] paths = kind == "folder" ? HostPicker.Folder(Handle, start) : HostPicker.Files(this, kind, multiple);
+      reply = "picked\t" + id + "\t" + string.Join("\n", paths);
+    } catch (Exception ex) {
+      reply = "pickerror\t" + id + "\t" + ("선택창을 열지 못했습니다: " + ex.Message).Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
+    }
+    try { web.CoreWebView2.PostWebMessageAsString(reply); } catch { }
   }
 
   // 창이 기억한 색을 화면 첫 줄보다 먼저 알려 준다(theme.js의 window.nrsHostTheme).
@@ -417,5 +435,74 @@ class MainForm : Form {
   protected override void OnFormClosed(FormClosedEventArgs e) {
     base.OnFormClosed(e);
     try { if (Engine.Proc != null && !Engine.Proc.HasExited) Engine.Proc.Kill(); } catch { }
+  }
+}
+
+// 선택창(D-166) — 이 창 프로그램 안에서 띄운다(PowerShell 없음). 파일: WinForms OpenFileDialog(탐색기식).
+// 폴더: 같은 탐색기식 선택창(IFileOpenDialog)을 폴더 고르기 모드로 — WinForms의 FolderBrowserDialog는 옛 트리 창이라 쓰지 않는다.
+[ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")] class FileOpenDialogRcw { }
+[ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IPickItem {
+  void BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+  void GetParent(out IPickItem parent);
+  void GetDisplayName(uint sigdn, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+  void GetAttributes(uint mask, out uint attrs);
+  void Compare(IPickItem other, uint hint, out int order);
+}
+[ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IPickDialog {
+  [PreserveSig] int Show(IntPtr owner);
+  void SetFileTypes(uint n, IntPtr specs);
+  void SetFileTypeIndex(uint i);
+  void GetFileTypeIndex(out uint i);
+  void Advise(IntPtr events, out uint cookie);
+  void Unadvise(uint cookie);
+  void SetOptions(uint fos);
+  void GetOptions(out uint fos);
+  void SetDefaultFolder(IPickItem item);
+  void SetFolder(IPickItem item);
+  void GetFolder(out IPickItem item);
+  void GetCurrentSelection(out IPickItem item);
+  void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string name);
+  void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+  void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+  void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
+  void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
+  void GetResult(out IPickItem item);
+}
+static class HostPicker {
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+  static extern void SHCreateItemFromParsingName(string path, IntPtr pbc, ref Guid riid, out IPickItem item);
+
+  // 고른 파일들, 취소하면 빈 목록. 종류·필터는 app/lib/file_dialog.mjs의 DIALOGS와 같다
+  public static string[] Files(IWin32Window owner, string kind, bool multiple) {
+    using (var d = new OpenFileDialog()) {
+      if (kind == "project") { d.Title = "복구 프로젝트 열기"; d.Filter = "복구 프로젝트|*.json|모든 파일|*.*"; }
+      else if (kind == "media") { d.Title = "미디어 파일 열기"; d.Filter = "미디어 파일|*.wav;*.mp4;*.mov;*.mxf;*.mkv;*.avi;*.mp3;*.flac|모든 파일|*.*"; }
+      else throw new ArgumentException("지원하지 않는 파일 선택 종류입니다.");
+      d.CheckFileExists = true;
+      d.Multiselect = multiple;
+      d.RestoreDirectory = true;
+      return d.ShowDialog(owner) == DialogResult.OK ? d.FileNames : new string[0];
+    }
+  }
+
+  // 내보내기 저장 폴더. start = 지금 저장 위치(있으면 거기서 시작). 고른 폴더 하나, 취소하면 빈 목록
+  public static string[] Folder(IntPtr owner, string start) {
+    var d = (IPickDialog)new FileOpenDialogRcw();
+    try {
+      d.SetOptions(0x20 | 0x40 | 0x800); // 폴더 고르기 · 파일 시스템만 · 있는 경로만
+      d.SetTitle("저장할 폴더 선택");
+      d.SetOkButtonLabel("이 폴더 선택");
+      if (!String.IsNullOrEmpty(start) && Directory.Exists(start)) {
+        var iid = typeof(IPickItem).GUID;
+        IPickItem s;
+        try { SHCreateItemFromParsingName(Path.GetFullPath(start), IntPtr.Zero, ref iid, out s); d.SetFolder(s); } catch { }
+      }
+      if (d.Show(owner) != 0) return new string[0]; // 취소(또는 닫음)
+      IPickItem r; d.GetResult(out r);
+      string p; r.GetDisplayName(0x80058000, out p); // SIGDN_FILESYSPATH
+      return String.IsNullOrEmpty(p) ? new string[0] : new[] { p };
+    } finally { Marshal.ReleaseComObject(d); }
   }
 }

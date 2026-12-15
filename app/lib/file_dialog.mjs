@@ -192,16 +192,24 @@ export function pickLocalFolder(startDir, start = spawn) {
   return runPowerShell(folderDialogCommand(startDir), start);
 }
 
+// DISTILL 창 안에서는 이 길(PowerShell)을 쓰지 않는다 — 창 프로그램이 직접 띄운다(app/public/pick.js, D-166). 여기는 Edge 앱 창·개발용.
+// 백신(V3)이 PowerShell을 악성 행위로 막으면 실행 자체가 거부된다(spawn EPERM) — 알아볼 수 있는 말로 바꾼다
+export function blocked(e) {
+  if (!e || (e.code !== 'EPERM' && e.code !== 'EACCES')) return e;
+  return new Error('백신 프로그램이 Windows 선택창(PowerShell) 실행을 막았습니다. DISTILL 프로그램 창에서 열면 PowerShell 없이 선택창이 뜹니다.');
+}
+
 function runPowerShell(args, start) {
   if (process.platform !== 'win32') throw new Error('파일 선택창은 현재 Windows에서만 지원합니다.');
   return new Promise((resolve, reject) => {
-    const child = start('powershell.exe', args, { windowsHide: true });
+    let child;
+    try { child = start('powershell.exe', args, { windowsHide: true }); } catch (e) { return reject(blocked(e)); } // EPERM은 spawn이 바로 던진다
     let output = '', error = '';
     child.stdout.on('data', (chunk) => { output += chunk; });
     child.stderr.on('data', (chunk) => { error += chunk; });
-    child.on('error', reject);
+    child.on('error', (e) => reject(blocked(e)));
     child.on('close', (code) => {
-      if (code !== 0) return reject(new Error(error.trim() || 'Windows 파일 선택창을 열지 못했습니다.'));
+      if (code !== 0) return reject(new Error(error.trim() || 'Windows 파일 선택창을 열지 못했습니다. 백신 프로그램이 PowerShell을 끝냈을 수 있습니다.'));
       resolve(output.trim() ? Buffer.from(output.trim(), 'base64').toString('utf8') : null);
     });
   });

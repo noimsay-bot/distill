@@ -341,7 +341,7 @@
   $('pickFiles').onclick = async () => {
     try {
       status($('treeStatus'), '파일 선택창을 여는 중…');
-      const { paths } = await api('/api/file-dialog', { kind: 'media', multiple: true });
+      const paths = await window.nrsPick('media', { multiple: true });
       if (!paths?.length) { $('treeStatus').textContent = ''; return; }
       status($('treeStatus'), '빈에 넣는 중…');
       await deliver(await addFiles(paths));
@@ -418,9 +418,9 @@
   $('outDirPick').onclick = async () => {
     status($('outDirStatus'), '폴더 선택창을 여는 중…');
     try {
-      const r = await api('/api/folder-dialog', { start: $('outDir').value });
-      if (!r.path) { $('outDirStatus').textContent = ''; return; }
-      $('outDir').value = r.path;
+      const [picked] = await window.nrsPick('folder', { start: $('outDir').value });
+      if (!picked) { $('outDirStatus').textContent = ''; return; }
+      $('outDir').value = picked;
       $('outDir').dispatchEvent(new Event('input'));
       status($('outDirStatus'), '저장 위치를 바꿨습니다. 다시 바꿀 때까지 이 폴더에 저장합니다.', 'ok');
     } catch (e) { status($('outDirStatus'), e.message, 'err'); }
