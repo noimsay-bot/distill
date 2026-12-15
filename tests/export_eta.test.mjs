@@ -83,9 +83,9 @@ test('POOL-1 풀취재: 이름 대신 _JTBC, 끄면 예전 규칙 그대로', ()
   assert.equal(f({ ...v, reporter: '', camera: '' }), '20261213 방통위 브리핑');
   assert.equal(f({ content: 'a/b:c' }), 'abc');
   assert.equal(f({}), '출력');
-  // 두 화면(내보내기 · F11)에 체크가 있고, 흔들림 단추는 '흔들림 보정'
+  // 내보내기 창(D-169) 하나에 체크가 있고(따로 된 칸을 맞추지 않음), 흔들림 단추는 '흔들림 보정'
   const html = read('index.html');
-  assert.ok(html.includes('id="pool"') && html.includes('id="exqPool"'));
+  assert.ok(html.includes('id="pool"') && !html.includes('id="exqPool"'));
   assert.match(html, /data-auto="stab"><span class="ico">✦<\/span>흔들림 보정<\/button>/);
 });
 

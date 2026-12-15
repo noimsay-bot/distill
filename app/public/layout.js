@@ -69,7 +69,6 @@
     set('--w-drawer', `${Z.drawer}px`); set('--w-side', `${Z.side}px`); set('--w-meter', `${Z.meter}px`);
     set('--h-bot', `${Z.bot}%`); set('--h-tree', `${Z.tree}%`);
     set('--mon-l', `${Z.mon}fr`); set('--mon-r', `${100 - Z.mon}fr`);
-    set('--x-l', `${Z.xl}fr`); set('--x-c', `${Z.xc}fr`); set('--x-r', `${100 - Z.xl - Z.xc}fr`);
   }
   applySizes();
   // data-k = 크기 이름, data-dir = 끌 때 커지는 쪽(1 오른쪽·아래, −1 왼쪽·위). 세로 경계(.col)는 좌우로, 가로 경계(.line)는 위아래로
@@ -85,7 +84,7 @@
       let wait = 0;
       const mv = (ev) => {
         const d = ((col ? ev.clientX : ev.clientY) - at0) * dir;
-        Z[k] = Math.round(LS.clampSize(k, v0 + (px ? d : (d / full) * 100), Z) * 10) / 10;
+        Z[k] = Math.round(LS.clampSize(k, v0 + (px ? d : (d / full) * 100)) * 10) / 10;
         if (!wait) wait = requestAnimationFrame(() => { wait = 0; applySizes(); window.dispatchEvent(new Event('resize')); });
       };
       const up = () => {
@@ -101,7 +100,7 @@
       el.addEventListener('pointermove', mv);
       for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(t, up);
     });
-    el.addEventListener('dblclick', () => { Z[k] = LS.clampSize(k, LS.SIZES[k][2], Z); applySizes(); save(); notify(); });
+    el.addEventListener('dblclick', () => { Z[k] = LS.clampSize(k, LS.SIZES[k][2]); applySizes(); save(); notify(); });
   });
 
   // 모니터 스크럽: 끄는 동안(data-drag)에는 재생·프레임 이동이 막대 위치를 덮어쓰지 않는다

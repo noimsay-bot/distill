@@ -20,9 +20,8 @@ window.LayoutStore = (() => {
   const DEFAULT_TABS = { src: 'src', side: 'fx', fx: 'audio', prop: 'info', xtarget: 'timeline' };
   const MAX_FOLDS = 200;
   // 패널 경계(D-163) — 끌어서 바꾼 크기. [최소, 최대, 기본]. drawer·side·meter = px, 나머지 = 그 칸에서 차지하는 %
-  //   drawer 파일 서랍 폭 · side 오른쪽 패널 폭 · bot 타임라인 높이 · tree 폴더 트리 높이 · mon 복구 화면 왼쪽(원본) 폭 · meter 음량 미터 폭 · xl·xc 내보내기 왼쪽·가운데 폭
-  const SIZES = { drawer: [220, 900, 330], side: [260, 900, 340], bot: [18, 75, 36], tree: [12, 82, 38], mon: [20, 80, 50], meter: [56, 320, 92], xl: [12, 40, 18], xc: [22, 62, 43] };
-  const X_MAX = 80; // 내보내기 오른쪽 칸은 20% 아래로 좁아지지 않는다
+  //   drawer 파일 서랍 폭 · side 오른쪽 패널 폭 · bot 타임라인 높이 · tree 폴더 트리 높이 · mon 복구 화면 왼쪽(원본) 폭 · meter 음량 미터 폭. 예전 내보내기 화면의 xl·xc는 내보내기가 창이 되며(D-169) 없앴다 — 저장값에 남아 있어도 읽지 않는다
+  const SIZES = { drawer: [220, 900, 330], side: [260, 900, 340], bot: [18, 75, 36], tree: [12, 82, 38], mon: [20, 80, 50], meter: [56, 320, 92] };
   const sizeDefaults = () => Object.fromEntries(Object.entries(SIZES).map(([k, r]) => [k, r[2]]));
 
   const splitDefaults = (ws) => Object.fromEntries(Object.entries(SPLITS[ws]).map(([k, r]) => [k, r[2]]));
@@ -51,7 +50,6 @@ window.LayoutStore = (() => {
       if (v === undefined) continue;
       if (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max) out.sizes[k] = v; else issues.push(`크기 ${k}=${v}`);
     }
-    if (out.sizes.xl + out.sizes.xc > X_MAX) { issues.push('크기 xl+xc'); out.sizes.xl = SIZES.xl[2]; out.sizes.xc = SIZES.xc[2]; }
     for (const [g, allowed] of Object.entries(TABS)) {
       const v = raw.tabs?.[g];
       if (v === undefined) continue;
@@ -80,12 +78,11 @@ window.LayoutStore = (() => {
     if (!r || !Number.isFinite(v)) return null;
     return Math.min(r[1], Math.max(r[0], v));
   }
-  // 끌어 놓은 크기를 쓸 수 있는 범위로(sizes = 지금 크기들 — 내보내기 두 칸은 서로를 본다)
-  function clampSize(k, v, sizes = {}) {
+  // 끌어 놓은 크기를 쓸 수 있는 범위로
+  function clampSize(k, v) {
     const r = SIZES[k];
     if (!r || !Number.isFinite(v)) return null;
-    const max = k === 'xl' ? Math.min(r[1], X_MAX - (sizes.xc ?? 0)) : k === 'xc' ? Math.min(r[1], X_MAX - (sizes.xl ?? 0)) : r[1];
-    return Math.min(max, Math.max(r[0], v));
+    return Math.min(r[1], Math.max(r[0], v));
   }
   return { SIZES, sizeDefaults, clampSize, VERSION, KEY, SPLITS, TABS, defaults, validate, load, save, clampSplit, splitDefaults };
 })();

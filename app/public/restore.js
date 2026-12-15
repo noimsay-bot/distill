@@ -13,7 +13,7 @@ const api = async (path, body) => {
 };
 const status = (el, text, cls = '') => { el.textContent = text; el.className = (el.id === 'frStatus' ? 'small ' : 'status ') + cls; };
 // 같은 내용이면 DOM을 건드리지 않는다 — apply()가 서버 응답마다(스크럽 중 프레임마다) 불리므로
-const setHtml = (el, html) => { if (el._html !== html) { el.innerHTML = html; el._html = html; } };
+const setHtml = (el, html) => { if (el && el._html !== html) { el.innerHTML = html; el._html = html; } };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -86,23 +86,19 @@ function setTab(t, { persist = true } = {}) {
 }
 $('fxTabs').onclick = (e) => { const b = e.target.closest('button'); if (b) setTab(b.dataset.t); };
 
-// 작업(머리줄): 편집(컷편집) / 복구(원본 | 복구 결과, 오른쪽 복구 카드) / 내보내기(출력 화면 — 머리줄 오른쪽 버튼)
-let mode = 'edit', lastContent = 'edit';
+// 작업(머리줄): 편집(컷편집) / 복구(원본 | 복구 결과, 오른쪽 복구 카드). 내보내기는 따로 된 화면이 아니라 그 위에 뜨는 창(D-169, export_queue.js)
+let mode = 'edit';
 const MODE_HINT = {
-  edit: '편집(EDIUS 단축키) — A / S 편집점 · J K L 재생 · I / O 구간(X 지우기) · F11 구간 내보내기 · E·[ 넣기 · C 자르기 · N / M 트림 · Delete 삭제 · ⌨ 단축키에 전체 목록 · 클립을 고르고 "✦ 복구 열기"',
-  restore: '복구 — 오른쪽 카드에서 "자동 복구"나 "흔들림 보정"을 누른 뒤 조정 · 가운데: 원본 | 복구 결과(나눠 보기 · 음성 파형) · I / O 작업 구간 · 끝나면 "렌더하고 타임라인에 넣기"',
-  export: '내보내기 — 왼쪽에서 대상을 고르고 설정을 확인한 뒤 출력 · 원본은 읽기만 하며, 출력 뒤 다시 읽어 검증합니다 · Esc: 돌아가기',
+  edit: '편집(EDIUS 단축키) — A / S 편집점 · J K L 재생 · I / O 구간(X 지우기) · F11 내보내기 · E·[ 넣기 · C 자르기 · N / M 트림 · Delete 삭제 · ⌨ 단축키에 전체 목록 · 클립을 고르고 "✦ 복구 열기"',
+  restore: '복구 — 오른쪽 카드에서 "자동 복구"나 "흔들림 보정"을 누른 뒤 조정 · 가운데: 원본 | 복구 결과(나눠 보기 · 음성 파형) · I / O 작업 구간 · 끝나면 "렌더하고 타임라인에 넣기"(F11)',
 };
 window.setMode = (m) => {
-  mode = ['edit', 'restore', 'export'].includes(m) ? m : 'edit';
-  if (mode !== 'export') lastContent = mode;
+  if (m === 'export') return window.openExportDialog?.(); // 예전 '내보내기 화면'으로 가던 길은 이제 내보내기 창
+  mode = m === 'restore' ? 'restore' : 'edit';
   document.body.classList.toggle('mode-edit', mode === 'edit');
   document.body.classList.toggle('mode-restore', mode === 'restore');
-  document.body.classList.toggle('mode-export', mode === 'export');
   [...$('modeSeg').children].forEach((b) => b.classList.toggle('on', b.dataset.m === mode));
-  $('exportOpen').classList.toggle('on', mode === 'export');
   $('modeHint').textContent = MODE_HINT[mode];
-  if (mode === 'export') setXTarget(window.Layout?.tab('xtarget') === 'restore' && S.project ? 'restore' : lastContent === 'restore' && S.project ? 'restore' : 'timeline');
   if (mode === 'restore') setTab(window.Layout?.tab('fx') || 'audio');
   if (mode === 'restore') schedulePv(); // 보정 미리보기 영상(D-094)
   if (mode === 'restore' && !S.project) status($('fxStatus'), '복구할 클립을 여세요: 편집 타임라인에서 클립을 고르고 "✦ 복구 열기".', 'err');
@@ -112,13 +108,13 @@ window.setMode = (m) => {
 };
 window.getMode = () => mode;
 window.getWorkspace = () => mode;
-// 단축키: Alt+1 편집 · Alt+2 복구 · Alt+3 내보내기 · 내보내기에서 Esc = 돌아가기
+// 단축키: Alt+1 편집 · Alt+2 복구 · Alt+3 내보내기 창(F11과 같음)
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && mode === 'export' && !document.querySelector('dialog[open]')) { window.setMode(lastContent); return; }
   if (!e.altKey || e.ctrlKey || e.metaKey || !/^Digit[1-3]$/.test(e.code)) return;
   e.preventDefault();
+  if (document.querySelector('dialog[open]')) return;
   const m = ['edit', 'restore', 'export'][Number(e.code.slice(5)) - 1];
-  if (m === 'export') window.setMode('export'); else $('modeSeg').querySelector(`[data-m="${m}"]`)?.click();
+  if (m === 'export') window.openExportDialog?.(); else $('modeSeg').querySelector(`[data-m="${m}"]`)?.click();
 });
 $('modeSeg').onclick = (e) => {
   const m = e.target.closest('button')?.dataset.m;
@@ -126,22 +122,23 @@ $('modeSeg').onclick = (e) => {
   if (m === 'restore' && !S.project && window.seqSelectedShot?.()) return window.openShotForRestore(window.seqSelectedShot());
   window.setMode(m);
 };
-$('exportOpen').onclick = () => window.setMode(mode === 'export' ? lastContent : 'export');
-$('exportBack').onclick = () => window.setMode(lastContent);
+$('exportOpen').onclick = () => window.openExportDialog?.();
 $('rtBack').onclick = () => window.setMode('edit');
-// 복구 카드 아래 '렌더하고 타임라인에 넣기': 내보내기 화면의 복구 렌더로(렌더 버튼·결과 넣기는 거기서)
-$('goRender').onclick = () => { window.setMode('export'); setXTarget('restore'); };
+// 복구 카드 아래 '렌더하고 타임라인에 넣기': 내보내기 창의 복구 클립 쪽으로(렌더 버튼·결과 넣기는 거기서)
+$('goRender').onclick = () => window.openExportDialog?.('restore');
 $('selRestore').onclick = () => $('seqRestore').click();
 
-// ---------------------------------------------------------------- 내보내기 작업 화면: 대상 고르기 · 복구 렌더 요약
+// ---------------------------------------------------------------- 내보내기 창: 대상 고르기(편집 타임라인 | 복구 클립) · 복구 렌더 요약
 function setXTarget(x) {
   if (x === 'restore' && !S.project) x = 'timeline';
   [...$('xTargets').querySelectorAll('button')].forEach((b) => b.classList.toggle('on', b.dataset.x === x));
-  document.querySelectorAll('#wsExport .xsec').forEach((s) => s.classList.toggle('on', s.dataset.x === x));
+  document.querySelectorAll('#exqDlg .xsec').forEach((s) => s.classList.toggle('on', s.dataset.x === x));
   window.Layout?.setTab('xtarget', x);
   if (x === 'restore') renderXRestore(); else window.binRenderExportSummary?.();
 }
 $('xTargets').onclick = (e) => { const b = e.target.closest('button[data-x]'); if (b) setXTarget(b.dataset.x); };
+window.setXTarget = setXTarget;
+window.hasRestoreProject = () => !!S.project;
 window.xTarget = () => document.querySelector('#xTargets button.on')?.dataset.x || 'timeline';
 // 출력 경로 상태(있는지·쓸 수 있는 공간·같은 드라이브인지)는 서버가 확인한다
 const pathStatus = { key: null, v: null, timer: null };
@@ -2267,7 +2264,6 @@ function renderMxfJob(j) {
   const left = M.phase === 'export' ? etaText(ex?.remaining_ms) : M.phase !== 'render' ? (j?.mxf_ms != null ? etaText(j.mxf_ms) : '') : j?.remaining_ms == null ? etaText(null) : j.mxf_ms != null ? etaText(j.remaining_ms + j.mxf_ms) : `①은 ${etaText(j.remaining_ms)}`;
   const tail = left && ` · ${left}`;
   const step = M.phase === 'render' ? `① 복구 렌더 ${j?.phase === 'hashing' ? '— 원본 확인(SHA-256) 기다리는 중' : ''}${j?.stage ? ' · ' + (STAGE_LABEL[j.stage] || j.stage) : ''}` : M.phase === 'export' ? `② ${MXF_PHASE[ex?.phase] || MXF_PHASE.export}` : `② ${MXF_PHASE[M.phase] || ''}`;
-  setHtml($('xJobRestore'), `<b>복구 렌더 → MXF</b>${running ? `${esc(step)} ${Math.round(pct)}%${tail}` : M.phase === 'done' ? `<span class="badge ok">완료</span> <span class="mono small">${esc(ex.target.split(/[\\/]/).pop())}</span>` : `<span class="badge bad">실패</span> ${esc(M.error)}`}`);
   $('cancelBtn').style.display = running ? '' : 'none';
   $('rProgress').style.display = running ? '' : 'none';
   $('rProgress').firstElementChild.style.width = Math.round(pct) + '%';
@@ -2344,15 +2340,14 @@ function renderJob() {
     renderToSeq();
     return renderMxfJob(j);
   }
-  const stage = j?.stage ? ` · ${esc(STAGE_LABEL[j.stage] || j.stage)}` : '';
-  setHtml($('xJobRestore'), `<b>복구 렌더</b>${!j ? '<span class="faint">실행 중 아님</span>' : running ? `${j.phase === 'hashing' ? '원본 확인(SHA-256) 기다리는 중' : '렌더 중'} ${(j.progress * 100).toFixed(0)}%${stage} · ${etaText(j.remaining_ms)}` : j.ok ? `<span class="badge ok">완료</span> <span class="mono small">${esc(j.output.split(/[\\/]/).pop())}</span>` : `<span class="badge bad">실패</span> ${esc(j.error.message)} [${esc(j.error.code)}]`}`);
+  const stage = j?.stage ? ` · ${STAGE_LABEL[j.stage] || j.stage}` : ''; // status()는 글로 넣는다
   renderToSeq();
   $('cancelBtn').style.display = running ? '' : 'none';
   $('rProgress').style.display = running ? '' : 'none';
   if (!j) return;
   $('rProgress').firstElementChild.style.width = (j.progress * 100).toFixed(0) + '%';
   if (running && j.phase === 'hashing') return status($('rStatus'), `원본 확인(SHA-256)이 끝나면 렌더를 시작합니다… ${Math.round((S.hashing?.progress || 0) * 100)}%`);
-  if (running) return status($('rStatus'), `렌더 중… ${(j.progress * 100).toFixed(0)}% · ${etaText(j.remaining_ms)}`);
+  if (running) return status($('rStatus'), `렌더 중… ${(j.progress * 100).toFixed(0)}%${stage} · ${etaText(j.remaining_ms)}`);
   if (!j.ok) { setHtml($('report'), ''); return status($('rStatus'), `${j.error.message} [${j.error.code}]`, 'err'); }
   const r = j.report;
   const unchanged = r.sources.every((s) => s.unchanged);

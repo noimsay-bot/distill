@@ -93,7 +93,7 @@
     store.set('nrs.seq', Q.clips);
     Q.t = Math.min(Q.t, total()); // 끝(마지막 프레임 다음)까지 — 거기서 E·붙여 넣기는 뒤에 잇는다(D-136)
     $('seqInfo').textContent = `${Q.clips.length}개 · ${tc(total())}`;
-    $('exportBtn').disabled = !Q.clips.length;
+    window.xqRefresh?.(); // 내보내기 창이 열려 있으면 지금 구간·단추를 다시 그린다
     window.binOnTimeline?.();
     if (SK.results) renderShake();
     draw();
@@ -167,10 +167,10 @@
   const forServer = (clips) => clips.map((c) => ({ name: c.name, ...(c.key && { key: c.key }), kind: c.kind, in: c.in, out: c.out, restored: c.restored, ...(c.chOff?.length && { chOff: c.chOff }) }));
   window.seqBuild = () => api('/api/sequence/build', { clips: forServer(Q.clips), tracks: T });
   // 구간 내보내기(D-154, export_queue.js): 지금 In~Out(없으면 전체)의 위치, 그 구간의 클립·트랙 상태 사본
-  window.seqRange = () => { const r = O.ioSpan(Q.clips, Q.tIn, Q.tOut); return { total: total(), hasIO: Q.tIn != null || Q.tOut != null, in: r?.[0] ?? null, out: r?.[1] ?? null }; };
+  window.seqRange = () => { const r = O.ioSpan(Q.clips, Q.tIn, Q.tOut); return { total: total(), hasIO: Q.tIn != null || Q.tOut != null, both: Q.tIn != null && Q.tOut != null, in: r?.[0] ?? null, out: r?.[1] ?? null }; };
   window.seqSnapshot = (a, b) => ({ range: { in: a, out: b }, clips: forServer(O.sliceRange(Q.clips, a, b)), tracks: JSON.parse(JSON.stringify(T)) });
   window.seqTc = tc;
-  window.seqMsg = (text) => msg(text);
+  window.seqMsg = (text, ms) => msg(text, ms);
   window.seqStop = () => stopPlay();
   // 목록의 구간을 타임라인 In~Out으로 다시 잡고 그 처음으로
   window.seqShowRange = (a, b) => { Q.tIn = a; Q.tOut = b; saveIO(); goTl(a); };
@@ -190,8 +190,9 @@
     draw();
   };
   const noteMissing = () => {
-    const el = $('exStatus'), n = Q.clips.filter(linkBad).length, was = el.dataset.missing === el.textContent;
-    if (n) { el.textContent = el.dataset.missing = `타임라인의 클립 ${n}개가 연결되어 있지 않습니다(붉은색). 카드나 드라이브를 다시 꽂으면 저절로 이어집니다.`; } else if (was && el.textContent) { el.textContent = ''; delete el.dataset.missing; }
+    // 내보내기 창의 지금 구간 아래에 알린다(D-169)
+    const n = Q.clips.filter(linkBad).length;
+    $('exqMissing').textContent = n ? `타임라인의 클립 ${n}개가 연결되어 있지 않습니다(붉은색). 카드나 드라이브를 다시 꽂으면 저절로 이어집니다.` : '';
   };
 
   // ---------------------------------------------------------------- 클립 연결 상태(D-163)
@@ -1044,7 +1045,7 @@
   $('seqOrig').onclick = originalSel;
   $('seqRestore').onclick = () => {
     const name = window.seqSelectedShot() || at(Q.t)?.clip.name;
-    if (!name) return ($('exStatus').textContent = '복구할 클립을 타임라인에서 고르세요.');
+    if (!name) return msg('복구할 클립을 타임라인에서 고르세요.');
     window.openShotForRestore(name);
   };
 

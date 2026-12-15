@@ -106,9 +106,9 @@ test('LAYOUT-7 화면 스크립트가 찾는 고정 ID가 index.html에 모두 �
     for (const m of src.matchAll(/\$\('([A-Za-z0-9_]+)'\)/g)) if (!set.has(m[1]) && !made.has(m[1]) && !dynamic.test(m[1])) missing.push(`${f}: ${m[1]}`);
   }
   assert.deepEqual([...new Set(missing)], []);
-  // 한 화면(D-126): 파일 서랍 · 가운데 모니터 · 오른쪽 카드 · 아래 타임라인, 내보내기는 덮개 화면.
+  // 한 화면(D-126): 파일 서랍 · 가운데 모니터 · 오른쪽 카드 · 아래 타임라인, 내보내기는 창(D-169).
   // 작업 흐름은 편집 · 복구 둘(가져오기 모드 없음), 복구 카드는 음성 복구 · 흔들림 보정 둘뿐
-  for (const id of ['modeSeg', 'drawerBtn', 'gMon', 'gSide', 'wsExport', 'exportOpen', 'exportBack', 'pSource', 'pMonitor', 'pTools', 'pMeter', 'pFx', 'pPalette', 'pBin', 'legacyFx', 'goRender', 'selRestore']) assert.ok(set.has(id), id);
+  for (const id of ['modeSeg', 'drawerBtn', 'gMon', 'gSide', 'exqDlg', 'exqListDlg', 'exqListOpen', 'exportOpen', 'pSource', 'pMonitor', 'pTools', 'pMeter', 'pFx', 'pPalette', 'pBin', 'legacyFx', 'goRender', 'selRestore']) assert.ok(set.has(id), id);
   assert.match(html, /data-m="edit"[\s\S]*data-m="restore"/);
   assert.doesNotMatch(html, /data-m="import"/);
   const fxTabs = [...html.matchAll(/<button[^>]*data-t="([a-z]+)"/g)].map((m) => m[1]);
@@ -119,17 +119,17 @@ test('LAYOUT-7 화면 스크립트가 찾는 고정 ID가 index.html에 모두 �
 test('LAYOUT-6 패널 크기(D-163): 되읽기, 범위 밖은 기본값, 끌기 한계, 화면의 손잡이와 이름이 같다', () => {
   const raw = plain(LS.defaults());
   assert.equal(raw.sizes.side, 340);
-  Object.assign(raw.sizes, { side: 500, bot: 99, tree: '40', xl: 38, xc: 60 });
+  Object.assign(raw.sizes, { side: 500, bot: 99, tree: '40', xl: 38, xc: 60 }); // xl·xc = 없어진 내보내기 화면의 칸(D-169) → 읽지 않음
   const { layout, issues } = LS.validate(raw);
   assert.deepEqual([layout.sizes.side, layout.sizes.bot, layout.sizes.tree], [500, 36, 38]);
-  assert.deepEqual([layout.sizes.xl, layout.sizes.xc], [18, 43], '오른쪽 칸이 사라지는 조합은 둘 다 기본값');
-  assert.equal(issues.length, 3);
+  assert.deepEqual([layout.sizes.xl, layout.sizes.xc], [undefined, undefined], '예전 저장값의 xl·xc는 버린다');
+  assert.equal(issues.length, 2);
   const old = plain(LS.defaults()); // 예전 저장값(sizes 없음)
   delete old.sizes;
   assert.deepEqual(plain(LS.validate(old)), { layout: plain(LS.defaults()), issues: [] });
   assert.equal(LS.clampSize('bot', 5), 18);
   assert.equal(LS.clampSize('drawer', 5000), 900);
-  assert.equal(LS.clampSize('xl', 40, { xc: 60 }), 20);
+  assert.equal(LS.clampSize('xl', 20), null);
   assert.equal(LS.clampSize('nope', 1), null);
   assert.equal(LS.clampSize('bot', NaN), null);
   const html = fs.readFileSync(new URL('../app/public/index.html', import.meta.url), 'utf8');

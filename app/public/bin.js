@@ -459,52 +459,16 @@
   $('pfDelete').onclick = () => { const p = curPreset(); if (p && !p.builtin && confirm(`프리셋 '${p.name}'을 지울까요?`)) presetAction(() => api('/api/presets/delete', { id: p.id }), '지웠습니다. 기본 프리셋을 씁니다.'); };
   api('/api/presets').then(showPresets).catch((e) => ($('presetDesc').textContent = e.message));
 
-  // ---------------- 타임라인 MPEG-2 출력 (Shotcut 정렬본)
-  async function doExport(overwrite) {
-    try {
-      // 지금 화면 타임라인으로 MLT를 만든 뒤 출력(원본 해상도·채널 배치는 샷별 규칙)
-    if (window.seqHasClips?.()) await window.seqBuild();
-    rememberPhrase();
-    $('exVerify').innerHTML = '';
-    const r = await api('/api/export', { filename: fileBase(), outDir: $('outDir').value, overwrite, presetId: P.selected });
-      $('exportBtn').disabled = true;
-      $('xCancelBtn').style.display = '';
-      $('exProgress').style.display = '';
-      status($('exStatus'), r.savedInShotcut ? '출력 중…' : '출력 중… (Shotcut에서 저장하지 않은 자동 정렬 상태 그대로 출력합니다)');
-      poll();
-    } catch (e) {
-      if (e.code === 'EXISTS') { if (confirm(`같은 이름의 파일이 있습니다. 덮어쓸까요?\n${e.target}`)) doExport(true); }
-      else status($('exStatus'), e.message, 'err');
-    }
-  }
-  $('exportBtn').onclick = () => doExport(false);
+  // 타임라인 출력은 내보내기 창(export_queue.js)의 바로 내보내기·목록이 한다(D-169). 여기서는 서버 출력 작업 상태만 기억한다
   let lastExport = null;
   window.binExportRunning = () => (!!lastExport && !lastExport.finished) || !!window.xqRunning?.();
   window.binUpdateExport = (ex) => updateExport(ex);
   // 취재기자·풀취재는 출력마다 새로 정한다
   const clearCredit = () => { $('reporter').value = ''; $('pool').checked = false; renderName(); };
   window.binExportDone = () => { clearCredit(); renderExportSummary(); };
-  $('xCancelBtn').onclick = () => api('/api/export/cancel', {});
-  function updateExport(ex) {
-    lastExport = ex;
-    renderTimelineJob(ex);
-    if (ex.origin !== 'timeline') return; // 복구 결과 정제본 출력은 복구 쪽(restore.js)이, 구간 내보내기는 export_queue.js가 보인다
-    $('exProgress').firstElementChild.style.width = `${ex.percent}%`;
-    if (!ex.finished) { status($('exStatus'), ex.phase === 'verify' ? '출력 파일 검증 중(ffprobe)…' : ex.phase === 'finalize' ? '마무리 중(오디오 트랙·타임코드)…' : ex.phase === 'report' ? '보고서·출력 SHA-256…' : `출력 중… ${ex.percent}% · ${etaText(ex.remaining_ms)}`); return; }
-    $('exportBtn').disabled = !window.seqHasClips?.();
-    $('xCancelBtn').style.display = 'none';
-    $('exProgress').style.display = 'none';
-    if (ex.ok) {
-      clearCredit();
-      $('exStatus').className = 'status ok';
-      $('exStatus').innerHTML = `완료 (${Math.round(ex.seconds)}초${ex.renderer === 'ffmpeg' ? '' : ' · 예전 방식(melt)'}) · <span class="mono">${esc(ex.target)}</span> <a href="#" id="openOut" style="color:var(--hot-text)">폴더 열기</a>`;
-      $('openOut').onclick = (e) => { e.preventDefault(); api('/api/reveal', { path: ex.target }); };
-      if (ex.sha256 === 'pending') $('exStatus').insertAdjacentHTML('beforeend', ' <span class="faint">· 출력 SHA-256은 뒤에서 계산해 보고서에 적습니다</span>');
-      showVerify(ex);
-    } else status($('exStatus'), '출력 실패 또는 중지됨. 로그는 서버 창을 확인하세요.', 'err');
-  }
+  function updateExport(ex) { lastExport = ex; }
 
-  // ---------------- 내보내기 화면: 타임라인 출력 요약(실제 프리셋 값·타임라인·출력 경로 상태) · 작업 상태
+  // ---------------- 내보내기 창: 타임라인 출력 요약(실제 프리셋 값·타임라인·출력 경로 상태)
   const SCAN = { tff: '인터레이스 TFF(위 필드 먼저)', bff: '인터레이스 BFF(아래 필드 먼저)', progressive: '프로그레시브 — 인터레이스 원본은 melt가 디인터레이스' };
   let xPath = { key: null, v: null };
   function renderExportSummary() {
@@ -533,17 +497,8 @@
   }
   window.binRenderExportSummary = renderExportSummary;
   for (const id of ['dateOn', 'phrase', 'content', 'outDir', 'reporter', 'camera', 'pool']) $(id).addEventListener('input', renderExportSummary);
-  function renderTimelineJob(ex) {
-    const el = $('xJobTimeline');
-    if (!ex) { el.innerHTML = '<b>타임라인 출력</b><span class="faint">실행 중 아님</span>'; return; }
-    const phase = ex.phase === 'verify' ? '출력 검증(ffprobe, 최종 이름 전)' : ex.phase === 'finalize' ? '마무리(오디오 트랙·타임코드, 영상 다시 인코드 안 함)' : ex.phase === 'report' ? '보고서·SHA-256' : 'MPEG-2 인코드';
-    if (ex.origin === 'restore') { el.innerHTML = `<b>타임라인 출력</b><span class="faint">${ex.finished ? '실행 중 아님' : '복구 결과 출력 중 — 끝난 뒤 출력할 수 있습니다'}</span>`; return; }
-    if (ex.origin === 'range') { el.innerHTML = `<b>타임라인 출력</b><span class="faint">${window.xqRunning?.() ? '구간 내보내기 중 — 끝난 뒤 출력할 수 있습니다' : '실행 중 아님'}</span>`; return; }
-    el.innerHTML = `<b>타임라인 출력</b>${!ex.finished ? `${esc(phase)} ${ex.percent ?? 0}% · ${etaText(ex.remaining_ms)}` : ex.ok ? `<span class="badge ok">완료</span> ${Math.round(ex.seconds)}초` : '<span class="badge bad">실패 또는 중지</span>'}`;
-  }
 
   // 출력 검증 결과: 프리셋과 다른 항목은 빨간색, 읽지 못한 항목은 흐리게
-  function showVerify(ex) { $('exVerify').innerHTML = verifyHtml(ex); }
   window.binVerifyHtml = (ex) => verifyHtml(ex);
   function verifyHtml(ex) {
     const v = ex.verify;

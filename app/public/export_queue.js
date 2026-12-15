@@ -1,4 +1,5 @@
-// 구간 내보내기 창(F11, D-154) — EDIUS처럼 타임라인 In~Out을 바로 내보내거나, 여러 구간을 목록에 모아 순서대로 파일 하나씩 내보낸다.
+// 내보내기 창(내보내기 단추 · F11 · Alt+3, D-154 → D-169) — EDIUS처럼 타임라인 In~Out을 바로 내보내거나, 목록에 추가한다(추가하면 창이 닫힌다).
+// 모은 구간은 머리줄의 '내보내기 목록' 창에서 '모두 내보내기'로 순서대로 파일 하나씩 내보낸다.
 // 목록의 구간은 추가할 때의 타임라인(잘린 클립·트랙 상태)을 담아 둔다: 그 뒤에 편집해도 처음 정한 대로 나간다(달라졌으면 알리고 '지금 것으로' 바꿀 수 있음).
 // 실제 출력은 서버(/api/export/batch)가 하나씩 하고, 여기서는 진행만 읽는다 — 창을 닫고 편집을 계속해도 된다.
 (() => {
@@ -13,7 +14,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const clean = (s) => String(s).replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim(); // 서버 sanitizeName과 같은 규칙
   const KEY = 'nrs.exqueue';
-  const dlg = $('exqDlg');
+  const dlg = $('exqDlg'), ldlg = $('exqListDlg'); // 내보내기 창 · 내보내기 목록 창
   // 구간 하나: { id, name, range: { in, out }, clips, tracks, status: waiting | running | done | failed | cancelled, error, target, seconds, verify }
   let items = (() => { try { const v = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(v) ? v : []; } catch { return []; } })();
   let batch = null, job = null, starting = false, polling = false, seq = 0;
@@ -23,7 +24,7 @@
   const left = () => items.filter((it) => it.status !== 'done');
   const frames = (it) => it.range.out - it.range.in + 1;
   const tc = (f) => window.seqTc(f);
-  const say = (text, cls = '') => { const el = $('exqStatus'); el.textContent = text; el.className = `status ${cls}`; };
+  const say = (text, cls = '') => { for (const el of [$('exqStatus'), $('exqListStatus')]) { el.textContent = text; el.className = `status ${cls}`; } };
   const snapKey = (s) => JSON.stringify([s.range, s.clips, s.tracks]);
   const changedSince = (it) => snapKey(window.seqSnapshot(it.range.in, it.range.out)) !== snapKey(it);
 
@@ -34,7 +35,8 @@
     for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base}_${n}`;
     return name;
   }
-  const nowRange = () => { const r = window.seqRange(); return r.in == null ? null : r; };
+  // In·Out을 둘 다 잡은 구간만 내보낸다(D-170): 안 잡았으면 전체를 내보내지 않는다
+  const nowRange = () => { const r = window.seqRange(); return r.in == null || !r.both ? null : r; };
   // 지금 구간이 그대로 목록에서 기다리고 있으면 그것
   function queuedNow() {
     const r = nowRange();
@@ -55,16 +57,12 @@
   function renderNow() {
     const all = window.seqRange(), r = nowRange(), t = window.binExportTarget();
     $('exqNow').innerHTML = !all.total ? '<span class="warn">타임라인에 클립이 없습니다.</span>'
+      : !all.both ? '<span class="warn">In·Out을 잡아야 내보낼 수 있습니다.</span>'
       : !r ? '<span class="warn">In·Out이 타임라인 밖에 있습니다. X로 지우고 다시 잡으세요.</span>'
-      : `<b class="mono">${tc(r.in)} ~ ${tc(r.out)}</b> <span class="muted">길이 ${tc(r.out - r.in + 1)}${all.hasIO ? '' : ' · In·Out을 잡지 않아 타임라인 전체입니다'}</span>`;
-    $('exqContent').value = $('content').value;
-    $('exqReporter').value = $('reporter').value;
-    $('exqPool').checked = $('pool').checked;
-    $('exqReporter').disabled = $('pool').checked;
-    const q = queuedNow();
-    $('exqName').textContent = `${q ? q.name : freeName(clean(t.filename))}.mxf`;
-    $('exqDir').textContent = t.outDir || '아직 고르지 않음';
-    $('exqPreset').textContent = t.preset?.name || '—';
+      : `<b class="mono">${tc(r.in)} ~ ${tc(r.out)}</b> <span class="muted">길이 ${tc(r.out - r.in + 1)}</span>`;
+    const q = queuedNow(), base = clean(t.filename), name = q ? q.name : freeName(base);
+    const going = q && running() && batch?.items.some((x) => x.id === q.id); // 바로 내보내기로 지금 나가는 중
+    $('exqNameNote').textContent = going ? '' : q ? `이 구간은 이미 내보내기 목록에 있습니다(${q.name}.mxf).` : name !== base ? `목록에 같은 이름이 있어 ${name}.mxf로 내보냅니다.` : '';
     $('exqOnce').disabled = !r || running();
     $('exqAdd').disabled = !r || !!q;
     $('exqAdd').textContent = q ? '목록에 있음' : '목록에 추가';
@@ -97,7 +95,7 @@
           <div class="small"><span class="mono">${tc(it.range.in)} ~ ${tc(it.range.out)}</span> <span class="muted">(${tc(frames(it))} · 클립 ${it.clips.length}개)</span> · <span data-state>${stateHtml(it)}</span></div>
           ${stale ? '<div class="small warn">추가한 뒤 타임라인이 바뀌었습니다. 추가할 때 모습으로 나갑니다. <button class="btn small" data-fresh title="같은 In~Out 위치를 지금 타임라인으로 다시 담습니다">지금 것으로 바꾸기</button></div>' : ''}
         </div></div>`;
-    }).join('') || '<div class="hint">아직 없습니다. 구간을 잡고(I · O) F11 → 목록에 추가를 되풀이한 뒤 한꺼번에 내보내세요.</div>';
+    }).join('') || '<div class="hint">아직 없습니다. 구간을 잡고(I · O) F11(또는 내보내기) → 목록에 추가를 되풀이한 뒤, 여기서 모두 내보내기를 누르세요.</div>';
     renderState();
   }
   // 진행만 바뀔 때(이름을 고치는 중인 글 칸을 다시 만들지 않는다)
@@ -116,9 +114,16 @@
     const n = b?.items.length || 1, done = b ? b.items.filter((x) => !['waiting', 'running'].includes(x.status)).length : 0;
     $('exqEta').textContent = !busy || !b || b.phase === 'prepare' ? '' : `${n > 1 ? `전체 ${n}개 중 ${done}개 끝남 · ` : ''}${etaText(b.remaining_ms)}`;
     $('exqBar').firstElementChild.style.width = `${((done + pct() / 100) / n) * 100}%`;
+    // 내보내기 창에도 같은 진행(바로 내보내기를 누른 뒤 창을 닫지 않았을 때)
+    $('exqBarNow').style.display = $('exqBar').style.display;
+    $('exqBarNow').firstElementChild.style.width = $('exqBar').firstElementChild.style.width;
+    $('exqEtaNow').textContent = $('exqEta').textContent;
+    $('exqStopNow').style.display = $('exqStop').style.display;
+    $('exqListCnt').textContent = wait.length || '';
     $('exportOpen').textContent = starting ? '내보내기 준비 중' : busy && b ? `내보내기 ${Math.min(n, b.index + 1)}/${n} · ${pct()}%${b.phase === 'prepare' ? '' : ` · ${etaText(b.remaining_ms)}`}` : '내보내기';
   }
-  const render = () => { if (dlg.open) { renderNow(); renderList(); } else renderState(); };
+  const render = () => { if (dlg.open) renderNow(); if (ldlg.open) renderList(); else renderState(); };
+  window.xqRefresh = () => { if (dlg.open) renderNow(); renderState(); };
 
   // ---------------------------------------------------------------- 출력
   // 서버 작업 상태를 목록에 옮긴다
@@ -148,7 +153,7 @@
           const changed = sync(p);
           if (p.exportJob) window.binUpdateExport?.(p.exportJob);
           if (!batch || batch.finished) break;
-          if (changed && dlg.open) renderList(); else renderState();
+          if (changed && ldlg.open) renderList(); else renderState();
         }
         await new Promise((r) => setTimeout(r, 600));
       }
@@ -159,9 +164,9 @@
     if (batch) {
       const n = batch.items.length, ok = batch.items.filter((x) => x.status === 'done').length, bad = batch.items.filter((x) => x.status === 'failed').length;
       const odd = batch.items.filter((x) => x.status === 'done' && !x.verify?.ok).length;
-      const text = batch.cancelled ? `내보내기를 멈췄습니다. 끝난 파일 ${ok}개는 그대로 있습니다.` : bad ? `${n}개 중 ${bad}개가 실패했습니다. 목록에서 이유를 확인하세요.` : `${n}개를 모두 내보냈습니다 (${Math.round(batch.seconds)}초).${odd ? ` 검증을 다 통과하지 못한 파일 ${odd}개는 보고서를 확인하세요.` : ''}`;
+      const text = batch.cancelled ? `내보내기를 멈췄습니다. 끝난 파일 ${ok}개는 그대로 있습니다.` : bad ? `${n}개 중 ${bad}개가 실패했습니다. 목록에서 이유를 확인하세요.` : `${n === 1 ? `내보냈습니다 (${Math.round(batch.seconds)}초): ${String(batch.items[0].target || '').split(/[\\/]/).pop()}` : `${n}개를 모두 내보냈습니다 (${Math.round(batch.seconds)}초).`}${odd ? ` 검증을 다 통과하지 못한 파일 ${odd}개는 보고서를 확인하세요.` : ''}`;
       say(text, bad || odd ? 'err' : batch.cancelled ? '' : 'ok');
-      if (!dlg.open) window.seqMsg?.(text);
+      if (!dlg.open && !ldlg.open) window.seqMsg?.(text);
       if (ok === n) window.binExportDone?.(); // 취재기자는 출력마다 새로 입력
     }
     render();
@@ -189,33 +194,53 @@
   }
 
   // ---------------------------------------------------------------- 조작
-  window.openExportDialog = () => {
-    if (dlg.open) return;
+  // x: 'timeline' | 'restore'. 주지 않으면 지금 화면을 따른다(복구 화면이면 그 클립의 복구 렌더)
+  window.openExportDialog = (x) => {
+    if (document.querySelector('dialog[open]')) return;
+    const target = x || (window.getMode?.() === 'restore' && window.hasRestoreProject?.() ? 'restore' : 'timeline');
+    if (target === 'timeline' && !nowRange()) return; // In·Out이 없으면 알림 없이 아무 반응도 하지 않는다(D-170)
     window.seqStop?.();
     if (!running()) say('');
+    window.setXTarget?.(target);
     dlg.showModal();
     render();
-    $('exqContent').focus();
-    $('exqContent').select();
+    $('content').focus();
+    $('content').select();
+  };
+  const openList = () => {
+    if (document.querySelector('dialog[open]')) return;
+    window.seqStop?.();
+    if (!running()) say('');
+    ldlg.showModal();
+    render();
   };
   $('exqClose').onclick = () => dlg.close();
+  $('exqListClose').onclick = () => ldlg.close();
+  $('exqListOpen').onclick = openList;
   // Esc로 닫은 직후에도 포커스가 잠깐 글 칸에 남아 바로 누른 단축키(I·O·X)가 걸러졌다 — 닫기 시작할 때 놓는다
-  const release = () => { if (dlg.contains(document.activeElement)) document.activeElement.blur(); };
-  dlg.addEventListener('cancel', release);
-  dlg.addEventListener('close', release);
-  $('exqAdd').onclick = () => { const it = addNow(); if (it) { if (!running()) say(`목록에 추가했습니다: ${it.name}.mxf — Esc로 돌아가 다음 구간을 잡거나, 모두 내보내기를 누르세요.`, 'ok'); render(); } };
+  for (const d of [dlg, ldlg]) {
+    const release = () => { if (d.contains(document.activeElement)) document.activeElement.blur(); };
+    d.addEventListener('cancel', release);
+    d.addEventListener('close', release);
+  }
+  // 목록에 추가: 넣고 창을 닫는다 — 다음 구간을 잡아 F11, 다 모으면 '내보내기 목록'에서 모두 내보내기
+  $('exqAdd').onclick = () => {
+    const it = addNow();
+    if (!it) return;
+    dlg.close();
+    window.binRememberPhrase?.();
+    window.seqMsg?.(`내보내기 목록에 추가했습니다: ${it.name}.mxf (목록 ${left().length}개) — 다 모으면 머리줄의 '내보내기 목록'에서 모두 내보내기`, 6000);
+    render();
+  };
   $('exqOnce').onclick = async () => {
     const had = queuedNow(), it = had || addNow();
     if (it && !(await run([it])) && !had) { items = items.filter((x) => x !== it); save(); render(); } // 시작하지 못했으면 목록에 남기지 않는다
   };
   $('exqAll').onclick = () => run(left());
-  $('exqStop').onclick = async () => { say('멈추는 중…'); try { await api('/api/export/cancel', {}); } catch (e) { say(e.message, 'err'); } };
+  $('exqStop').onclick = $('exqStopNow').onclick = async () => { say('멈추는 중…'); try { await api('/api/export/cancel', {}); } catch (e) { say(e.message, 'err'); } };
   $('exqClear').onclick = () => { items = left(); save(); render(); };
-  $('exqPick').onclick = async () => { await window.binPickOutDir(); if (dlg.open) renderNow(); };
-  $('exqRules').onclick = () => { dlg.close(); window.setMode('export'); };
-  // 내용·취재기자·풀취재는 내보내기 화면의 같은 칸과 하나다
-  for (const [a, b] of [['exqContent', 'content'], ['exqReporter', 'reporter']]) $(a).addEventListener('input', () => { $(b).value = $(a).value; $(b).dispatchEvent(new Event('input')); renderNow(); });
-  $('exqPool').addEventListener('input', () => { $('pool').checked = $('exqPool').checked; $('pool').dispatchEvent(new Event('input')); renderNow(); });
+  // 이름 칸을 고치면 '목록에 같은 이름' 알림·단추를 다시
+  for (const id of ['dateOn', 'phrase', 'content', 'reporter', 'camera', 'pool', 'outDir']) $(id).addEventListener('input', () => { if (dlg.open) renderNow(); });
   $('exqList').addEventListener('change', (e) => {
     const it = items.find((x) => x.id === e.target.closest('.exq-row')?.dataset.id);
     if (!it || !e.target.matches('[data-name]')) return;
@@ -231,7 +256,7 @@
     if (!b || !it) return;
     if (b.dataset.del !== undefined) items = items.filter((x) => x !== it);
     else if (b.dataset.open !== undefined) return void api('/api/reveal', { path: it.target }).catch((x) => say(x.message, 'err'));
-    else if (b.dataset.show !== undefined) { dlg.close(); if (window.getMode() !== 'edit') window.setMode('edit'); return window.seqShowRange(it.range.in, it.range.out); }
+    else if (b.dataset.show !== undefined) { ldlg.close(); if (window.getMode() !== 'edit') window.setMode('edit'); return window.seqShowRange(it.range.in, it.range.out); }
     else if (b.dataset.fresh !== undefined) {
       const end = Math.min(it.range.out, window.seqRange().total - 1);
       if (end < it.range.in) return say('지금 타임라인이 이 구간보다 짧습니다. 목록에서 빼고 다시 잡으세요.', 'err');
@@ -240,13 +265,12 @@
     save();
     render();
   });
-  $('xqOpen').onclick = () => window.openExportDialog();
-  // F11: 편집·내보내기 화면에서 이 창, 복구 화면에서는 그 클립의 렌더 화면. 브라우저 전체 화면으로 넘어가지 않게 늘 막는다
+  // F11: 내보내기 창(편집 화면이면 타임라인 In~Out, 복구 화면이면 그 클립의 복구 렌더). 브라우저 전체 화면으로 넘어가지 않게 늘 막는다
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'F11' || e.ctrlKey || e.altKey || e.metaKey) return;
     e.preventDefault();
-    if (e.repeat || document.querySelector('dialog[open]')) return;
-    if (window.getMode() === 'restore') $('goRender').click(); else window.openExportDialog();
+    if (e.repeat) return;
+    window.openExportDialog();
   });
 
   // 시작: 서버에서 아직 도는 출력이 있으면(화면 새로 고침) 이어서 보이고, 아니면 지난번에 끝난 것은 치운다
