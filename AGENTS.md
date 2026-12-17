@@ -2,6 +2,8 @@
 
 **Mandatory source of truth:** read [`DEVELOPMENT_SPEC.md`](./DEVELOPMENT_SPEC.md) completely before modifying code. This project is a Korean-language, offline-first, non-destructive **broadcast news media restoration tool** (audio cleanup, masked exposure, low-light noise reduction, mixed-light white balance, and basic video cuts).
 
+**Current handoff (2026-12-18):** read section A of [`인수인계서.md`](./인수인계서.md) first — current state, user preferences (report to the user in Korean only), commands, release steps and open tasks.
+
 ## Absolute policy: NO GENERATION
 
 Never implement or enable generative audio/video/image features: no TTS, voice cloning, hallucinated missing words, diffusion, inpainting, fake details, face synthesis, frame interpolation, synthetic backgrounds, or new sounds. No reconstruction of content that was never recorded. Only source-conditioned conservative signal processing and AI segmentation/tracking to select existing source regions are allowed. All restoration effects default OFF, original files are immutable, and offline processing is the default. There is no exception for quality improvements.
