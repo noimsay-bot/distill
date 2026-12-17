@@ -15,7 +15,7 @@ static class Install {
   public const string OldExeName = "뉴스 편집기.exe";
   // 시험 설치(NRS_SETUP_TEST_ROOT)는 따로 — 실제로 실행 중인 DISTILL과 섞이지 않게
   public static string MutexName { get { return TestRoot != null ? @"Local\NewsEditor.App.Test" : @"Local\NewsEditor.App"; } }
-  public const string Version = "0.1.9";
+  public const string Version = "0.1.10";
   // 사용자 데이터 폴더(설정·작업 기록·로그) — 제거해도 남는다
   public static string DataDir {
     get {

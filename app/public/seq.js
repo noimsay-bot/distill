@@ -1176,12 +1176,13 @@
     const trims = {};
     for (const p of shakeProps()) if (ids.has(p.c.id)) trims[p.c.id] = { in: p.in, out: p.out };
     const n = Object.keys(trims).length;
-    if (!n) return;
+    if (!n) return 0;
     const before = total();
-    if (!edit('shake-trim', (cl) => O.applyEdgeTrims(cl, trims))) return;
+    if (!edit('shake-trim', (cl) => O.applyEdgeTrims(cl, trims))) return 0;
     if (Q.tIn != null || Q.tOut != null) { Q.tIn = Q.tOut = null; saveIO(); }
     msg(`${n}개 클립의 앞뒤를 잘랐습니다(${secText(before - total())} 줄어듦, 뒤를 당김). Ctrl+Z 한 번에 되돌립니다.`);
     renderShake();
+    return n;
   }
   function takeShake(r) {
     SK.job = r.job; SK.err = '';
@@ -1250,10 +1251,11 @@
   // ---------------------------------------------------------------- SYNC/SK 모음(D-157)
   // 서버가 샷마다 싱크/스케치를 판정하고(길이 20초 이상 + CH1 음성 = 싱크), 스케치는 앞·싱크는 뒤로 옮긴다. 하나라도 판정하지 못하면 옮기지 않는다.
   // In이나 Out을 정해 두었으면 그 안에 통째로 들어온 클립끼리만(D-163) — 판정도 그 클립만 한다
-  async function gatherClips() {
+  // 반환: 모았거나 옮길 것이 없으면 그 결과(gatherKinds), 판정하지 못해 그쳤으면 null(알림은 여기서 띄움) — 오늘 일정 내보내기(D-171)가 쓴다
+  async function gatherClips(onStep) {
     const btn = $('seqGather');
-    if (btn.disabled) return;
-    if (!Q.clips.length) return msg('타임라인에 클립이 없습니다.');
+    if (btn.disabled) return null;
+    if (!Q.clips.length) { msg('타임라인에 클립이 없습니다.'); return null; }
     const label = btn.textContent, kinds = {}, bad = [];
     const rangeNow = () => (Q.tIn == null && Q.tOut == null ? null : O.ioSpan(Q.clips, Q.tIn, Q.tOut) || [0, -1]);
     btn.disabled = true;
@@ -1261,7 +1263,7 @@
       // 재는 동안 클립을 더 넣었으면 그 클립도 판정한 뒤에 모은다
       for (;;) {
         const w = O.wholeClips(Q.clips, rangeNow());
-        if (w.from === w.to) return msg('In~Out 안에 통째로 들어온 클립이 없습니다. 모을 클립을 다 덮게 In·Out을 잡으세요.', 8000);
+        if (w.from === w.to) { msg('In~Out 안에 통째로 들어온 클립이 없습니다. 모을 클립을 다 덮게 In·Out을 잡으세요.', 8000); return null; }
         const names = [...new Set(Q.clips.slice(w.from, w.to).map((c) => c.name))].filter((n) => !kinds[n]), n = names.length;
         if (!n) break;
         let done = 0;
@@ -1270,22 +1272,81 @@
             const name = names.shift();
             try { kinds[name] = (await api('/api/sequence/clip-kind', { name })).kind; } catch (e) { bad.push(`${Q.clips.find((c) => c.name === name)?.label || name}: ${e.message}`); }
             btn.textContent = `판정 중 ${++done}/${n}`;
+            onStep?.(done, n);
           }
         }));
-        if (bad.length) return msg(`클립 ${bad.length}개를 판정하지 못해 옮기지 않았습니다 — ${bad[0]}`, 12000);
+        if (bad.length) { msg(`클립 ${bad.length}개를 판정하지 못해 옮기지 않았습니다 — ${bad[0]}`, 12000); return null; }
       }
       const range = rangeNow(), r = O.gatherKinds(Q.clips, kinds, range), ms = r.part ? 10000 : 4000;
       const count = `${range ? 'In~Out 안: ' : ''}스케치 ${r.sketch}개 · 싱크 ${r.sync}개`, rest = r.part ? ` 경계에 걸친 클립 ${r.part}개는 그대로 두었습니다.` : '';
-      if (!r.moved && r.clips.every((c, i) => c.kind === Q.clips[i].kind)) return msg(`옮길 것이 없습니다(${count}).${rest}`, ms);
+      if (!r.moved && r.clips.every((c, i) => c.kind === Q.clips[i].kind)) { msg(`옮길 것이 없습니다(${count}).${rest}`, ms); return r; }
       stopPlay();
       edit('gather', () => r.clips);
-      if (!r.moved) return msg(`순서는 그대로입니다(${count}).${rest}`, ms);
+      if (!r.moved) { msg(`순서는 그대로입니다(${count}).${rest}`, ms); return r; }
       // In~Out은 그대로 둔다 — 그 안의 클립끼리만 바꿔 구간이 같다(D-163). 커서는 싱크가 시작하는 곳에(자리가 바뀌었으면 싱크가 있다)
       goTl(r.at);
       msg(`${count} — 모았습니다.${rest} Ctrl+Z 한 번에 되돌립니다.`, 10000);
+      return r;
     } finally { btn.disabled = false; btn.textContent = label; }
   }
-  $('seqGather').onclick = gatherClips;
+  $('seqGather').onclick = () => gatherClips();
+
+  // ---------------------------------------------------------------- 오늘 일정 내보내기(D-171)
+  // 카드에서 오늘(이 PC 날짜) 찍은 클립만 촬영 순서대로 타임라인에 올리고(있던 클립은 확인 뒤 바꿈) → 앞뒤 흔들림을 찾아 제안을 모두 수락 →
+  // SYNC/SK 모음 → In·Out을 타임라인 전체로 잡고 내보내기 창을 띄운다. 내보내기는 창에서 사용자가 누른다.
+  // 단계마다 되돌리기 하나(올리기·흔들림 자르기·모음 = Ctrl+Z 세 번). 원본은 읽기만 한다
+  const dayText = (d) => { const m = String(d || '').match(/^\d+-(\d+)-(\d+)$/); return m ? `${Number(m[1])}월 ${Number(m[2])}일` : String(d || ''); };
+  // 흔들림 찾기를 타임라인 모든 클립에 돌리고 끝날 때까지 기다린다(팔레트에도 진행이 보인다). 반환: 마지막 작업 상태
+  async function shakeAllClips(onJob) {
+    SK.names = [...new Set(Q.clips.map((c) => c.name))];
+    SK.results = null; SK.rejected.clear(); SK.unchecked.clear(); SK.err = '';
+    clearTimeout(SK.poll);
+    let r = await api('/api/sequence/edge-shake/start', { names: SK.names, options: SK.opts });
+    takeShake(r);
+    while (r.job && !r.job.finished) {
+      onJob(r.job);
+      await new Promise((ok) => setTimeout(ok, 700));
+      r = await api('/api/sequence/edge-shake/state', { names: SK.names, options: SK.opts });
+      takeShake(r);
+    }
+    return r.job || { finished: true, failed: 0 };
+  }
+  async function todayExport() {
+    const btn = $('seqToday');
+    if (btn.disabled) return;
+    if (SK.job && !SK.job.finished) return msg('앞뒤 흔들림 찾기가 아직 돌고 있습니다. 끝나거나 멈춘 뒤 다시 누르세요.', 6000);
+    const label = btn.textContent;
+    btn.disabled = true;
+    try {
+      btn.textContent = '오늘 클립 찾는 중…';
+      const t = await window.binTodayShots();
+      if (!t.shots.length) return msg(`오늘(${dayText(t.day)}) 찍은 클립이 카드에 없습니다.${t.latest ? ` 이 카드의 마지막 촬영일은 ${dayText(t.latest)}입니다.` : ''}`, 10000);
+      if (Q.clips.length && !confirm(`타임라인의 클립 ${Q.clips.length}개를 오늘(${dayText(t.day)}) 찍은 클립 ${t.shots.length}개로 바꿉니다.\n(Ctrl+Z로 되돌릴 수 있습니다)`)) return;
+      if (window.getMode?.() === 'restore') window.setMode('edit');
+      stopPlay();
+      edit('today', () => t.shots.map((shot) => ({ id: nextId++, name: shot.name, kind: window.binKindOf?.(shot) || 'sketch', in: 0, out: shot.frames - 1, label: shot.label, frames: shot.frames })));
+      Q.tIn = Q.tOut = null; saveIO();
+      Q.t = 0; draw();
+      // 1) 앞뒤 흔들림: 찾은 제안을 모두 수락(짧아지는 클립 포함 — 흔들림 팔레트의 '체크한 것 모두 수락'과 같다)
+      palTab('shake');
+      const job = await shakeAllClips((j) => { btn.textContent = `흔들림 찾는 중 ${j.done}/${j.total}`; });
+      if (job.cancelled) return msg(`흔들림 찾기를 멈춰 여기서 그쳤습니다. 타임라인에는 오늘 클립 ${t.shots.length}개가 올라가 있습니다.`, 10000);
+      const cut = acceptShake(new Set(shakeProps().map((p) => p.c.id)));
+      const failed = Object.values(SK.results || {}).filter((x) => x.error).length;
+      // 2) SYNC/SK 모음(판정하지 못한 클립이 있으면 알림을 남기고 그친다)
+      btn.textContent = '싱크·스케치 판정 중…';
+      const g = await gatherClips((d, n) => { btn.textContent = `싱크·스케치 판정 ${d}/${n}`; });
+      if (!g) return;
+      // 3) 타임라인 전체를 In~Out으로 잡고 내보내기 창
+      Q.tIn = 0; Q.tOut = total() - 1; saveIO();
+      goTl(0);
+      draw();
+      msg(`오늘(${dayText(t.day)}) 클립 ${t.shots.length}개 · 앞뒤 흔들림 자른 클립 ${cut}개${failed ? ` · 흔들림을 재지 못한 클립 ${failed}개(그대로 둠)` : ''} · 스케치 ${g.sketch}개 → 싱크 ${g.sync}개 · 길이 ${tc(total())}. 단계마다 Ctrl+Z로 되돌립니다.`, 60000);
+      window.openExportDialog?.('timeline');
+    } catch (e) { msg(`오늘 일정 내보내기를 하지 못했습니다: ${e.message}`, 12000); }
+    finally { btn.disabled = false; btn.textContent = label; }
+  }
+  $('seqToday').onclick = todayExport;
 
   // 소스 모니터의 I~O를 타임라인에 놓을 클립으로
   function srcItems() {

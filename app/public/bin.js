@@ -238,6 +238,20 @@
     return p;
   }
   window.binEnsure = (keys) => binEnsure(keys);
+  // 오늘 일정 내보내기(D-171, seq.js): 지금 보는 폴더가 P2 카드면 그 카드, 아니면 카드 폴더 설정(꽂힌 카드)에서
+  // 촬영 날짜(이 PC 날짜로 바꾼 것)가 오늘인 클립만 촬영 순서대로 빈에 넣어 돌려준다. 카드는 읽기만 한다
+  window.binTodayShots = async (now = new Date()) => {
+    let v = TR.view?.p2 ? TR.view : null;
+    if (!v && B.settings.contentsDir) {
+      const w = await api('/api/browse', { dir: B.settings.contentsDir }).catch(() => null);
+      if (w?.p2) v = w;
+    }
+    if (!v) throw new Error('P2 카드를 찾지 못했습니다. 카드를 꽂고 파일 서랍에서 카드 폴더를 여세요.');
+    const day = window.SeqOps.localDay(now), r = window.SeqOps.clipsOfDay(v.clips.filter((c) => c.source === 'p2'), day);
+    const shots = r.clips.length ? await binEnsure(r.clips.map((c) => c.key), v.dir) : [];
+    if (shots.length) markClips();
+    return { shots, day, latest: r.latest, dir: v.dir };
+  };
   // 화면 순서대로
   const pickedInOrder = () => TR.view ? TR.view.clips.filter((c) => TR.picked.has(c.key)).map((c) => c.key) : [];
   // 고른 클립 보내기: 어느 화면에서든 편집 타임라인(끝 또는 index 자리)으로 — 복구는 타임라인에서 클립을 지정해서만 연다(D-135)

@@ -218,5 +218,24 @@ window.SeqOps = (() => {
     for (let i = i0; i < i1; i++) if (peaks[i] > v) v = peaks[i];
     return v;
   }
-  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims, clipsInSpan, deleteSelection, ioSpan, sliceRange, wholeClips, gatherKinds, audioRows, rowHeights, peakIn };
+  // 오늘 일정 내보내기(D-171): 촬영 시각(P2 클립 XML의 Shoot/StartDate — 카메라가 UTC로 적는다)을 이 PC의 날짜로 바꾼 'YYYY-MM-DD'. 읽지 못하면 null
+  function localDay(when) {
+    const d = when instanceof Date ? when : new Date(when || NaN);
+    if (isNaN(d)) return null;
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+  // 클립 목록에서 그날(이 PC 날짜) 찍은 것만, 받은 순서 그대로. latest = 목록에서 가장 늦은 촬영 날짜(그날 것이 없을 때 알리려고)
+  function clipsOfDay(clips, day) {
+    const pick = [];
+    let latest = null;
+    for (const c of clips) {
+      const d = localDay(c.shootStart);
+      if (!d) continue;
+      if (!latest || d > latest) latest = d;
+      if (d === day) pick.push(c);
+    }
+    return { clips: pick, latest };
+  }
+  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims, clipsInSpan, deleteSelection, ioSpan, sliceRange, wholeClips, gatherKinds, audioRows, rowHeights, peakIn, localDay, clipsOfDay };
 })();

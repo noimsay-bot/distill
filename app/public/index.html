@@ -238,6 +238,9 @@ body.mode-edit[data-mon="src"] #pMonitor, body.mode-edit:not([data-mon="src"]) #
 #pTools .tbtn.hue-gather { color: #061a33; background: #6ea8fe; border-color: #6ea8fe; font-weight: 700; }
 #pTools .tbtn.hue-gather:hover:not(:disabled) { color: #061a33; background: #93bfff; }
 #pTools .tbtn.hue-gather:disabled { opacity: .75; }
+#pTools .tbtn.hue-today { color: #08240f; background: #5fd38a; border-color: #4cbf77; font-weight: 700; }
+#pTools .tbtn.hue-today:hover:not(:disabled) { color: #08240f; background: #84e2a6; }
+#pTools .tbtn.hue-today:disabled { opacity: .75; }
 /* 안내 글은 도구줄 바로 아래에 띄운다 — 줄 안에 두면 창이 좁을 때 눌려 읽을 수 없었다(D-157) */
 #gBot { position: relative; }
 #seqMsg { position: absolute; z-index: 20; top: 42px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 92%; padding: 5px 12px; border: 1px solid var(--toast-line); border-radius: 6px; background: var(--toast-bg); color: var(--toast-text); pointer-events: none; }
@@ -795,6 +798,7 @@ button:focus-visible, select:focus-visible, input[type=checkbox]:focus-visible, 
           <button class="tbtn only-edit" id="seqKeysBtn" title="EDIUS 단축키 목록">⌨ 단축키</button>
           <button class="tbtn only-edit hue-shake" id="seqShake" title="클립 앞뒤 흔들림 찾기 — 녹화 시작·멈춤 때 흔들린 부분을 잘라 내자고 제안합니다(수락해야 자릅니다)">〰 앞뒤 흔들림</button>
           <button class="tbtn only-edit hue-gather" id="seqGather" title="스케치는 앞으로, 싱크는 뒤로 모읍니다(각각의 순서는 그대로). In·Out을 잡아 두면 그 안에서만 모읍니다. 싱크 = 촬영 길이 20초 이상이고 CH1에 음성이 있는 클립. Ctrl+Z 한 번에 되돌립니다">SYNC/SK 모음</button>
+          <button class="tbtn only-edit hue-today" id="seqToday" title="오늘 찍은 클립만 내보내기 창까지 한 번에: 카드에서 오늘(이 PC 날짜) 찍은 클립을 촬영 순서대로 타임라인에 올리고(있던 클립은 묻고 바꿈) → 앞뒤 흔들림을 찾아 모두 자르고 → 스케치는 앞·싱크는 뒤로 모은 뒤 → 타임라인 전체를 In·Out으로 잡아 내보내기 창을 띄웁니다. 단계마다 Ctrl+Z로 되돌립니다">📅 오늘 일정 내보내기</button>
           <button class="tbtn only-edit" id="seqMonQ" title="모니터 화질: 카메라 프록시(가벼움) / 원본(P2 카드 원본 AVC-Intra를 다시 압축하지 않고 그대로 — 선명하고 어느 프레임이든 바로 보임)">화질: 프록시</button>
           <span class="tsep only-edit"></span>
           <button class="tbtn only-edit primary" id="seqRestore" title="선택 클립을 복구 화면에서 열기">✦ 복구 열기</button>
