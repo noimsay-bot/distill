@@ -19,22 +19,29 @@ export const hasVoice = (m) => !!m && m.p95_db >= VOICE_RULE.minP95Db && m.sprea
 // 파일의 첫 음성 스트림 첫 채널을 100ms씩 잰다(흘려 읽음 — 긴 파일도 메모리에 쌓지 않는다). 창이 하나도 없으면 null
 export function measureLevels(ffmpeg, file) {
   return new Promise((resolve, reject) => {
-    const p = spawn(ffmpeg, ['-v', 'error', '-nostdin', '-i', file, '-map', '0:a:0', '-vn', '-af', 'pan=mono|c0=c0', '-ar', String(SR), '-f', 's16le', '-'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    // 표본 48,000개/초를 서버로 보내지 않고 같은 100ms RMS를 FFmpeg에서 잰다.
+    // s16·48kHz 변환 순서와 마지막 불완전 창 제외는 기존 판정과 같다.
+    const filter = `pan=mono|c0=c0,aformat=sample_fmts=s16:sample_rates=${SR},asetnsamples=n=${WIN}:p=0,astats=metadata=1:reset=1:measure_perchannel=RMS_level:measure_overall=Number_of_samples,ametadata=mode=print:file=-`;
+    const p = spawn(ffmpeg, ['-v', 'error', '-nostdin', '-i', file, '-map', '0:a:0', '-vn', '-af', filter, '-f', 'null', '-'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const db = [];
-    let sum = 0, n = 0, rest = null, err = '';
-    p.stdout.on('data', (d) => {
-      const b = rest ? Buffer.concat([rest, d]) : d, end = b.length & ~1;
-      for (let i = 0; i < end; i += 2) {
-        const v = b.readInt16LE(i) / 32768;
-        sum += v * v;
-        if (++n === WIN) { db.push(10 * Math.log10(sum / WIN + 1e-20)); sum = 0; n = 0; }
+    let rest = '', rms = null, err = '';
+    const line = (s) => {
+      if (s.startsWith('lavfi.astats.1.RMS_level=')) { const v = s.slice(s.indexOf('=') + 1).trim(); rms = v === '-inf' ? -Infinity : Number(v); }
+      if (s.startsWith('lavfi.astats.Overall.Number_of_samples=')) {
+        if (Number(s.slice(s.indexOf('=') + 1)) === WIN && rms != null && !Number.isNaN(rms)) db.push(Math.max(-200, rms));
+        rms = null;
       }
-      rest = end < b.length ? b.subarray(end) : null;
+    };
+    p.stdout.setEncoding('utf8');
+    p.stdout.on('data', (d) => {
+      const lines = (rest + d).split('\n'); rest = lines.pop();
+      lines.forEach(line);
     });
-    p.stderr.on('data', (d) => { err += d; });
+    p.stderr.on('data', (d) => { err = (err + d).slice(-3000); });
     p.on('error', reject);
     p.on('close', (code) => {
       if (code !== 0) return reject(new Error(`CH1 소리를 읽지 못했습니다(${path.basename(file)}): ${err.trim().slice(0, 200)}`));
+      if (rest) line(rest);
       if (!db.length) return resolve(null);
       db.sort((a, b) => a - b);
       const q = (f) => db[Math.floor(f * (db.length - 1))];
@@ -59,7 +66,10 @@ export function createClipKindService({ getShot, shotDir, ffmpeg, measure = meas
     const stamp = [VERSION, ...files.map(stampOf)].join('#'), cache = path.join(shotDir(shot), 'clip_kind.json');
     try { const j = JSON.parse(fs.readFileSync(cache, 'utf8')); if (j.stamp === stamp) return j.levels; } catch {}
     const out = [];
-    for (const f of files) out.push(await measure(ffmpeg, f));
+    for (const f of files) {
+      out.push(await measure(ffmpeg, f));
+      if (hasVoice(out[out.length - 1])) break; // 한 조각이라도 음성이 있으면 싱크: 나머지를 읽어도 결론은 같다.
+    }
     fs.mkdirSync(path.dirname(cache), { recursive: true });
     fs.writeFileSync(cache, JSON.stringify({ stamp, levels: out }));
     return out;

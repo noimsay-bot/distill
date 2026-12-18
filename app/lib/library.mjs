@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { clipMark, FPS, P2Card } from './p2.mjs';
 import { FFPROBE } from './paths.mjs';
-import { rememberProbe } from './probe_memo.mjs';
+import { recallProbe, rememberProbe } from './probe_memo.mjs';
 
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.mxf', '.mts', '.m2ts', '.avi', '.mkv', '.m4v', '.3gp']);
 const UNSUPPORTED_EXT = { '.insv': 'Insta360 360° 원본입니다. Insta360 Studio에서 MP4로 내보낸 파일을 넣으세요.', '.360': 'GoPro MAX 360° 원본입니다. GoPro Player에서 MP4로 내보낸 파일을 넣으세요.' };
@@ -49,7 +49,7 @@ export function prefetchProbes(dirs, { shallow = false } = {}) {
 export async function prefetchFiles(list) {
   const p2Dir = new Map(); // 카드 안 파일은 카드 XML로 읽으므로 ffprobe가 필요 없다
   const inP2 = (f) => { const d = path.dirname(path.resolve(f)); if (!p2Dir.has(d)) p2Dir.set(d, inCard(d, findP2Contents(d))); return p2Dir.get(d); };
-  const files = list.filter((f) => VIDEO_EXT.has(path.extname(f).toLowerCase()) && !probeCache.has(f) && !inP2(f));
+  const files = [...new Set(list)].filter((f) => VIDEO_EXT.has(path.extname(f).toLowerCase()) && !probeCache.has(f) && !recallProbe(f) && !inP2(f));
   let next = 0;
   const worker = async () => {
     for (let i = next++; i < files.length; i = next++) {
@@ -65,8 +65,10 @@ function probe(file) {
   if (probeCache.has(file)) {
     const v = probeCache.get(file);
     probeCache.delete(file); // 한 번 쓰면 버린다(같은 경로가 나중에 바뀌었을 수 있음)
-    if (v) return v;
+    return v; // 비동기 검사 실패를 동기 검사로 반복해 화면을 멈추지 않는다.
   }
+  const known = recallProbe(file);
+  if (known) return known;
   try {
     const out = execFileSync(FFPROBE, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file], {
       maxBuffer: 1 << 24,

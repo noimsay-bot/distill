@@ -75,17 +75,11 @@
   //   음성만 구간 결과(D-119)는 shift 0(영상은 샷 그대로, 음성을 늦춰 샷 길이로)
   const off = (c) => c?.restored?.shift ?? c?.restored?.range?.in ?? 0;
   const inRange = (c, r) => !r || (c.in >= r.in && c.out < r.out);
-  const total = () => Q.clips.reduce((s, c) => s + len(c), 0);
-  const startOf = (i) => Q.clips.slice(0, i).reduce((s, c) => s + len(c), 0);
-  const at = (t) => {
-    let s = 0;
-    for (let i = 0; i < Q.clips.length; i++) {
-      const L = len(Q.clips[i]);
-      if (t < s + L) return { i, clip: Q.clips[i], local: t - s, start: s };
-      s += L;
-    }
-    return null;
-  };
+  let timing = null;
+  const timeline = () => timing || (timing = O.timelineIndex(Q.clips));
+  const total = () => timeline().total;
+  const startOf = (i) => timeline().startOf(i);
+  const at = (t) => timeline().at(t);
   const historyState = () => JSON.stringify({ clips: Q.clips, tIn: Q.tIn, tOut: Q.tOut, sel: Q.sel, pick: [...Q.pick], pickCh: [...Q.pickCh] });
   function commit(label, before = historyState()) {
     Q.undo.push(before);
@@ -94,6 +88,7 @@
     void label;
   }
   function changed() {
+    timing = null;
     editRevision++;
     relink();
     store.set('nrs.seq', Q.clips);
@@ -392,6 +387,7 @@
     commit('add');
     shots.forEach((shot, k) => Q.clips.splice(index + k, 0, { id: nextId++, name: shot.name, kind: window.binKindOf?.(shot) || 'sketch', in: 0, out: shot.frames - 1, label: shot.label, frames: shot.frames }));
     Q.sel = Q.clips[index + shots.length - 1].id;
+    timing = null;
     Q.t = startOf(index);
     changed();
   };
@@ -947,6 +943,7 @@
           const r = cl.restored?.range;
           if (h.zone === 'trimIn') cl.in = Math.max(r ? r.in : 0, Math.min(c0.out, c0.in + df));
           else cl.out = Math.min((r ? r.out : cl.frames || shotFor(cl)?.frames || c0.out + 1) - 1, Math.max(c0.in, c0.out + df));
+          timing = null;
           moved = true;
           Q.t = startOf(h.i) + (h.zone === 'trimIn' ? 0 : len(cl) - 1);
           showTimelineFrame();

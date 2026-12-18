@@ -6,6 +6,20 @@ window.SeqOps = (() => {
   const len = (c) => c.out - c.in + 1;
   const total = (clips) => clips.reduce((s, c) => s + len(c), 0);
   const startOf = (clips, i) => clips.slice(0, i).reduce((s, c) => s + len(c), 0);
+  // 재생·스크럽 중 길이를 반복해서 합산하지 않고, 편집할 때만 다시 만든다.
+  function timelineIndex(clips) {
+    const starts = new Float64Array(clips.length + 1);
+    for (let i = 0; i < clips.length; i++) starts[i + 1] = starts[i] + len(clips[i]);
+    return {
+      total: starts[clips.length],
+      startOf: (i) => starts[Math.max(0, Math.min(clips.length, i < 0 ? clips.length + i : i))],
+      at(t) {
+        let lo = 0, hi = clips.length;
+        while (lo < hi) { const m = (lo + hi) >>> 1; if (t < starts[m + 1]) hi = m; else lo = m + 1; }
+        return lo < clips.length ? { i: lo, clip: clips[lo], local: t - starts[lo], start: starts[lo] } : null;
+      },
+    };
+  }
   function at(clips, t) {
     let s = 0;
     for (let i = 0; i < clips.length; i++) {
@@ -237,5 +251,5 @@ window.SeqOps = (() => {
     }
     return { clips: pick, latest };
   }
-  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims, clipsInSpan, deleteSelection, ioSpan, sliceRange, wholeClips, gatherKinds, audioRows, rowHeights, peakIn, localDay, clipsOfDay };
+  return { timelineIndex, len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims, clipsInSpan, deleteSelection, ioSpan, sliceRange, wholeClips, gatherKinds, audioRows, rowHeights, peakIn, localDay, clipsOfDay };
 })();

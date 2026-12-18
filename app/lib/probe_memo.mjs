@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const MAX = 4000;
 const memo = new Map(); // 절대 경로 → { stamp, json }
-const stampOf = (file) => { try { const st = fs.statSync(file); return `${st.size}|${st.mtimeMs}`; } catch { return null; } };
+const stampOf = (file) => { try { const st = fs.statSync(file, { bigint: true }); return [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join('|'); } catch { return null; } };
 
 export function rememberProbe(file, json) {
   if (!file || !json) return;
