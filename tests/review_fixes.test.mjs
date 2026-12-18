@@ -223,8 +223,9 @@ test('R3 채널 파일에 바이트가 써진 뒤 취소: 채널 임시 파일·
   const ac = new AbortController();
   let saw = false;
   const watch = setInterval(() => { try { if (fs.statSync(`${base1}.c0`).size > 0) { saw = true; ac.abort(); } } catch {} }, 2);
-  await assert.rejects(decodePcmToChannelFiles(source, base1, { signal: ac.signal }), (e) => e.name === 'AbortError' || e.code === 'CANCELLED');
-  clearInterval(watch);
+  try {
+    await assert.rejects(decodePcmToChannelFiles(source, base1, { signal: ac.signal }), (e) => e.name === 'AbortError' || e.code === 'CANCELLED');
+  } finally { clearInterval(watch); }
   assert.ok(saw, '취소는 채널 파일에 실제 바이트가 생긴 뒤');
   assert.deepEqual(leftovers(dir, 'dec.f32.in.c'), [], '채널 임시 파일 없음(기다리지 않고 바로)');
   assert.deepEqual(await ffmpegUsing(base1), [], '실행 중인 ffmpeg 없음');
@@ -233,16 +234,26 @@ test('R3 채널 파일에 바이트가 써진 뒤 취소: 채널 임시 파일·
   await addSource(p, source);
   enableHighpass(p);
   const out = path.join(dir, 'r3_out.wav');
-  const prefix = `.r3_out.audio${process.pid}.f32.in.c`;
+  // 작업마다 임시 이름이 달라진다. 이 시험만 쓰는 폴더에서 실제 채널 파일을 찾는다.
+  let marker;
   const ac2 = new AbortController();
   saw = false;
-  const watch2 = setInterval(() => { try { if (fs.statSync(path.join(dir, prefix + '0')).size > 0) { saw = true; ac2.abort(); } } catch {} }, 2);
-  await assert.rejects(renderProject(p, out, { signal: ac2.signal }));
-  clearInterval(watch2);
+  const watch2 = setInterval(() => {
+    try {
+      const name = fs.readdirSync(dir).find(n => n.endsWith('.audio.f32.in.c0'));
+      if (name && fs.statSync(path.join(dir, name)).size > 0) {
+        marker = name.slice(0, -1);
+        saw = true;
+        ac2.abort();
+      }
+    } catch {}
+  }, 2);
+  try { await assert.rejects(renderProject(p, out, { signal: ac2.signal })); }
+  finally { clearInterval(watch2); }
   assert.ok(saw);
   assert.equal(fs.existsSync(out), false, '완성 출력 없음');
-  assert.deepEqual(fs.readdirSync(dir).filter((n) => n.startsWith('.r3_out')), [], '렌더 임시 파일 없음');
-  assert.deepEqual(await ffmpegUsing(prefix), []);
+  assert.deepEqual(fs.readdirSync(dir), ['r3_src.wav'], '렌더 임시 파일 없음');
+  assert.deepEqual(await ffmpegUsing(marker), []);
   assert.equal(await sha256File(source), srcSha, '원본 불변');
 });
 

@@ -89,7 +89,7 @@ export function buildInstaller(dest, outFile) {
   try {
     const ps = `Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::CreateFromDirectory('${dest.replace(/'/g, "''")}', '${zip.replace(/'/g, "''")}', [IO.Compression.CompressionLevel]::Optimal, $false)`;
     execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, stdio: 'pipe' });
-    csc(outFile, ['Setup.cs', 'Common.cs'], ['-r:System.IO.Compression.dll', '-r:System.IO.Compression.FileSystem.dll', `-resource:${zip},payload.zip`]);
+    csc(outFile, ['Setup.cs', 'Common.cs'], ['-r:System.Web.Extensions.dll', '-r:System.IO.Compression.dll', '-r:System.IO.Compression.FileSystem.dll', `-resource:${zip},payload.zip`]);
   } finally { fs.rmSync(zip, { force: true }); }
 }
 export const installerName = (version, commit) => `DISTILL Setup ${version}-${commit.slice(0, 7)}.exe`;
@@ -134,7 +134,19 @@ function walk(dir, base = dir) {
   }
   return r.sort();
 }
-const toolVersion = (exe, args) => { try { return execFileSync(exe, args, { encoding: 'utf8', windowsHide: true }).split(/\r?\n/)[0].trim(); } catch { return null; } };
+function toolVersion(exe, args) {
+  try {
+    // Windows 경로로 받은 도구가 텍스트 파일이거나 비어 있으면 실행하지 않는다.
+    // MZ 확인은 버전·라이선스 검사를 대체하지 않는다. 버전을 못 읽으면 기존과 같이 null이다.
+    if (process.platform === 'win32' && path.isAbsolute(exe) && /\.exe$/i.test(exe)) {
+      const header = Buffer.alloc(2);
+      const fd = fs.openSync(exe, 'r');
+      try { fs.readSync(fd, header); } finally { fs.closeSync(fd); }
+      if (header.toString('latin1') !== 'MZ') return null;
+    }
+    return execFileSync(exe, args, { encoding: 'utf8', windowsHide: true }).split(/\r?\n/)[0].trim();
+  } catch { return null; }
+}
 
 // 문제 해결용 실행기(.bat): 포함된 도구만 쓰게 경로를 고정한다(설치된 다른 Shotcut·Node에 기대지 않음). 데이터는 %LOCALAPPDATA%\NewsEditor 그대로.
 // 서버 창(로그)이 보이고 기본 브라우저 탭으로 연다 — 평소에는 'DISTILL.exe'를 쓴다

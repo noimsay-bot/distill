@@ -16,9 +16,9 @@
   const KEY = 'nrs.exqueue';
   const dlg = $('exqDlg'), ldlg = $('exqListDlg'); // 내보내기 창 · 내보내기 목록 창
   // 구간 하나: { id, name, range: { in, out }, clips, tracks, status: waiting | running | done | failed | cancelled, error, target, seconds, verify }
-  let items = (() => { try { const v = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(v) ? v : []; } catch { return []; } })();
+  let items = (() => { try { const v = window.nrsWork ? window.nrsWork.get(KEY, []) : JSON.parse(localStorage.getItem(KEY)); return Array.isArray(v) ? v : []; } catch { return []; } })();
   let batch = null, job = null, starting = false, polling = false, seq = 0;
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch {} window.nrsWork?.touch(KEY); };
+  const save = () => { if (window.nrsWork) return window.nrsWork.touch(KEY, items); localStorage.setItem(KEY, JSON.stringify(items)); };
   const running = () => starting || (!!batch && !batch.finished);
   window.xqRunning = running;
   const left = () => items.filter((it) => it.status !== 'done');
@@ -171,7 +171,7 @@
     }
     render();
   }
-  async function run(list, overwrite = false) {
+  async function run(list, overwrite = false, approval) {
     const t = window.binExportTarget();
     if (!t.outDir) { say('저장 위치를 먼저 고르세요(폴더 선택…).', 'err'); return false; }
     starting = true;
@@ -179,7 +179,7 @@
     render();
     try {
       window.binRememberPhrase?.();
-      const b = await api('/api/export/batch', { outDir: t.outDir, presetId: t.presetId, overwrite, items: list.map((it) => ({ id: it.id, filename: it.name, range: it.range, clips: it.clips, tracks: it.tracks })) });
+      const b = await api('/api/export/batch', { outDir: t.outDir, presetId: t.presetId, overwrite, approval, items: list.map((it) => ({ id: it.id, filename: it.name, range: it.range, clips: it.clips, tracks: it.tracks })) });
       sync({ exportBatch: b });
       say('내보내는 중… 이 창을 닫고 편집을 계속해도 됩니다.');
       poll();
@@ -187,7 +187,7 @@
     } catch (e) {
       if (e.code !== 'EXISTS') { say(e.message, 'err'); return false; }
       starting = false;
-      if (confirm(`같은 이름의 파일이 있습니다. 덮어쓸까요?\n${e.target}`)) return run(list, true);
+      if (confirm(`같은 이름의 파일이 있습니다. 덮어쓸까요?\n${e.target}`)) return run(list, true, e.approval);
       say('내보내지 않았습니다. 이름을 바꾸거나 저장 위치를 바꾸세요.');
       return false;
     } finally { starting = false; render(); }

@@ -7,7 +7,7 @@
   "engines": { "node": ">=20" },
   "bin": { "restoration-cli": "cli/restoration-cli.mjs" },
   "scripts": {
-    "test": "node --test --test-reporter=spec \"tests/**/*.test.mjs\"",
+    "test": "node tools/test-log.mjs --console",
     "self-test": "node cli/restoration-cli.mjs self-test",
     "test:quality": "node tools/quality-gate.mjs",
     "test:log": "node tools/test-log.mjs",

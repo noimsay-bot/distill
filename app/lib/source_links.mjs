@@ -3,11 +3,11 @@
 //   빈에 없는 클립 = 등록해 둔 자리(dir·파일 경로)나 다른 드라이브 글자의 같은 자리에서 찾아 빈에 넣고,
 //   빈에 있는데 드라이브 글자가 바뀐 클립 = 경로만 새 글자로 옮긴다.
 // 같은 원본인지는 이름만으로 정하지 않는다 — P2는 클립 이름·길이·촬영 시각, 일반 파일은 크기까지 같아야 한다.
-// 원본은 있는지만 보고(stat) 읽거나 바꾸지 않는다.
+// 일반 파일은 등록한 내용 지문도 확인한다. 원본에는 쓰지 않는다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { driveLetters } from './folder_tree.mjs';
-import { shotHome, sourceReplaced } from './library.mjs';
+import { shotHome, sourceReplaced, mediaIdentity } from './library.mjs';
 import { P2Card } from './p2.mjs';
 
 // 일반 파일 샷의 key(file:<경로>:<크기>[,…]) → [{ file, size }]
@@ -16,6 +16,15 @@ const isFileKey = (key) => String(key).startsWith('file:');
 // 드라이브 글자만 다른 일반 파일은 같은 원본으로 본다(외장 드라이브 글자가 바뀐 뒤에도 내보내기 목록의 구간이 그대로 듣게)
 const noLetter = (key) => (isFileKey(key) ? `file:${filesOfKey(key).map((f) => `${f.file.replace(/^[A-Za-z]:/, '').toLowerCase()}:${f.size}`).join(',')}` : key);
 export const sameShotKey = (a, b) => a === b || (isFileKey(a) && isFileKey(b) && noLetter(a) === noLetter(b));
+
+// 드라이브가 둘 다 연결된 경우 정확한 경로가 우선이다. 다른 글자는 지문이 일치하는 유일한 후보만 허용한다.
+export function resolveShot(shots, ref) {
+  const exact = shots.find((s) => s.key === ref.key);
+  if (exact) return !ref.identity || ref.identity === exact.identity ? exact : null;
+  if (!ref.identity || !isFileKey(ref.key)) return null;
+  const hits = shots.filter((s) => sameShotKey(s.key, ref.key) && ref.identity === s.identity);
+  return hits.length === 1 ? hits[0] : null;
+}
 
 const onLetter = (p, letter) => (p && /^[A-Za-z]:/.test(p) ? letter + p.slice(1) : p);
 
@@ -63,15 +72,20 @@ export function createSourceLinks({ getLib, addDir, addFiles, onMoved = () => {}
     for (const d of places(dir)) { const card = await cardAt(d, ref.name), s = card?.shot(ref.name); if (sameP2(s, ref) && (await sizeOf(card.videoPath(s.parts[0].name))) != null) return { dir: d, key: `p2:${card.id}:${s.name}` }; }
     return null;
   }
-  async function findFiles(key) {
-    const list = filesOfKey(key);
+  async function findFiles(ref) {
+    const list = filesOfKey(ref.key);
     if (!list.length) return null;
+    const matches = [];
     for (const d of places(list[0].file)) {
-      let ok = true;
-      for (const f of list) if ((await sizeOf(onLetter(f.file, d[0]))) !== f.size) { ok = false; break; }
-      if (ok) return list.map((f) => onLetter(f.file, d[0]));
+      const exact = d === list[0].file;
+      if (!exact && !ref.identity) continue;
+      const files = list.map((f) => exact ? f.file : onLetter(f.file, d[0]));
+      if (!(await Promise.all(files.map(sizeOf))).every((n, i) => n === list[i].size)) continue;
+      try { if (ref.identity && mediaIdentity(files) !== ref.identity) continue; } catch { continue; }
+      if (exact) return files;
+      matches.push(files);
     }
-    return null;
+    return matches.length === 1 ? matches[0] : null;
   }
 
   // 이름표 없는 옛 클립(D-165): 이름과 길이가 같은 것이 한 곳에만 있을 때만 그것으로 본다
@@ -88,14 +102,15 @@ export function createSourceLinks({ getLib, addDir, addFiles, onMoved = () => {}
   async function run({ shots = [], bare = [], restored = [] }) {
     const out = {}, toAdd = new Map(), later = [];
     let changed = false;
-    const lib = getLib(), byKey = (key) => getLib()?.shots.find((s) => sameShotKey(s.key, key));
+    const lib = getLib();
     for (const ref of shots) {
-      const shot = lib && byKey(ref.key);
+      const shot = lib?.shots.find((s) => s.key === ref.key);
+      if (shot && ref.identity && ref.identity !== shot.identity) { out[ref.key] = { ok: false }; continue; }
       if (shot) {
         let ok = await connected(shot);
         if (!ok) {
           const home = shotHome(shot), p2 = shot.source === 'p2';
-          const at = p2 ? await findP2({ name: path.basename(shot.video[0].file, path.extname(shot.video[0].file)), frames: shot.frames, start: shot.shootStart }, home) : await findFiles(shot.key);
+          const at = p2 ? await findP2({ name: path.basename(shot.video[0].file, path.extname(shot.video[0].file)), frames: shot.frames, start: shot.shootStart }, home) : await findFiles({ key: shot.key, identity: shot.identity });
           const letter = at && (p2 ? at.dir : at[0])[0].toUpperCase();
           if (letter && letter !== home[0].toUpperCase()) {
             // 같은 카드의 다른 클립도 함께 옮긴다(빈에서 눌렀을 때도 이어지게)
@@ -111,7 +126,10 @@ export function createSourceLinks({ getLib, addDir, addFiles, onMoved = () => {}
       }
       out[ref.key] = { ok: false };
       if ((failed.get(ref.key) || 0) > Date.now()) continue;
-      if (isFileKey(ref.key)) { const files = await findFiles(ref.key); if (files) later.push([ref, () => addFiles(files), (s) => sameShotKey(s.key, ref.key)]); }
+      if (isFileKey(ref.key)) {
+        const files = await findFiles(ref);
+        if (files) later.push([ref, () => addFiles(files), (s) => s === resolveShot(getLib().shots, ref)]);
+      }
       else if (ref.dir) {
         const name = String(ref.key).split(':')[2], at = await findP2({ name, frames: ref.frames, start: ref.start }, ref.dir);
         if (at) { if (!toAdd.has(at.dir)) toAdd.set(at.dir, []); toAdd.get(at.dir).push([ref, at.key]); }

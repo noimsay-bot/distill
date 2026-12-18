@@ -17,7 +17,7 @@ import { decodePcm } from '../engine/pcm.mjs';
 import { addSource, createProject } from '../engine/project_store.mjs';
 import { renderProject } from '../engine/render.mjs';
 import { analyzeShake, warpFrame } from '../engine/stabilize.mjs';
-import { headroomPair } from '../engine/stabilize_v2.mjs';
+import { headroomPair, STAB_ALGORITHM_V4 } from '../engine/stabilize_v2.mjs';
 import { requireTool, run } from '../engine/tools.mjs';
 import { rawToPng, videoChainSetup } from '../engine/video_render.mjs';
 
@@ -574,7 +574,9 @@ async function listenCopy(src, dst, gainDb) {
 // ---------------------------------------------------------------- 전체 평가
 // keep: 시험에서 렌더 결과·프로젝트를 더 확인하도록 함께 돌려준다
 // crossing: 두 번째 사람이 일어서 첫 번째보다 위로(synthSpec) — 다인물·높이 교차·원본부터 잘린 머리를 실제 최종 출력 경로에서 본다(D-083)
-export async function evaluateSynth(dir, { W = 640, H = 360, N = 100, vfr = false, vStart = 0, aStart = 0, sr = SR, variants = 'full', pictures = true, metrics = true, log = console.log, keep = false, crossing = false } = {}) {
+export async function evaluateSynth(dir, { stabV4 = false, W = 640, H = 360, N = 100, vfr = false, vStart = 0, aStart = 0, sr = SR, variants = 'full', pictures = true, metrics = true, log = console.log, keep = false, crossing = false } = {}) {
+  const settings = structuredClone(SYNTH_SETTINGS);
+  if (stabV4) settings.stab.algorithm = STAB_ALGORITHM_V4;
   const spec = synthSpec({ W, H, N, crossing });
   const noisy = await makeSynthClip(dir, spec, { name: 'synth', vfr, vStart, aStart, sr });
   const clean = await makeSynthClip(dir, spec, { name: 'synth_clean', noise: [0, 0], vfr, vStart, aStart, sr, audio: noisy.audio });
@@ -601,10 +603,10 @@ export async function evaluateSynth(dir, { W = 640, H = 360, N = 100, vfr = fals
     if (hit) baseOf[name] = hit[0]; else { sets[`base_${name}`] = want; baseOf[name] = `base_${name}`; }
   }
   const analysisFails = analysis.motion.filter((m) => m[4]).length;
-  const report = { analysis: { fails: analysisFails, units: analysis.motion.length }, spec: { W, H, N, fps: spec.fps, vfr, vStart, aStart, sr, noise_codes: [3, 2], truth: spec.truth, crossing }, settings: SYNTH_SETTINGS, source: { file: noisy.file, sha256: shaBefore }, renders: {}, video: {}, audio: {}, frame_gate_baselines: baseOf };
+  const report = { analysis: { fails: analysisFails, units: analysis.motion.length }, spec: { W, H, N, fps: spec.fps, vfr, vStart, aStart, sr, noise_codes: [3, 2], truth: spec.truth, crossing }, settings, source: { file: noisy.file, sha256: shaBefore }, renders: {}, video: {}, audio: {}, frame_gate_baselines: baseOf };
   const outs = {};
   for (const [name, on] of Object.entries(sets)) {
-    const p = await synthProject(noisy.file, spec, on, { analysis, noisePause, autoHeads: autoOf(name) });
+    const p = await synthProject(noisy.file, spec, on, { settings, analysis, noisePause, autoHeads: autoOf(name) });
     const out = path.join(dir, `${name}.mkv`);
     const t0 = performance.now();
     const rep = await renderProject(p, out, { overwrite: true, ...(name === 'all' && { removedOutput: path.join(dir, 'audio_removed_all.wav') }) });
@@ -622,7 +624,7 @@ export async function evaluateSynth(dir, { W = 640, H = 360, N = 100, vfr = fals
     if (!ideal[key]) {
       if (!vOn.length) { ideal[key] = await rawFrames(clean.file, f); ideal[key].pts = await videoTimestamps(clean.file); }
       else {
-        const p = await synthProject(clean.file, spec, vOn, { analysis, autoHeads: autoOf(name) }), out = path.join(dir, `ideal_${key}.mkv`);
+        const p = await synthProject(clean.file, spec, vOn, { settings, analysis, autoHeads: autoOf(name) }), out = path.join(dir, `ideal_${key}.mkv`);
         await renderProject(p, out, { overwrite: true });
         ideal[key] = await rawFrames(out, f);
         ideal[key].pts = await videoTimestamps(out);
@@ -739,7 +741,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   // 실행 기록: 명령·코드 버전(git 커밋 + 미커밋 여부 + 이 평가 도구 SHA-256)·Node
   const self = fileURLToPath(import.meta.url), git = async (...a) => (await run('git', ['-C', path.resolve(path.dirname(self), '..'), ...a])).stdout.toString().trim();
   const runInfo = { argv, at: new Date().toISOString(), node: process.version, git_head: await git('rev-parse', 'HEAD').catch(() => null), git_dirty: (await git('status', '--porcelain').catch(() => '')).length > 0, integ_synth_sha256: await sha256File(self) };
-  const rep = await evaluateSynth(out, { W, H, N: Number(opt('--frames', 100)), variants: opt('--variants', 'full'), metrics: !argv.includes('--no-metrics'), pictures: !argv.includes('--no-pictures'), vfr: argv.includes('--vfr'), vStart: Number(opt('--vstart', 0)), aStart: Number(opt('--astart', 0)), sr: Number(opt('--sr', SR)), crossing: argv.includes('--crossing'), log: (...a) => console.log(new Date().toISOString().slice(11, 19), ...a) });
+  const rep = await evaluateSynth(out, { stabV4: argv.includes('--stab-v4'), W, H, N: Number(opt('--frames', 100)), variants: opt('--variants', 'full'), metrics: !argv.includes('--no-metrics'), pictures: !argv.includes('--no-pictures'), vfr: argv.includes('--vfr'), vStart: Number(opt('--vstart', 0)), aStart: Number(opt('--astart', 0)), sr: Number(opt('--sr', SR)), crossing: argv.includes('--crossing'), log: (...a) => console.log(new Date().toISOString().slice(11, 19), ...a) });
   rep.run = runInfo;
   rep.total_ms = Math.round(performance.now() - t0);
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(rep, null, 2));

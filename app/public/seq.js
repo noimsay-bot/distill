@@ -12,8 +12,8 @@
     return j;
   };
   const store = {
-    get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} window.nrsWork?.touch(k); }, // nrsWork = 서버 파일에도 저장(D-165)
+    get(k, d) { if (window.nrsWork?.has(k)) return window.nrsWork.get(k, d); try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+    set(k, v) { if (window.nrsWork?.has(k)) return window.nrsWork.touch(k, v); try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }, // nrsWork = 서버 파일에도 저장(D-165)
   };
   const FPS = 30000 / 1001;
   const tc = (frames) => {
@@ -28,7 +28,10 @@
   const shotFor = (c) => {
     const list = window.binShots?.() || [];
     if (list !== shotList) { shotList = list; shotByKey = new Map(list.map((s) => [s.key, s])); }
-    if (c.key) return shotByKey.get(c.key) || null;
+    if (c.key) {
+      const s = shotByKey.get(c.key);
+      return s && (!c.identity || c.identity === s.identity) ? s : null;
+    }
     const s = shotOf(c.name);
     return s && (c.frames == null || c.frames === s.frames) ? s : null;
   };
@@ -55,7 +58,8 @@
   Object.defineProperty(Q, 'sel', { get: () => selId, set: (v) => { selId = v; if (!keepPick) { Q.pick.clear(); Q.pickCh.clear(); } }, enumerable: true });
   const withPick = (fn) => { keepPick = true; try { fn(); } finally { keepPick = false; } };
   const picked = (id) => (Q.pick.size || Q.pickCh.size ? Q.pick.has(id) : id === Q.sel); // 통째로 고른 클립인가
-  const saveIO = () => store.set('nrs.seqio', { in: Q.tIn, out: Q.tOut });
+  let editRevision = 0;
+  const saveIO = () => { editRevision++; store.set('nrs.seqio', { in: Q.tIn, out: Q.tOut }); };
   const saveMarks = () => store.set('nrs.seqmarks', Q.markers);
   // 종료할 때 재생 위치도 적어 두었다가 다음에 그 자리에서 시작한다(D-165)
   window.seqKeepPos = () => store.set('nrs.seqpos', Q.t);
@@ -82,13 +86,15 @@
     }
     return null;
   };
-  function commit(label) {
-    Q.undo.push(JSON.stringify(Q.clips));
+  const historyState = () => JSON.stringify({ clips: Q.clips, tIn: Q.tIn, tOut: Q.tOut, sel: Q.sel, pick: [...Q.pick], pickCh: [...Q.pickCh] });
+  function commit(label, before = historyState()) {
+    Q.undo.push(before);
     if (Q.undo.length > 200) Q.undo.shift();
     Q.redo = [];
     void label;
   }
   function changed() {
+    editRevision++;
     relink();
     store.set('nrs.seq', Q.clips);
     Q.t = Math.min(Q.t, total()); // 끝(마지막 프레임 다음)까지 — 거기서 E·붙여 넣기는 뒤에 잇는다(D-136)
@@ -99,8 +105,18 @@
     draw();
     if (Q.mon === 'tl' && !Q.playing) showTimelineFrame();
   }
-  function undo() { if (!Q.undo.length) return; Q.redo.push(JSON.stringify(Q.clips)); Q.clips = JSON.parse(Q.undo.pop()); Q.sel = null; changed(); }
-  function redo() { if (!Q.redo.length) return; Q.undo.push(JSON.stringify(Q.clips)); Q.clips = JSON.parse(Q.redo.pop()); Q.sel = null; changed(); }
+  function restoreEdit(from, to) {
+    if (!from.length) return;
+    to.push(historyState());
+    const prior = JSON.parse(from.pop());
+    Q.clips = prior.clips;
+    Q.tIn = prior.tIn; Q.tOut = prior.tOut; Q.sel = prior.sel;
+    Q.pick = new Set(prior.pick); Q.pickCh = new Set(prior.pickCh);
+    saveIO();
+    changed();
+  }
+  function undo() { restoreEdit(Q.undo, Q.redo); }
+  function redo() { restoreEdit(Q.redo, Q.undo); }
   function addClip(shot, a = 0, b = shot.frames - 1, index = Q.clips.length) {
     commit('add');
     const kind = window.binKindOf?.(shot) || 'sketch';
@@ -164,7 +180,7 @@
     changed();
   };
   // 출력 전에 서버에 시퀀스를 넘겨 MLT를 만든다
-  const forServer = (clips) => clips.map((c) => ({ name: c.name, ...(c.key && { key: c.key }), kind: c.kind, in: c.in, out: c.out, restored: c.restored, ...(c.chOff?.length && { chOff: c.chOff }) }));
+  const forServer = (clips) => clips.map((c) => ({ name: c.name, ...(c.key && { key: c.key, identity: c.identity }), kind: c.kind, in: c.in, out: c.out, restored: c.restored, ...(c.chOff?.length && { chOff: c.chOff }) }));
   window.seqBuild = () => api('/api/sequence/build', { clips: forServer(Q.clips), tracks: T });
   // 구간 내보내기(D-154, export_queue.js): 지금 In~Out(없으면 전체)의 위치, 그 구간의 클립·트랙 상태 사본
   window.seqRange = () => { const r = O.ioSpan(Q.clips, Q.tIn, Q.tOut); return { total: total(), hasIO: Q.tIn != null || Q.tOut != null, both: Q.tIn != null && Q.tOut != null, in: r?.[0] ?? null, out: r?.[1] ?? null }; };
@@ -175,13 +191,24 @@
   // 목록의 구간을 타임라인 In~Out으로 다시 잡고 그 처음으로
   window.seqShowRange = (a, b) => { Q.tIn = a; Q.tOut = b; saveIO(); goTl(a); };
   // 복구 결과 정제본 출력(D-148): 그 샷 하나(복구한 구간 전체)로 된 출력용 MLT. 채널 배치는 편집 타임라인과 같게 —
-  // 트랙 끄기(T)와, 타임라인에 그 샷 클립이 있으면 첫 클립의 채널 빼기(chOff)를 따른다. 편집 타임라인의 출력용 MLT는 바꾸지 않는다(서버가 따로 둔다)
-  window.seqBuildRestored = (name, link) => {
+  // 렌더를 시작할 때의 선택과 트랙을 보관한다. 렌더 중 다른 클립을 선택해도 출력 배치는 바뀌지 않는다.
+  window.seqRestoreSnapshot = (name) => {
     const shot = shotOf(name);
     if (!shot) throw new Error(`빈에 샷 ${name}이 없습니다.`);
-    const a = link.range ? link.range.in : 0, b = (link.range ? link.range.out : shot.frames) - 1;
-    const chOff = Q.clips.find((c) => c.name === name && c.chOff?.length)?.chOff;
-    return api('/api/sequence/build', { restoreExport: true, clips: [{ name, kind: 'sync', in: a, out: b, restored: link, ...(chOff && { chOff }) }], tracks: T });
+    const clips = Q.clips.filter((c) => shotFor(c) === shot).map((c) => ({ id: c.id, in: c.in, out: c.out, chOff: c.chOff?.slice() }));
+    return { key: shot.key, identity: shot.identity, frames: shot.frames, sel: Q.sel, clips, tracks: JSON.parse(JSON.stringify(T)) };
+  };
+  window.seqBuildRestored = (name, link, snapshot = window.seqRestoreSnapshot(name), requestId) => {
+    const { key, frames, sel, clips, tracks } = snapshot;
+    const shot = shotOf(name);
+    if (!shot || shot.key !== key || shot.identity !== snapshot.identity || shot.frames !== frames) throw new Error('렌더 중 원본 샷이 바뀌었습니다. 파일 서랍을 확인하세요.');
+    const a = link.range ? link.range.in : 0, b = (link.range ? link.range.out : frames) - 1;
+    const covering = clips.filter((c) => c.in <= a && b <= c.out);
+    const exact = covering.filter((c) => c.in === a && c.out === b);
+    // 선택한 클립 → 구간이 일치하는 하나 → 전체 구간을 포함하는 하나. 모호하면 트랙만 따른다.
+    const clip = covering.find((c) => sel != null && c.id === sel) || (exact.length === 1 ? exact[0] : covering.length === 1 ? covering[0] : null);
+    const chOff = clip?.chOff;
+    return api('/api/sequence/build', { restoreExport: true, requestId, clips: [{ name, key, identity: snapshot.identity, kind: 'sync', in: a, out: b, restored: link, ...(chOff?.length && { chOff }) }], tracks });
   };
   // 빈이 바뀌면 클립을 원본 샷에 다시 맞추고, 끊긴 클립을 알린다(지우지 않음)
   window.seqOnCard = () => {
@@ -208,8 +235,8 @@
       const s = shotFor(c);
       // 같은 이름의 다른 원본이 빈에 들어왔다 — 그쪽을 가리키지 않게 이름을 비켜 둔다(다시 이어지면 제 이름으로)
       if (!s) { if (c.key && shotOf(c.name)) { c.name = `~${c.name}`; n++; } continue; }
-      if (c.key === s.key && c.name === s.name && c.dir === s.dir && c.start === s.shootStart) continue;
-      Object.assign(c, { key: s.key, name: s.name, dir: s.dir, start: s.shootStart });
+      if (c.key === s.key && c.identity === s.identity && c.name === s.name && c.dir === s.dir && c.start === s.shootStart) continue;
+      Object.assign(c, { key: s.key, identity: s.identity, name: s.name, dir: s.dir, start: s.shootStart });
       n++;
     }
     return n > 0;
@@ -218,7 +245,7 @@
     if (LK.busy || document.hidden || !Q.clips.length) return;
     LK.busy = true;
     try {
-      const refs = new Map(Q.clips.filter((c) => c.key).map((c) => [c.key, { key: c.key, dir: c.dir, frames: c.frames, start: c.start }]));
+      const refs = new Map(Q.clips.filter((c) => c.key).map((c) => [c.key, { key: c.key, identity: c.identity, dir: c.dir, frames: c.frames, start: c.start }]));
       // 옛 버전이 저장한 클립에는 이름표가 없다 — 이름과 길이로 카드에서 찾게 한다(찾으면 relink가 이름표를 적는다, D-165)
       const bare = new Map(Q.clips.filter((c) => !c.key && c.frames && !shotFor(c)).map((c) => [`${c.name}|${c.frames}`, { name: c.name, frames: c.frames }]));
       const r = await api('/api/sequence/links', { shots: [...refs.values()], bare: [...bare.values()], restored: [...new Set(Q.clips.filter((c) => c.restored).map((c) => c.restored.file))] });
@@ -909,7 +936,7 @@
     } else {
       Q.sel = h.clip.id;
       warmRestore(h.clip.name);
-      const before = JSON.stringify(Q.clips);
+      const before = historyState();
       const c0 = { ...h.clip };
       let moved = false;
       if (h.zone === 'trimIn' || h.zone === 'trimOut') {
@@ -942,7 +969,7 @@
             Q.clips.splice(dropAt > i ? dropAt - 1 : dropAt, 0, cl);
             dropAt = null;
           }
-          if (JSON.stringify(Q.clips) !== before) { Q.undo.push(before); Q.redo = []; }
+          if (historyState() !== before) commit('drag', before);
           changed();
         } else draw();
       };
@@ -1252,7 +1279,7 @@
   // 서버가 샷마다 싱크/스케치를 판정하고(길이 20초 이상 + CH1 음성 = 싱크), 스케치는 앞·싱크는 뒤로 옮긴다. 하나라도 판정하지 못하면 옮기지 않는다.
   // In이나 Out을 정해 두었으면 그 안에 통째로 들어온 클립끼리만(D-163) — 판정도 그 클립만 한다
   // 반환: 모았거나 옮길 것이 없으면 그 결과(gatherKinds), 판정하지 못해 그쳤으면 null(알림은 여기서 띄움) — 오늘 일정 내보내기(D-171)가 쓴다
-  async function gatherClips(onStep) {
+  async function gatherClips(onStep, checkEdit = () => {}) {
     const btn = $('seqGather');
     if (btn.disabled) return null;
     if (!Q.clips.length) { msg('타임라인에 클립이 없습니다.'); return null; }
@@ -1275,6 +1302,7 @@
             onStep?.(done, n);
           }
         }));
+        checkEdit();
         if (bad.length) { msg(`클립 ${bad.length}개를 판정하지 못해 옮기지 않았습니다 — ${bad[0]}`, 12000); return null; }
       }
       const range = rangeNow(), r = O.gatherKinds(Q.clips, kinds, range), ms = r.part ? 10000 : 4000;
@@ -1297,16 +1325,19 @@
   // 단계마다 되돌리기 하나(올리기·흔들림 자르기·모음 = Ctrl+Z 세 번). 원본은 읽기만 한다
   const dayText = (d) => { const m = String(d || '').match(/^\d+-(\d+)-(\d+)$/); return m ? `${Number(m[1])}월 ${Number(m[2])}일` : String(d || ''); };
   // 흔들림 찾기를 타임라인 모든 클립에 돌리고 끝날 때까지 기다린다(팔레트에도 진행이 보인다). 반환: 마지막 작업 상태
-  async function shakeAllClips(onJob) {
+  async function shakeAllClips(onJob, checkEdit) {
     SK.names = [...new Set(Q.clips.map((c) => c.name))];
     SK.results = null; SK.rejected.clear(); SK.unchecked.clear(); SK.err = '';
     clearTimeout(SK.poll);
     let r = await api('/api/sequence/edge-shake/start', { names: SK.names, options: SK.opts });
+    checkEdit();
     takeShake(r);
     while (r.job && !r.job.finished) {
       onJob(r.job);
       await new Promise((ok) => setTimeout(ok, 700));
+      checkEdit();
       r = await api('/api/sequence/edge-shake/state', { names: SK.names, options: SK.opts });
+      checkEdit();
       takeShake(r);
     }
     return r.job || { finished: true, failed: 0 };
@@ -1319,7 +1350,12 @@
     btn.disabled = true;
     try {
       btn.textContent = '오늘 클립 찾는 중…';
+      let expected = editRevision;
+      const checkEdit = () => {
+        if (expected !== editRevision) throw new Error('도중에 편집이 바뀌어 자동 처리를 멈췄습니다. 현재 타임라인은 유지합니다.');
+      };
       const t = await window.binTodayShots();
+      checkEdit();
       if (!t.shots.length) return msg(`오늘(${dayText(t.day)}) 찍은 클립이 카드에 없습니다.${t.latest ? ` 이 카드의 마지막 촬영일은 ${dayText(t.latest)}입니다.` : ''}`, 10000);
       if (Q.clips.length && !confirm(`타임라인의 클립 ${Q.clips.length}개를 오늘(${dayText(t.day)}) 찍은 클립 ${t.shots.length}개로 바꿉니다.\n(Ctrl+Z로 되돌릴 수 있습니다)`)) return;
       if (window.getMode?.() === 'restore') window.setMode('edit');
@@ -1329,13 +1365,19 @@
       Q.t = 0; draw();
       // 1) 앞뒤 흔들림: 찾은 제안을 모두 수락(짧아지는 클립 포함 — 흔들림 팔레트의 '체크한 것 모두 수락'과 같다)
       palTab('shake');
-      const job = await shakeAllClips((j) => { btn.textContent = `흔들림 찾는 중 ${j.done}/${j.total}`; });
+      expected = editRevision;
+      const job = await shakeAllClips((j) => { btn.textContent = `흔들림 찾는 중 ${j.done}/${j.total}`; }, checkEdit).catch((e) => {
+        if (SK.job && !SK.job.finished) pollShake();
+        throw e;
+      });
+      checkEdit();
       if (job.cancelled) return msg(`흔들림 찾기를 멈춰 여기서 그쳤습니다. 타임라인에는 오늘 클립 ${t.shots.length}개가 올라가 있습니다.`, 10000);
       const cut = acceptShake(new Set(shakeProps().map((p) => p.c.id)));
       const failed = Object.values(SK.results || {}).filter((x) => x.error).length;
       // 2) SYNC/SK 모음(판정하지 못한 클립이 있으면 알림을 남기고 그친다)
       btn.textContent = '싱크·스케치 판정 중…';
-      const g = await gatherClips((d, n) => { btn.textContent = `싱크·스케치 판정 ${d}/${n}`; });
+      expected = editRevision;
+      const g = await gatherClips((d, n) => { btn.textContent = `싱크·스케치 판정 ${d}/${n}`; }, checkEdit);
       if (!g) return;
       // 3) 타임라인 전체를 In~Out으로 잡고 내보내기 창
       Q.tIn = 0; Q.tOut = total() - 1; saveIO();

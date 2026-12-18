@@ -17,10 +17,7 @@ import { EngineError, requireTool, run } from './tools.mjs';
 import { ENGINE_VERSION, ffmpegVersion } from './version.mjs';
 import { comboSummary, frameInterlace, isVideoChainActive, renderVideoChain, videoChainSetup, videoTimeline } from './video_render.mjs';
 
-const sameFile = (a, b) => {
-  const na = path.resolve(a), nb = path.resolve(b);
-  return process.platform === 'win32' ? na.toLowerCase() === nb.toLowerCase() : na === nb;
-};
+import { planOutputs, publishOutputs, stageName } from './output_guard.mjs';
 
 // 원본 샘플 형식을 보존하는 PCM 코덱 (재양자화 없이 동일 신호)
 export function pcmCodecFor(audioStream) {
@@ -99,8 +96,9 @@ export async function verifyProcessedAudio(file, audio, { signal } = {}) {
 // 취소 정규화(D-099): 임시 파일을 만들기 전 단계(VFR 프레임 시각·음성 시간축 ffprobe 등)에서 끊기면 child_process의 AbortError(ABORT_ERR)가
 // 그대로 올라왔다. 어느 단계에서 끊겨도 부르는 쪽(CLI 130·작업 상태 'cancelled')은 CANCELLED 하나만 본다. 임시 파일 정리는 각 단계가 이미 한다
 export async function renderProject(project, output, opts = {}) {
+  const temporary = [];
   try {
-    return await renderProjectRun(project, output, opts);
+    return await renderProjectRun(project, output, opts, temporary);
   } catch (e) {
     if (e?.code !== 'CANCELLED' && (opts.signal?.aborted || e?.name === 'AbortError')) {
       const c = new EngineError('CANCELLED', '렌더를 취소했습니다. 부분 파일은 삭제했습니다.', 130);
@@ -108,19 +106,23 @@ export async function renderProject(project, output, opts = {}) {
       throw c;
     }
     throw e;
+  } finally {
+    for (const f of temporary) { try { fs.rmSync(f, { force: true }); } catch {} }
   }
 }
 
 // onStage(이름): 지금 단계(화면의 작업 목록 표시, D-088) — inspect · audio · encode · verify · wait_source_hash · finalize · hash_after
-async function renderProjectRun(project, output, { reportPath, overwrite = false, signal, onProgress, onStage, removedOutput, contextClip = null } = {}) {
+async function renderProjectRun(project, output, { outputPlan, protectedFiles = [], reportPath, overwrite = false, signal, onProgress, onStage, removedOutput, contextClip = null } = {}, temporary) {
   const startedAt = new Date().toISOString();
   // 단계별 걸린 시간(보고서 timings_ms) — 렌더 시작 전 준비가 어디서 걸리는지 재기 위해(D-055)
   const timings = {};
   let lap = performance.now();
   const mark = (name) => { const now = performance.now(); timings[name] = Math.round((timings[name] || 0) + now - lap); lap = now; };
   const out = path.resolve(output);
-  for (const s of project.sources) if (sameFile(s.path, out)) throw new EngineError('OUTPUT_IS_SOURCE', '출력 경로가 원본과 같습니다. 원본은 덮어쓸 수 없습니다.', 2);
-  if (fs.existsSync(out) && !overwrite) throw new EngineError('OUTPUT_EXISTS', `출력 파일이 이미 있습니다: ${out} (--overwrite로 교체)`, 2);
+  const inputs = [...protectedFiles, ...reuseGuardFiles(project), ...project.sources.flatMap((s) => (s.origin || []).map((o) => o.path))];
+  const plan = planOutputs([out, removedOutput, reportPath], inputs, overwrite);
+  if (outputPlan && JSON.stringify(outputPlan) !== JSON.stringify(plan))
+    throw new EngineError('OUTPUT_CHANGED', '렌더 준비 중 출력 대상이 바뀌었습니다. 기존 파일을 유지합니다.', 2);
   if (project.clips.length !== 1) throw new EngineError('NOT_IMPLEMENTED', '여러 클립 렌더(컷편집)는 M4에서 지원합니다. 현재는 클립 1개만 렌더합니다.', 2);
 
   // 원본 확인: 없어짐·크기는 바로, SHA-256 비교(원본 전체 읽기)는 처리와 같이 돌리고 결과를 내보내기(원자적 이동) 전에 기다린다(D-055).
@@ -185,7 +187,10 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
   const warnings = [...(src.warnings || [])];
   const trim = range.full ? [] : ['-ss', range.start.toFixed(6), '-to', range.end.toFixed(6)];
 
-  const tmp = path.join(path.dirname(out), `.${path.basename(out, ext)}.part${process.pid}${ext}`);
+  const tmp = stageName(out);
+  const removedTmp = removedOutput && stageName(removedOutput);
+  if (removedTmp) temporary.push(removedTmp);
+  temporary.push(tmp);
   const tempFiles = [tmp];
   const cleanup = () => tempFiles.forEach((f) => fs.rmSync(f, { force: true }));
   let audioStats = null;
@@ -200,7 +205,7 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
     onStage?.('audio');
     // 긴 파일(D-049): 디코드 결과는 작업 파일로, 채널을 하나씩 읽고 처리하고 채널 파일로 쓴 뒤 인터리브한다.
     // 메모리는 채널 하나 분량. 처리·측정 순서와 바이트는 예전(전체 채널을 메모리에)과 같다
-    const raw = path.join(path.dirname(out), `.${path.basename(out, ext)}.audio${process.pid}.f32`);
+    const raw = tmp + '.audio.f32';
     const dec = `${raw}.in`;
     tempFiles.push(raw, dec);
     // 디코드는 채널별 파일로 한 번에(D-088) — 채널마다 인터리브 파일 전체를 다시 읽지 않는다(표본은 같다)
@@ -318,12 +323,12 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
       tempFiles.push(remRaw);
       interleaveF32Files(remFiles, remRaw, pcm.frames);
       remFiles.forEach((rf) => fs.rmSync(rf, { force: true }));
-      const rr = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-f', 'f32le', '-ar', String(pcm.sampleRate), '-ac', String(pcm.channels), '-i', remRaw, '-c:a', 'pcm_f32le', path.resolve(removedOutput)]);
-      if (rr.code !== 0) warnings.push({ code: 'REMOVED_RENDER_FAILED', message: '제거된 성분 파일을 만들지 못했습니다.' });
+      const rr = await run(ffmpeg, ['-v', 'error', '-nostdin', '-y', '-f', 'f32le', '-ar', String(pcm.sampleRate), '-ac', String(pcm.channels), '-i', remRaw, '-c:a', 'pcm_f32le', removedTmp], { signal });
+      if (rr.code !== 0) throw new EngineError('REMOVED_RENDER_FAILED', '제거된 성분 파일을 만들지 못했습니다.', 5);
     }
   } else if (videoActive && !range.full && info.audio.length) {
     // 부분 구간 + 음성 효과 없음(D-107): 패킷 복사로는 표본 단위로 자를 수 없다 — 같은 구간을 디코드해 원본 표본 형식 그대로 PCM으로(값을 바꾸지 않음)
-    const raw = path.join(path.dirname(out), `.${path.basename(out, ext)}.audio${process.pid}.f32`);
+    const raw = tmp + '.audio.f32';
     const dec = `${raw}.in`;
     tempFiles.push(raw);
     const pcm = await decodePcmToChannelFiles(sourceAudioPath(src), dec, { start: range.start, end: range.end, signal }).catch((e) => { cleanup(); throw e; });
@@ -458,9 +463,9 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
   }
   mark('verify_output');
   onStage?.('wait_source_hash');
-  const v = await deepCheck.catch((e) => { cleanup(); if (removedOutput) fs.rmSync(path.resolve(removedOutput), { force: true }); throw e; });
+  const v = await deepCheck.catch((e) => { cleanup(); throw e; });
   // 확인되지 않은 원본으로 만든 제거 성분 파일도 남기지 않는다
-  const dropAll = () => { cleanup(); if (removedOutput) fs.rmSync(path.resolve(removedOutput), { force: true }); };
+  const dropAll = () => { cleanup(); };
   if (!v.ok) { dropAll(); throw new EngineError('MEDIA_MISMATCH', v.issues.map((i) => i.message).join('\n'), 4, v.issues); }
   // 톤 맞추기 기준 파일이 처리하는 동안 바뀌었으면 보고서의 의존성이 출력과 맞지 않는다 — 내보내지 않는다
   if (deps.audio?.match_refs.length && JSON.stringify((await renderDependencies(project, out)).audio.match_refs) !== JSON.stringify(deps.audio.match_refs)) {
@@ -469,15 +474,13 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
   }
   mark('wait_source_hash');
   onStage?.('finalize');
-  if (overwrite && fs.existsSync(out)) fs.rmSync(out);
-  fs.renameSync(tmp, out);
   tempFiles.slice(1).forEach((f) => fs.rmSync(f, { force: true }));
 
   onStage?.('hash_after');
   // 원본 무결성 사후 확인 (T-11) — 원본과 출력 해시를 같이 읽는다(서로 다른 파일, 보통 다른 디스크)
   const after = {};
   const [outSha] = await Promise.all([
-    sha256File(out),
+    sha256File(tmp),
     ...project.sources.map(async (s) => { after[s.id] = await sha256File(s.path); }),
   ]);
   // 음성이 다른 파일인 원본: 그 파일도 그대로인지
@@ -512,11 +515,16 @@ async function renderProjectRun(project, output, { reportPath, overwrite = false
     timings_ms: { ...timings, ...(videoResult?.timings && { video_detail: videoResult.timings }) },
   };
   if (!report.sources.every((s) => s.unchanged)) throw new EngineError('SOURCE_MODIFIED', '렌더 중 원본이 변경되었습니다!', 4, report);
+  const entries = [];
   if (reportPath) {
-    const rp = path.resolve(reportPath);
-    fs.writeFileSync(`${rp}.tmp`, JSON.stringify(report, null, 2) + '\n');
-    fs.renameSync(`${rp}.tmp`, rp);
+    const rp = stageName(reportPath);
+    temporary.push(rp);
+    fs.writeFileSync(rp, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
+    entries.push([rp, reportPath]);
   }
+  if (removedTmp && audioActive) entries.push([removedTmp, removedOutput]);
+  entries.push([tmp, out]);
+  publishOutputs(plan, entries, inputs, signal);
   return report;
 }
 

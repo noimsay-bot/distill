@@ -76,6 +76,7 @@ test('PKG 배포본: 코드·도구·안내·manifest, 음성 분리 엔진(해�
   const exe = process.platform === 'win32' && !!findCsc();
   const { dest, manifest } = await buildPackage({ out, shotcut: fakeShotcut, node: fakeNode, name: 'T', exe, separation: hasSep, licenseCheck: false });
   assert.equal(dest, path.join(out, 'T'));
+  for (const tool of ['node', 'ffmpeg', 'melt', 'shotcut']) assert.equal(manifest.tools[tool], null);
   assert.equal(fs.readdirSync(out).length, 1, '임시 폴더가 남음');
   const has = (f) => fs.existsSync(path.join(dest, f));
   // D-153: 프로그램(자체 창 — WebView2, 엔진은 --embedded로 창 없이)과 WebView2 SDK·라이선스, 문제 해결용 .bat(support)
@@ -117,12 +118,21 @@ test('PKG 설치 파일: 풀기·바로 가기·등록, 다시 설치하면 프�
   assert.ok(!fs.readdirSync(out).some((f) => /^payload-/.test(f)), '중간 zip이 남음');
   const root = path.join(dir, 'setup-root');
   const env = { ...process.env, NRS_SETUP_TEST_ROOT: root, LOCALAPPDATA: path.join(root, 'LocalAppData') };
+  // 시작 거부(프로세스 없음)와 설치 프로그램의 자체 거부(종료 코드 1)를 구분한다.
+  const runSetup = (exe, phase) => {
+    try {
+      execFileSync(exe, ['--auto'], { env, windowsHide: true, stdio: 'pipe', timeout: 180000 });
+    } catch (e) {
+      if (!e.pid) e.message = `설치 시험 '${phase}' 시작 실패 (프로세스 없음) — ${e.message}`;
+      throw e;
+    }
+  };
   const reg = 'HKCU\\Software\\NewsEditorSetupTest\\Uninstall\\NewsEditor';
-  const query = (v) => execFileSync('reg.exe', ['query', reg, '/v', v], { encoding: 'utf8', windowsHide: true });
+  const query = (v) => execFileSync('reg.exe', ['query', reg, '/v', v], { encoding: 'utf8', windowsHide: true, stdio: 'pipe' });
   // 한글이 깨지지 않게 PowerShell로 읽는다
   const uninstallCommand = () => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[Text.Encoding]::UTF8; (Get-ItemProperty 'HKCU:\\Software\\NewsEditorSetupTest\\Uninstall\\NewsEditor').UninstallString`], { encoding: 'utf8', windowsHide: true }).trim();
   try {
-    execFileSync(setup, ['--auto'], { env, windowsHide: true, timeout: 120000 });
+    runSetup(setup, '첫 설치');
     const inst = path.join(root, 'Programs', 'NewsEditor');
     for (const f of [APP_EXE, 'app/server.mjs', 'runtime/node.exe', 'runtime/shotcut/melt.exe', 'WebView2Loader.dll', FALLBACK_BAT]) assert.ok(fs.existsSync(path.join(inst, f)), f);
     assert.ok(fs.existsSync(path.join(root, 'Desktop', 'DISTILL.lnk')), '바탕 화면 아이콘');
@@ -138,11 +148,23 @@ test('PKG 설치 파일: 풀기·바로 가기·등록, 다시 설치하면 프�
     assert.match(un, /^"[^"]+\\conhost\.exe" --headless "[^"]+\\cmd\.exe" \/d \/c rmdir \/s \/q "[^"]+\\Programs\\NewsEditor" & if not exist /);
     assert.ok(un.includes('DISTILL.lnk') && un.includes('reg delete "HKCU\\Software\\NewsEditorSetupTest\\Uninstall\\NewsEditor" /f'), un);
     assert.ok(fs.existsSync(path.join(root, 'LocalAppData', 'NewsEditor', 'desktop-shortcut.txt')), '처음 실행 때 아이콘을 또 만들지 않게');
-    // 다시 설치: 프로그램 폴더에 남은 옛 파일은 지우고, 사용자 데이터(LOCALAPPDATA\NewsEditor)는 그대로
+    // 검증 실패 시 기존 폴더와 등록 정보가 그대로 남아야 한다.
+    const server = path.join(dest, 'app/server.mjs'), original = fs.readFileSync(server);
+    const broken = path.join(out, 'bad-setup.exe');
+    try {
+      fs.appendFileSync(server, 'damaged');
+      buildInstaller(dest, broken);
+    } finally { fs.writeFileSync(server, original); }
+    assert.throws(() => runSetup(broken, '손상 확인'), e => e.pid > 0 && e.status === 1);
+    assert.deepEqual(fs.readFileSync(path.join(inst, 'app/server.mjs')), original);
+    assert.match(query('InstallLocation'), /Programs\\NewsEditor/);
+    // 다시 설치 시 추가 파일은 백업에, 사용자 데이터는 원래 위치에 보존한다.
     fs.writeFileSync(path.join(inst, 'old.txt'), 'x');
     fs.writeFileSync(path.join(root, 'LocalAppData', 'NewsEditor', 'keep.txt'), 'x');
-    execFileSync(setup, ['--auto'], { env, windowsHide: true, timeout: 120000 });
+    runSetup(setup, '재설치');
     assert.ok(!fs.existsSync(path.join(inst, 'old.txt')), '옛 파일이 남음');
+    const backup = fs.readdirSync(path.dirname(inst)).find(n => n.startsWith('NewsEditor.previous-'));
+    assert.equal(fs.readFileSync(path.join(path.dirname(inst), backup, 'old.txt'), 'utf8'), 'x');
     assert.ok(fs.existsSync(path.join(root, 'LocalAppData', 'NewsEditor', 'keep.txt')), '사용자 데이터가 지워짐');
     // D-158: 예전 이름(뉴스 편집기.exe)으로 설치한 폴더에 덮어 설치 — 옛 실행 파일과 그것을 가리키는 바로 가기만 지운다
     const oldExe = path.join(inst, '뉴스 편집기.exe');
@@ -153,7 +175,7 @@ test('PKG 설치 파일: 풀기·바로 가기·등록, 다시 설치하면 프�
     const portable = path.join(root, '뉴스 편집기.exe'); // 다른 곳에 둔 폴더째 배포본
     fs.writeFileSync(portable, 'x');
     link(oldLinks[1], portable);
-    execFileSync(setup, ['--auto'], { env, windowsHide: true, timeout: 120000 });
+    runSetup(setup, '이전 이름에서 갱신');
     assert.ok(!fs.existsSync(oldExe) && fs.existsSync(path.join(inst, APP_EXE)), '예전 이름의 설치 위에 새로 설치되지 않음');
     assert.ok(!fs.existsSync(oldLinks[0]), '지워진 실행 파일을 가리키는 옛 바로 가기가 남음');
     assert.ok(fs.existsSync(oldLinks[1]), '다른 곳을 가리키는 바로 가기를 지움');
@@ -164,7 +186,7 @@ test('PKG 설치 파일: 풀기·바로 가기·등록, 다시 설치하면 프�
     fs.mkdirSync(other, { recursive: true });
     fs.writeFileSync(path.join(other, 'mine.txt'), 'x');
     execFileSync('reg.exe', ['add', reg, '/v', 'InstallLocation', '/d', other, '/f'], { windowsHide: true, stdio: 'ignore' });
-    assert.throws(() => execFileSync(setup, ['--auto'], { env, windowsHide: true, timeout: 120000, stdio: 'pipe' }));
+    assert.throws(() => runSetup(setup, '다른 폴더 보호'), e => e.pid > 0 && e.status === 1);
     assert.ok(fs.existsSync(path.join(other, 'mine.txt')));
     // 제거(Windows 설정 → 앱이 실행하는 명령 그대로): 설치 폴더·아이콘·등록이 사라지고 사용자 데이터는 남는다
     execFileSync('reg.exe', ['add', reg, '/v', 'InstallLocation', '/d', inst, '/f'], { windowsHide: true, stdio: 'ignore' });

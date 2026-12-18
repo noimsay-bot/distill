@@ -4,6 +4,9 @@
 //  - 다시 설치(새 버전)는 그 폴더의 프로그램 파일만 바꾼다. 설정·작업 기록(%LOCALAPPDATA%\NewsEditor)은 그대로
 //  - '--auto': 창 없이 기본값으로 설치(시험용). 시험은 NRS_SETUP_TEST_ROOT로 실제 바탕 화면·레지스트리를 건드리지 않는다(Common.cs)
 using System;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Web.Script.Serialization;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
@@ -31,41 +34,115 @@ static class SetupMain {
 }
 
 static class Installer {
-  // 설치. progress(0~1, 글)는 다른 스레드에서 불린다
-  public static void Run(string dir, bool desktop, bool startMenu, Action<double, string> progress) {
-    dir = Path.GetFullPath(dir.Trim());
-    Mutex m;
-    if (Install.TestRoot == null && Mutex.TryOpenExisting(Install.MutexName, out m)) { m.Dispose(); throw new Exception("DISTILL(예전 이름: 뉴스 편집기)이 실행 중입니다. 프로그램을 종료한 뒤 다시 설치하세요."); }
-    string exe = Path.Combine(dir, Install.ExeName);
-    if (Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).GetEnumerator().MoveNext()) {
-      // 예전 이름(뉴스 편집기.exe)으로 설치한 폴더에도 덮어 설치한다(D-158)
-      if (!File.Exists(exe) && !File.Exists(Path.Combine(dir, Install.OldExeName))) throw new Exception("고른 폴더에 다른 파일이 있습니다. 빈 폴더나 새 폴더를 고르세요:\n" + dir);
-      if (progress != null) progress(0, "이전 버전을 지우는 중…");
-      Directory.Delete(dir, true); // 이 폴더는 이 프로그램만 쓴다(설정·작업 기록은 다른 곳)
+  public static string Preserved;
+  public sealed class Payload { public Entry[] files { get; set; } }
+  public sealed class Entry { public string path { get; set; } public string sha256 { get; set; } }
+
+  static string Within(string dir, string name) {
+    string root = Path.GetFullPath(dir).TrimEnd('\\') + "\\";
+    string file = Path.GetFullPath(Path.Combine(root, name.Replace('/', '\\')));
+    if (!file.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+      throw new Exception("설치 파일 경로가 잘못되었습니다: " + name);
+    return file;
+  }
+
+  static bool Verified(string dir) {
+    string manifest = Path.Combine(dir, "package-manifest.json");
+    var payload = new JavaScriptSerializer { MaxJsonLength = 16777216 }.Deserialize<Payload>(File.ReadAllText(manifest));
+    var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { manifest };
+    foreach (Entry e in payload.files) {
+      string file = Within(dir, e.path);
+      if (!expected.Add(file)) return false;
+      using (var stream = File.OpenRead(file))
+      using (var hash = SHA256.Create()) {
+        string digest = BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", "");
+        if (!String.Equals(digest, e.sha256, StringComparison.OrdinalIgnoreCase)) return false;
+      }
     }
-    Directory.CreateDirectory(dir);
-    string root = dir.TrimEnd('\\') + "\\";
+    if (!expected.Contains(Path.Combine(dir, Install.ExeName)) || !expected.Contains(Path.Combine(dir, "app", "server.mjs"))) return false;
+    var dirs = new Stack<string>();
+    dirs.Push(dir);
+    while (dirs.Count > 0) {
+      foreach (string f in Directory.EnumerateFileSystemEntries(dirs.Pop())) {
+        var attr = File.GetAttributes(f);
+        if ((attr & FileAttributes.ReparsePoint) != 0) return false;
+        if ((attr & FileAttributes.Directory) != 0) dirs.Push(f);
+        else if (!expected.Contains(f)) return false;
+      }
+    }
+    return true;
+  }
+
+  static long Extract(string stage, Action<double, string> progress) {
     long bytes = 0;
+    Directory.CreateDirectory(stage);
     using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
     using (var zip = new ZipArchive(s, ZipArchiveMode.Read)) {
       int n = zip.Entries.Count, i = 0;
       foreach (var e in zip.Entries) {
         i++;
-        string target = Path.GetFullPath(Path.Combine(dir, e.FullName.Replace('/', '\\')));
-        if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new Exception("설치 파일이 잘못되었습니다(경로): " + e.FullName);
+        string target = Within(stage, e.FullName);
         if (e.FullName.EndsWith("/")) { Directory.CreateDirectory(target); continue; }
         Directory.CreateDirectory(Path.GetDirectoryName(target));
-        e.ExtractToFile(target, true);
+        e.ExtractToFile(target, false);
         bytes += e.Length;
-        if (progress != null && (i % 25 == 0 || i == n)) progress((double)i / n, "파일 복사 " + i + " / " + n);
+        if (progress != null && (i % 25 == 0 || i == n)) progress(0.85 * i / n, "파일 복사 " + i + " / " + n);
       }
     }
-    if (!File.Exists(exe)) throw new Exception("설치 파일이 잘못되었습니다(" + Install.ExeName + " 없음).");
-    if (progress != null) progress(1, "바로 가기·등록…");
-    Install.Register(dir, bytes / 1024);
-    Install.RemoveOldShortcuts(dir);
-    if (startMenu) Install.CreateShortcut(Install.StartMenuLink, exe, "", "DISTILL — 방송 취재 원본 컷편집·복구");
-    if (desktop) Install.CreateDesktopShortcuts(dir);
+    if (progress != null) progress(0.9, "설치 파일 확인 중…");
+    if (!Verified(stage)) throw new Exception("설치 파일 검증에 실패했습니다. 기존 설치를 유지합니다.");
+    return bytes;
+  }
+
+  // 설치. progress(0~1, 글)는 다른 스레드에서 불린다
+  public static void Run(string dir, bool desktop, bool startMenu, Action<double, string> progress) {
+    Preserved = null;
+    if (String.IsNullOrWhiteSpace(dir)) throw new Exception("설치 위치를 고르세요.");
+    dir = Path.GetFullPath(dir.Trim()).TrimEnd('\\');
+    if (dir.Length < 4 || dir.StartsWith("E:", StringComparison.OrdinalIgnoreCase) ||
+        (dir + "\\").IndexOf("\\CONTENTS\\", StringComparison.OrdinalIgnoreCase) >= 0)
+      throw new Exception("설치 전용 폴더를 고르세요.");
+    for (var p = new DirectoryInfo(dir); p != null; p = p.Parent)
+      if ((p.Exists && (p.Attributes & FileAttributes.ReparsePoint) != 0) || Directory.Exists(Path.Combine(p.FullName, "CONTENTS", "CLIP")))
+        throw new Exception("연결 폴더와 P2 카드에는 설치할 수 없습니다.");
+    Mutex m;
+    if (Install.TestRoot == null && Mutex.TryOpenExisting(Install.MutexName, out m)) { m.Dispose(); throw new Exception("DISTILL(예전 이름: 뉴스 편집기)이 실행 중입니다. 프로그램을 종료한 뒤 다시 설치하세요."); }
+    string exe = Path.Combine(dir, Install.ExeName);
+    bool existing = Directory.Exists(dir);
+    if (existing && Directory.GetFileSystemEntries(dir).Length > 0 &&
+        ((!File.Exists(exe) && !File.Exists(Path.Combine(dir, Install.OldExeName))) ||
+         !File.Exists(Path.Combine(dir, "package-manifest.json")) || !File.Exists(Path.Combine(dir, "app", "server.mjs"))))
+      throw new Exception("기존 DISTILL 설치를 확인하지 못했습니다. 빈 폴더를 고르세요.");
+    string stage = dir + ".install-" + Guid.NewGuid().ToString("N");
+    string backup = dir + ".previous-" + Guid.NewGuid().ToString("N");
+    bool moved = false, placed = false;
+    try {
+      long bytes = Extract(stage, progress);
+      if (existing) { Directory.Move(dir, backup); moved = true; }
+      Directory.Move(stage, dir);
+      placed = true;
+      if (progress != null) progress(1, "바로 가기·등록…");
+      Install.Register(dir, bytes / 1024);
+      Install.RemoveOldShortcuts(dir);
+      if (startMenu) Install.CreateShortcut(Install.StartMenuLink, exe, "", "DISTILL — 방송 취재 원본 컷편집·복구");
+      if (desktop) Install.CreateDesktopShortcuts(dir);
+    } catch {
+      if (placed) Directory.Move(dir, stage);
+      if (moved) Directory.Move(backup, dir);
+      throw;
+    } finally {
+      try { if (Directory.Exists(stage)) Directory.Delete(stage, true); } catch {}
+    }
+    // 파일이 추가·수정된 설치는 통째로 남긴다. 설치 폴더를 제거해도 보관본은 유지된다.
+    if (moved) {
+      Preserved = backup;
+      try {
+        if (Directory.GetFileSystemEntries(backup).Length == 0 || Verified(backup)) {
+          Directory.Delete(backup, true);
+          Preserved = null;
+        }
+      } catch { }
+    }
     // 프로그램이 처음 실행 때 바탕 화면 아이콘을 다시 만들지 않게(사용자가 지운 아이콘은 그대로 둔다)
     try {
       string data = Install.DataDir;
@@ -152,6 +229,7 @@ class SetupForm : Form {
     done = true;
     bar.Value = 1000;
     status.Text = "설치했습니다.";
+    if (Installer.Preserved != null) MessageBox.Show(this, "기존 설치에 추가하거나 변경한 파일이 있어 이전 폴더를 보관했습니다.\n" + Installer.Preserved, Text);
     if (launch.Checked) {
       try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe), UseShellExecute = true }); } catch { }
       Close();

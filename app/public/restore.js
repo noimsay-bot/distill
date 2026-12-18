@@ -6,8 +6,13 @@ const $ = (id) => document.getElementById(id);
 let fxRev = 0;
 const api = async (path, body) => {
   if (body !== undefined && (path === '/api/restore/filter' || path === '/api/restore/mask')) fxRev++;
+  const audio = path === '/api/restore/auto' && ['stems', 'audio', 'bursts', 'speakers'].includes(body?.tool);
+  const edit = audio && audioEdit;
+  if (audio) body = { ...body, clipEpoch: S.clipEpoch, audioRevision: S.audioRevision };
   const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json();
+  if (audio && (audioEdit !== edit || body.clipEpoch !== S.clipEpoch || body.audioRevision !== S.audioRevision))
+    throw Object.assign(new Error('클립, 채널 또는 설정이 바뀌어 분석 결과를 적용하지 않았습니다.'), { code: 'STALE' });
   if (!r.ok) { const e = new Error(j.error || r.statusText); e.code = j.code; throw e; }
   return j;
 };
@@ -25,6 +30,8 @@ const remember = () => store.set('nrs.restore.paths', { out: $('outPath').value,
 const rMode = () => ($('rMode').value === 'file' ? 'file' : 'mxf');
 // 정제본 출력 진행(want = 시작할 때의 샷·이름·저장 위치·프리셋, phase = render | link | build | export | done | failed)
 const M = { want: null, phase: null, error: null, ex: null, jobAt: null };
+const mxfRunning = () => !!M.want && !['done', 'failed'].includes(M.phase);
+const renderTarget = () => ({ clipEpoch: S.clipEpoch, videoRevision: S.videoRevision, audioRevision: S.audioRevision });
 // 이름 짓기: 저장 위치(없으면 원본 폴더) + 원본 이름_restored + 확장자
 const defaultOutPath = (name, hasVideo, fallbackDir = '') => `${($('outDir')?.value || fallbackDir).replace(/[\\/]+$/, '')}\\${name.replace(/\.[^.\\]+$/, '')}_restored${hasVideo ? '.mov' : '.wav'}`.replace(/^\\/, '');
 // 불러온 파일 목록(서버의 작업 목록). 효과가 켜진 파일은 표시한다.
@@ -207,6 +214,8 @@ function showOpening(text) {
   status($('anStatus'), text);
 }
 window.openShotForRestore = (name) => guarded($('anStatus'), async () => {
+  if (!await flushParams() || !await flushFx()) return;
+  audioEdit++; videoEdit++;
   const label = window.binShots?.().find((s) => s.name === name)?.label || name;
   // 누르는 즉시 복구 화면으로: 이전 파일 재생을 멈추고 화면을 비운 뒤 진행 상황을 보인다
   stopVideoOnly();
@@ -276,6 +285,16 @@ function metaHtml(info, src) {
 
 // ---------------------------------------------------------------- 상태 반영
 function apply(v, { meta = true } = {}) {
+  if (v.clipEpoch < S.clipEpoch || (v.clipEpoch === S.clipEpoch && (v.audioRevision < S.audioRevision || v.videoRevision < S.videoRevision))) return;
+  if (v.clipEpoch != null && v.clipEpoch !== S.clipEpoch) {
+    audioEdit++;
+    clearTimeout(timer); pending = {};
+    clearTimeout(fxTimer); fxPending = {}; videoEdit++;
+    $('autoNote_stab').textContent = '';
+    soundInfo = {}; autoNotes = {}; spkSuggest = null;
+    showAutoNote();
+    for (const id of ['burstInfo', 'duckInfo']) setHtml($(id), '');
+  }
   if (v.project && (keyOf(v.project.sources[0]) !== srcKey() || v.project.sources[0]?.path !== source()?.path)) frameTimes = null;
   if ('project' in v && !('hashing' in v)) v = { ...v, hashing: null };
   S = { ...S, ...v };
@@ -283,7 +302,7 @@ function apply(v, { meta = true } = {}) {
   const has = !!S.project;
   $('previewBtn').disabled = !has || !source()?.metadata.has_audio;
   $('playBtn').disabled = !has;
-  $('renderBtn').disabled = !has || (S.job && !S.job.finished);
+  $('renderBtn').disabled = !has || mxfRunning() || (S.job && !S.job.finished);
   $('projName').textContent = has ? S.project.project_name : '';
   setHtml($('dirty'), S.workspace?.items.length ? (S.workspace.dirty ? '<span class="badge off">작업 저장 안 됨</span>' : '<span class="badge ok">작업 저장됨</span>') : '');
   renderOpened();
@@ -362,6 +381,8 @@ $('openedList').onclick = (e) => {
   const i = Number(e.target.closest('button')?.dataset.i);
   if (!Number.isInteger(i) || i === S.workspace?.active) return;
   guarded($('projStatus'), async () => {
+    if (!await flushParams() || !await flushFx()) return;
+    audioEdit++; videoEdit++;
     status($('projStatus'), '여는 중…');
     await opened(await api('/api/restore/select', { index: i }));
     status($('projStatus'), '');
@@ -374,6 +395,7 @@ function removeItem(i) {
   if (it.effects.length && !confirm(`'${it.path.split(/[\\/]/).pop()}'에 복구 설정이 있습니다. 목록에서 뺄까요?\n(원본과 렌더 결과 파일은 지우지 않습니다. 이 파일의 복구 설정은 사라집니다.)`)) return;
   guarded($('projStatus'), async () => {
     const wasActive = i === S.workspace.active;
+    if (wasActive) { audioEdit++; videoEdit++; clearTimeout(fxTimer); fxPending = {}; }
     const v = await api('/api/restore/remove', { index: i });
     if (wasActive) await opened(v); else apply(v);
     status($('projStatus'), '목록에서 뺐습니다. 원본과 렌더 결과 파일은 그대로입니다.', 'ok');
@@ -441,7 +463,7 @@ const sepOf = (p) => ({ engine: 'none', strength: 0, mode: 'mask', ...(p.separat
 // 소리 나누기(D-145·D-146): 일곱 소리, 값 −100~+100(0 그대로, −100 지움, +100 두 배). 분석(찾은 소리·제안)은 채널마다 기억해
 // 찾은 소리만 보인다(삼성 오디오 지우개처럼) — '모두 보기'로 전부. 분석 전이거나 새로 고친 뒤면 전부 보인다
 const SOUNDS = [['voice', '음성'], ['tonal', '웅웅거림(톤)'], ['noise', '지속 잡음'], ['reverb', '울림'], ['low', '저음 잡음(바람·진동)'], ['transient', '튀는 소리'], ['other', '나머지']];
-const soundInfo = {};
+let soundInfo = {};
 let soundAll = false;
 const sgnTxt = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0');
 const sndTxt = (v) => (v === 0 ? '0 · 그대로' : v <= -100 ? '−100 · 지움' : `${v > 0 ? '+' : '−'}${Math.abs(v)} · ${v > 0 ? '+' : ''}${(20 * Math.log10(1 + v / 100)).toFixed(1).replace('-', '−')}dB`);
@@ -453,7 +475,7 @@ function soundLevelsOf(p) {
 }
 function setSounds(patch, queue = true) {
   const p = effP(), sp = sepOf(p);
-  const next = { ...(soundLevelsOf(p) || Object.fromEntries(SOUNDS.map(([k]) => [k, 0]))), ...patch };
+  const next = { ...(pending.sounds || soundLevelsOf(p) || Object.fromEntries(SOUNDS.map(([k]) => [k, 0]))), ...patch };
   const off = Object.values(next).every((v) => v === 0);
   // 학습형 분리(세부 설정)와 함께 켤 수 없다 — 나누기를 쓰면 분리는 끈다. 예전 형식 stems는 sounds로 옮긴다
   const ch = { sounds: off ? null : next, stems: null, ...(!off && sp.engine !== 'none' && sp.strength > 0 ? { separation: null } : {}) };
@@ -481,12 +503,12 @@ function buildSoundRows() {
     const ch = waveCh, b = $('sndAnalyze');
     b.disabled = true; b.textContent = '분석 중…';
     try {
-      await flushParams();
+      if (!await flushChannel()) return;
       const s = await analyzeSounds(ch);
       const sug = s.measured.sounds.filter((q) => q.suggest);
       autoNotes[ch] = `<b>${nChannels() > 1 ? `CH${ch + 1} ` : ''}소리 분석</b> — 찾은 소리 ${s.measured.sounds.filter((q) => q.found && q.key !== 'voice').length}가지${sug.length ? `, 지우기 제안 ${sug.map((q) => `${q.name} ${sgnTxt(q.value)}`).join(' · ')}` : ', 지울 만한 소리 없음'}. 값은 바꾸지 않았습니다 — 줄마다 '제안'을 누르거나 '제안대로'.${s.warnings.length ? '<br>' + s.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}<details class="small"><summary>잰 내용 자세히</summary>${esc(s.explain)}</details>`;
     } catch (e) {
-      autoNotes[ch] = `<b>소리 분석 실패</b> — ${esc(e.message)}`;
+      if (e.code !== 'STALE') autoNotes[ch] = `<b>소리 분석 실패</b> — ${esc(e.message)}`;
     } finally {
       b.textContent = '소리 분석';
       renderAudioPanel();
@@ -544,11 +566,11 @@ function renderBig(f) {
 }
 $('boStrength').oninput = () => { $('boStrengthV').textContent = $('boStrength').value; queueParams({ strength: Number($('boStrength').value) }); };
 $('chOn').onchange = async () => {
-  await flushParams();
+  const want = $('chOn').checked;
+  if (!await flushChannel()) return;
   const f = audioFilter();
   if (!f) return;
-  const want = $('chOn').checked;
-  if (nChannels() <= 1) return sendFilter({ enabled: want });
+  if (nChannels() === 1) return sendFilter({ enabled: want, params: { channels: want ? [0] : [] } });
   const chs = selectedChannels().filter((c) => c !== waveCh);
   if (want) chs.push(waveCh);
   await sendFilter({ ...(want && !f.enabled ? { enabled: true } : {}), params: { channels: chs.sort((a, b) => a - b) } });
@@ -689,17 +711,23 @@ function renderMatch(p) {
        <div class="row">강도 <input type="number" min="0" max="100" style="width:52px" data-m="amount" value="${m.amount ?? 100}">% <label><input type="checkbox" data-m="level" ${m.level !== false ? 'checked' : ''}> 음량도 맞춤</label></div>`);
 }
 $('addEq').onclick = () => setParams({ eq: [...(effP().eq || []), { freq_hz: 3000, gain_db: 0, q: 1 }] });
-$('resetAudio').onclick = () => setParams({ algorithm: 'nrs-spectral-attenuation-2', strength: 0, strength_keyframes: [], wet: 100, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, bypass_ranges: [], attack_ms: 50, release_ms: 300, speech_protect: 50, tonal_suppress: 0, gate: 0, declick: 0, dereverb: 0, thump: 0, match: null, separation: null, level: 0, level_target_db: -26, compress: 0, limit_db: null, out_gain_db: 0, substitute: null, duck: null, burst: null });
+$('resetAudio').onclick = () => setParams({ algorithm: 'nrs-spectral-attenuation-2', strength: 0, strength_keyframes: [], wet: 100, highpass_hz: 0, notch_hz: 0, notch_harmonics: 0, eq: [], noise_profile: null, bypass_ranges: [], attack_ms: 50, release_ms: 300, speech_protect: 50, tonal_suppress: 0, gate: 0, declick: 0, dereverb: 0, thump: 0, match: null, separation: null, sounds: null, stems: null, level: 0, level_target_db: -26, compress: 0, limit_db: null, out_gain_db: 0, substitute: null, duck: null, burst: null });
 $('sepEngine').onchange = () => setParams({ separation: $('sepEngine').value === 'none' ? null : { ...sepOf(effP()), engine: $('sepEngine').value } });
 $('sepMode').onchange = () => setParams({ separation: { ...sepOf(effP()), mode: $('sepMode').value } });
 $('ambKeep').onchange = () => { if ($('ambKeep').value !== 'custom') setParams({ wet: Number($('ambKeep').value) }); };
 // 음성만 강조(2026-11-17 사용자 청취 13번이 낫다, D-122): 분리 80(마스크, 쉼 40dB·말소리 칸 15dB) + 겹친 억제 끔 + 울림 줄이기 60 + 주변 소리 −24dB
 // + 말소리 레벨링 100(목표 −26dBFS — 카메라 가까운 기자와 먼 인터뷰이의 크기 차를 줄임) + 봉우리 제한 −2dBTP. 출력 이득은 녹음마다 달라 건드리지 않음.
 // 다른 값(하이패스·톤 억제·톤 맞추기…)은 그대로
-$('voicePreset').onclick = () => setParams({ separation: { ...sepOf(effP()), engine: 'dfn3', strength: 80, mode: 'mask', speech_db: 15 }, strength: 0, strength_keyframes: [], gate: 0, dereverb: 60, wet: 94, level: 100, level_target_db: -26, limit_db: -2 });
+$('voicePreset').onclick = () => setParams({
+  sounds: null, stems: null, separation: { ...sepOf(effP()), engine: 'dfn3', strength: 80, mode: 'mask', speech_db: 15 },
+  strength: 0, strength_keyframes: [], gate: 0, dereverb: 60, wet: 94, level: 100, level_target_db: -26, limit_db: -2,
+}, { enable: true });
 $('limitOn').onchange = () => setParams({ limit_db: $('limitOn').checked ? Math.min(0, Math.max(-20, Number($('limitDb').value) || -1)) : null });
 $('limitDb').onchange = () => { if ($('limitOn').checked) setParams({ limit_db: Math.min(0, Math.max(-20, Number($('limitDb').value) || -1)) }); };
-$('aEnabled').onchange = () => sendFilter({ enabled: $('aEnabled').checked });
+$('aEnabled').onchange = () => {
+  const enabled = $('aEnabled').checked;
+  return sendFilter({ enabled, ...(enabled && nChannels() === 1 && { params: { channels: [0] } }) });
+};
 $('aAlgo').onchange = () => setParams({ algorithm: $('aAlgo').value });
 $('setNp').onclick = () => {
   if (!sel || sel.b - sel.a < 0.25) return status($('fxStatus'), '오디오 비교 파형에서 0.25초 이상 잡음만 있는 구간을 드래그해 선택하세요.', 'err');
@@ -793,7 +821,7 @@ $('burstBox').onchange = (e) => {
   burstSet({ ranges: out });
 };
 $('findBursts').onclick = () => guarded($('fxStatus'), async () => {
-  await flushParams();
+  if (!await flushChannel()) return;
   const btn = $('findBursts');
   btn.disabled = true;
   $('burstInfo').textContent = `CH${waveCh + 1}에서 갑자기 솟은 소리를 찾는 중…`;
@@ -841,7 +869,7 @@ const applySpk = () => {
 };
 $('duckInfo').onclick = (e) => { if (e.target.dataset.spkapply !== undefined) applySpk(); };
 $('findSpeakers').onclick = () => guarded($('fxStatus'), async () => {
-  await flushParams();
+  if (!await flushChannel()) return;
   const btn = $('findSpeakers');
   btn.disabled = true;
   $('duckInfo').textContent = `CH${waveCh + 1} 말 덩어리를 나누는 중…`;
@@ -858,36 +886,69 @@ $('findSpeakers').onclick = () => guarded($('fxStatus'), async () => {
   } catch (e) { $('duckInfo').textContent = ''; throw e; } finally { btn.disabled = !audioFilter(); }
 });
 const round3 = (x) => Math.round(x * 1000) / 1000;
-let pending = {}, timer = null;
-function queueParams(p) { Object.assign(pending, p); clearTimeout(timer); timer = setTimeout(flushParams, 250); }
-function flushParams() { clearTimeout(timer); const p = pending; pending = {}; return Object.keys(p).length ? sendFilter({ params: routeParams(p) }) : Promise.resolve(); }
-function setParams(p) { sendFilter({ params: routeParams(p) }); }
+let pending = {}, timer = null, audioEdit = 0, audioWrites = Promise.resolve(true);
+function queueParams(p) { audioEdit++; Object.assign(pending, p); clearTimeout(timer); timer = setTimeout(flushParams, 250); }
+function flushParams() { return Object.keys(pending).length ? setParams({}) : audioWrites; }
+async function flushChannel() {
+  const epoch = S.clipEpoch, ch = waveCh;
+  return await flushParams() && epoch === S.clipEpoch && ch === waveCh;
+}
+function setParams(p, { enable = false } = {}) {
+  clearTimeout(timer);
+  const ch = waveCh, patch = { ...pending, ...p };
+  pending = {};
+  if (patch.separation?.engine === 'dfn3' && patch.separation.strength > 0) {
+    patch.sounds = null;
+    patch.stems = null;
+  }
+  return sendFilter(() => {
+    const params = routeParams(patch, ch);
+    if (!enable) return { params };
+    params.channels = channelsWith(ch);
+    return { enabled: true, params };
+  });
+}
+const channelsWith = (ch) => [...new Set([...selectedChannels(), ch])].sort((a, b) => a - b);
 // 음성 채널별 설정: 채널이 둘 이상이면 강도·잡음 샘플 등은 지금 고른 채널(waveCh)에만 쓴다(channel_params[채널]).
 // 알고리즘·처리할 채널은 공통. 채널마다 다른 목소리가 들어 있는 P2 4채널을 채널별로 복구하기 위해(사용자 요청)
 const CH_KEYS = ['strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'eq', 'noise_profile', 'bypass_ranges', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'separation', 'level', 'level_target_db', 'compress', 'limit_db', 'out_gain_db', 'substitute', 'duck', 'burst', 'stems', 'sounds'];
 const chParams = (ch) => { const b = audioFilter()?.params || {}; return { ...b, ...(b.channel_params?.[ch] || {}) }; };
 const effP = () => (nChannels() > 1 ? chParams(waveCh) : audioFilter()?.params || {});
-function routeParams(p) {
+function routeParams(p, ch = waveCh) {
   if (nChannels() <= 1) return p;
   const out = {}, mine = {};
   for (const [k, v] of Object.entries(p)) (CH_KEYS.includes(k) ? mine : out)[k] = v;
   if (Object.keys(mine).length) {
     const cps = [...(audioFilter().params.channel_params || [])];
     while (cps.length < nChannels()) cps.push(null);
-    cps[waveCh] = { ...(cps[waveCh] || {}), ...mine };
+    cps[ch] = { ...(cps[ch] || {}), ...mine };
     out.channel_params = cps;
   }
   return out;
 }
-async function sendFilter(body) {
+// 먼저 보낸 값이 반영된 뒤 채널별 배열을 만든다. 클립을 떠난 뒤에는 그 요청을 보내지 않는다.
+function sendFilter(body) {
+  audioEdit++;
+  const epoch = S.clipEpoch;
+  const task = audioWrites.then(() => writeAudio(body, epoch));
+  audioWrites = task;
+  task.then(() => { if (task === audioWrites) audioWrites = Promise.resolve(true); });
+  return task;
+}
+async function writeAudio(body, epoch) {
+  if (epoch !== S.clipEpoch) return false;
   try {
-    const v = await api('/api/restore/filter', { id: 'audio_restore', ...body });
+    const v = await api('/api/restore/filter', { id: 'audio_restore', clipEpoch: epoch, ...(typeof body === 'function' ? body() : body) });
+    if (epoch !== S.clipEpoch || v.audioRevision < S.audioRevision) return false;
     apply(v, { meta: false });
     status($('fxStatus'), audioFilter().enabled ? '설정을 바꿨습니다(저장 전).' : '음성 복구 꺼짐 — 결과 = 원음');
     if (S.preview) schedulePreview();
+    return true;
   } catch (e) {
+    if (epoch !== S.clipEpoch) return false;
     status($('fxStatus'), e.message, 'err');
-    apply(await api('/api/restore/state?light=1'), { meta: false });
+    try { apply(await api('/api/restore/state?light=1'), { meta: false }); } catch { /* 최초 오류를 유지 */ }
+    return false;
   }
 }
 
@@ -915,12 +976,12 @@ function requestNext(from, after = false) {
   loadWin({ start: from, duration: Math.min(after ? ROLL_FIRST : ROLL_SEC, duration() - from), ...(after && { after: winSeq }) }, false, true, true).then((w) => { if (my === nextSeq) { nextBusy = false; nextReady = w; } }, () => { if (my === nextSeq) nextBusy = false; });
 }
 function schedulePreview() { clearTimeout(pvTimer); dropNext(); winBusy = true; pvTimer = setTimeout(() => makePreview(true, pvRange(), true), 500); }
-function clearPreview() { stop(); roll = false; buffers = null; S.preview = null; specCache = {}; offset = 0; sel = null; drawAll(); $('playBtn').disabled = !S.project; $('pvWarn').innerHTML = ''; status($('pvStatus'), ''); }
+function clearPreview() { clearTimeout(pvTimer); winSeq++; winBusy = false; stop(); roll = false; buffers = null; S.preview = null; renderListenMatch(); specCache = {}; offset = 0; sel = null; drawAll(); $('playBtn').disabled = !S.project; $('pvWarn').innerHTML = ''; status($('pvStatus'), ''); }
 // 미리듣기 한 구간을 만들어 받는다. 화면 상태는 바꾸지 않는다(apply·swap은 부른 쪽이)
 // quick: 잡음 샘플이 30초보다 멀면 사이를 건너뛰고 그 부분만 붙여 처리한다(준비 시간이 위치와 상관없이 같다). '미리듣기' 버튼은 예전처럼 120초까지 이어서 처리
 async function loadWin(range, now = false, quick = true, next = false) {
   // 음량 맞춤 값은 쓸 때만 잰다(다음 창은 첫 창의 값을 그대로 쓴다). 표본은 같은 응답에 온다(D-133, restore_api.mjs sendPcm)
-  const body = { ...range, now, quick, next, inline: true, seq: winSeq, measure: !quick || (!next && $('listenMatch').checked && 'match') };
+  const body = { ...range, now, quick, next, inline: true, seq: winSeq, measure: !quick || ($('listenMatch').checked && (!next || listenDb() == null) && 'match') };
   const res = await fetch('/api/restore/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!res.ok) { const j = await res.json(), e = new Error(j.error || res.statusText); e.code = j.code; throw e; }
   const raw = await res.arrayBuffer(), n = new DataView(raw).getUint32(0, true), { preview: pv, planes } = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, n)));
@@ -997,20 +1058,20 @@ let playGen = 0;
 const meterBus = () => (ctx._meterBus ??= ctx.createGain());
 // 원음·복구음·제거 성분을 같은 시각에 시작한다(이득만 바꿔 A/B). at = 오디오 장치 시각, from = 버퍼 안 위치(초)
 // fadeIn: 앞 창과 겹쳐 시작할 때 커지는 시간(초)
-function makeNodes(bufs, at, from, fadeIn = 0) {
+function makeNodes(bufs, at, from, fadeIn = 0, pv = S.preview) {
   return KINDS.map((k) => {
     // 고른 채널 하나만 양쪽 스피커로(여러 채널이 섞여 들리지 않게)
     const s = ctx.createBufferSource(), g = ctx.createGain(), x = ctx.createGain(), split = ctx.createChannelSplitter(bufs[k].numberOfChannels), mono = ctx.createGain();
     s.buffer = bufs[k];
     s.loop = loopOn && !roll;
-    g.gain.value = k === abKind ? abGain(k) : 0;
+    g.gain.value = k === abKind ? abGain(k, pv) : 0;
     s.connect(split);
     split.connect(mono, Math.min(waveCh, bufs[k].numberOfChannels - 1));
     mono.connect(x).connect(g).connect(ctx.destination);
     if (fadeIn) { x.gain.setValueAtTime(0, at); x.gain.linearRampToValueAtTime(1, at + fadeIn); }
     g.connect(meterBus());
     s.start(at, from);
-    return { k, s, g, x };
+    return { k, s, g, x, pv };
   });
 }
 async function play() {
@@ -1052,18 +1113,24 @@ function setAb(k) {
   [...$('ab').children].forEach((b) => b.classList.toggle('on', b.dataset.k === k));
   $('pPlayer').classList.toggle('listening', k === 'orig');
   $('pRecorder').classList.toggle('listening', k !== 'orig');
-  for (const n of [...(nodes || []), ...(nextWin?.nodes || [])]) n.g.gain.setValueAtTime(n.k === k ? abGain(n.k) : 0, ctx.currentTime);
+  updateAbGains();
   document.querySelectorAll('.wave[data-k]').forEach((w) => w.classList.toggle('dimmed', KINDS.includes(w.dataset.k) && w.dataset.k !== k));
   drawSpec();
 }
 $('ab').onclick = (e) => { const k = e.target.dataset.k; if (k) setAb(k); };
 // 비교 청취용 음량 맞춤(D-073): 복구음을 원본과 같은 라우드니스로 — 재생 이득만, 렌더·프로젝트 설정 아님(명세 §4 같은 레벨 비교)
-function abGain(k) {
-  const d = S.preview?.listen_match_db;
+function listenDb(pv = S.preview) {
+  return pv?.listen_match_by_channel_db ? pv.listen_match_by_channel_db[waveCh] : pv?.listen_match_db;
+}
+function abGain(k, pv) {
+  const d = listenDb(pv);
   return k === 'processed' && $('listenMatch').checked && Number.isFinite(d) ? 10 ** (Math.max(-30, Math.min(30, d)) / 20) : 1;
 }
-function renderListenMatch() { const d = S.preview?.listen_match_db; $('listenMatchDb').textContent = Number.isFinite(d) && $('listenMatch').checked ? ` (복구음 ${d >= 0 ? '+' : ''}${d}dB)` : ''; }
-$('listenMatch').onchange = () => { if ($('listenMatch').checked && S.preview && S.preview.listen_match_db == null) schedulePreview(); renderListenMatch(); if (nodes) for (const n of nodes) n.g.gain.setValueAtTime(n.k === abKind ? abGain(n.k) : 0, ctx.currentTime); };
+function updateAbGains() {
+  for (const n of [...(nodes || []), ...(nextWin?.nodes || [])]) n.g.gain.setValueAtTime(n.k === abKind ? abGain(n.k, n.pv) : 0, ctx.currentTime);
+}
+function renderListenMatch() { const d = listenDb(); $('listenMatchDb').textContent = Number.isFinite(d) && $('listenMatch').checked ? ` (복구음 ${d >= 0 ? '+' : ''}${d}dB)` : ''; }
+$('listenMatch').onchange = () => { if ($('listenMatch').checked && S.preview && listenDb() == null) schedulePreview(); renderListenMatch(); updateAbGains(); };
 renderOpened();
 // 모니터를 누르면 그쪽 소리로 전환: 원본 플레이어 = A 원본, 복구 레코더 = B 복구(재생 중이면 같은 위치에서 바로 바뀜)
 $('pPlayer').addEventListener('pointerdown', () => setAb('orig'));
@@ -1165,13 +1232,19 @@ function stopVideoOnly() {
   loadFrame(frameAtTime(T.t), { seekAudio: false });
 }
 // 재생이 지금 창을 지나쳤는데 다음 창이 준비돼 있으면 그 창으로 바꾼다(원본 소리로 이어 재생하는 중에)
+// 이어 듣는 동안 각 채널에서 처음 잰 유효값을 유지한다. 첫 창이 무음이면 다음 창의 측정값을 쓴다.
+function carryMatch(cur, next) {
+  if (!cur) return;
+  next.listen_match_db = cur.listen_match_db ?? next.listen_match_db;
+  if (cur.listen_match_by_channel_db) next.listen_match_by_channel_db = cur.listen_match_by_channel_db.map((d, c) => d ?? next.listen_match_by_channel_db?.[c] ?? null);
+}
 function adoptNext(t) {
   if (!nextReady || winBusy) return;
   if (t >= nextReady.pv.end - 0.05) { nextReady = null; return; }
   if (t < nextReady.pv.start) return;
   const w = nextReady;
   nextReady = null;
-  if (S.preview) w.pv.listen_match_db = S.preview.listen_match_db;
+  carryMatch(S.preview, w.pv);
   showWin(w);
   drawAll();
   renderListenMatch();
@@ -1184,11 +1257,11 @@ function rollTick() {
     const w = nextReady, cur = S.preview;
     nextReady = null;
     if (w.pv.start > cur.start && w.pv.start <= cur.end) {
-      w.pv.listen_match_db = cur.listen_match_db; // 음량 맞춤은 이어 듣는 동안 첫 창의 값 그대로(창마다 다시 맞추면 크기가 출렁인다)
+      carryMatch(cur, w.pv);
       const at = startedAt + (w.pv.start - cur.start); // 새 창의 첫 표본이 화면 시각과 맞는 장치 시각
       if (ctx.currentTime <= at - 0.02) {
         for (const n of nodes) { n.x.gain.setValueAtTime(1, at); n.x.gain.linearRampToValueAtTime(0, at + ROLL_XF); }
-        nextWin = { ...w, at, nodes: makeNodes(w.buffers, at, 0, ROLL_XF) };
+        nextWin = { ...w, at, nodes: makeNodes(w.buffers, at, 0, ROLL_XF, w.pv) };
       } else if (ctx.currentTime >= endAt) nextReady = w; // 이미 끝났다 — 아래에서 원본 소리로 잇고 vtick이 이 창으로 바꾼다
     }
   }
@@ -1615,7 +1688,13 @@ function renderLegacy() {
 }
 $('legacyFx').addEventListener('click', async (e) => {
   if (e.target.id !== 'legacyOff') return;
-  for (const id of REMOVED_FX) if (fxOf(id)?.enabled) await sendFx(id, { enabled: false }, false);
+  if (!await flushChannel()) return;
+  const epoch = S.clipEpoch;
+  for (const id of REMOVED_FX) {
+    if (epoch !== S.clipEpoch) return;
+    if (fxOf(id)?.enabled && !await sendFx(id, { enabled: false }, false)) return;
+  }
+  if (epoch !== S.clipEpoch) return;
   if (legacySub()) {
     const p = audioFilter().params;
     await sendFilter({ params: { substitute: null, ...(p.channel_params && { channel_params: p.channel_params.map((c) => c && { ...c, substitute: null }) }) } });
@@ -1630,29 +1709,39 @@ async function runAuto(tool) {
   btn.disabled = true;
   note.className = 'autonote on';
   note.textContent = '측정 중…';
+  const epoch = S.clipEpoch;
   try {
     if (tool === 'audio') { await autoChannel(note); return; }
-    let answer = await api('/api/restore/auto', { tool, frame: F.frame });
+    if (!await flushFx() || S.clipEpoch !== epoch) return;
+    const target = { clipEpoch: S.clipEpoch, videoRevision: S.videoRevision };
+    const edit = videoEdit, current = () => S.clipEpoch === target.clipEpoch && videoEdit === edit && S.videoRevision === target.videoRevision;
+    const analyze = () => api('/api/restore/auto', { tool, frame: F.frame, ...target });
+    let answer = await analyze();
     if (tool === 'stab' && answer.analysis_started) {
       while (true) {
         await new Promise((r) => setTimeout(r, 500));
+        if (!current()) return;
         const state = await api('/api/restore/state?light=1');
         apply(state, { meta: false });
+        if (!current()) return;
         if (!state.stabJob) throw new Error('다른 클립을 열어 분석이 중단됐습니다.');
         if (state.stabJob?.finished) {
           if (!state.stabJob.ok) throw new Error(state.stabJob.error.message);
           break;
         }
       }
-      answer = await api('/api/restore/auto', { tool, frame: F.frame });
+      answer = await analyze();
     }
     const { suggestion: s } = answer;
-    await sendFx('stabilize', { enabled: true, params: s.params });
+    if (!current() || !await sendFx('stabilize', { enabled: true, params: s.params, ...target })) return;
     note.innerHTML = `<b>자동 값 적용</b> — ${esc(s.explain)}${s.warnings.length ? '<br>' + s.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}`;
     updateStabPlan();
   } catch (e) {
+    if (tool === 'audio' && e.code === 'STALE') return showAutoNote();
     note.innerHTML = `<span style="color:var(--err-text)">${esc(e.message)}</span>`;
   } finally {
+    if (tool !== 'audio' && note.textContent === '측정 중…')
+      note.textContent = epoch !== S.clipEpoch ? '' : '설정이 바뀌어 자동 값을 적용하지 않았습니다.';
     btn.disabled = false;
   }
 }
@@ -1660,14 +1749,26 @@ document.querySelectorAll('[data-auto]').forEach((b) => (b.onclick = () => runAu
 // 음성 자동 복구(D-141): 고른 채널 하나를 재서 그 채널에 맞춘다. 사용자가 채널을 고르고 누르는 것이 곧 그 채널을 처리하겠다는 선택이다(D-128).
 // 1) 잡음 줄이기 값 — 가장 조용한 1초(잡음 바닥)·말소리 크기 → 강도, 톤성 잡음·음색(EQ)·튀는 소리·게이트(autoAudio)
 // 2) 잡소리 구간 — 그 채널에서 갑자기 솟은 곳(찾는 기준은 세부 설정 값), 목소리가 거의 없는 곳은 '말 없음'
-// 그 채널의 예전 세부 값은 이 값으로 바뀌고(낮출 구간·고친 잡소리 구간은 남김), 다른 채널의 값·켜짐은 그대로다.
+// 자동으로 정하는 항목만 갱신한다. 출력·원음 유지 구간 등 수동 값과 다른 채널의 값·켜짐은 유지한다.
 // 녹음된 소리가 없는 채널이면 처리할 채널에서 빼 원본 그대로 둔다
 let autoNotes = {}; // 채널별 마지막 자동 복구 결과(채널을 바꾸면 그 채널 것을 보인다)
 const showAutoNote = () => { const h = autoNotes[waveCh]; $('autoNote_audio').className = h ? 'autonote on' : 'autonote'; $('autoNote_audio').innerHTML = h || ''; };
 async function autoChannel(note) {
-  await flushParams();
   const n = nChannels(), ch = n > 1 ? waveCh : 0, tag = n > 1 ? `CH${ch + 1} ` : '';
+  const epoch = S.clipEpoch;
+  if (!await flushChannel()) return showAutoNote();
+  delete autoNotes[ch];
   const others = selectedChannels().filter((c) => c !== ch);
+  const audioRevision = S.audioRevision;
+  const commit = async (patch) => {
+    const body = patch ? { enabled: true, params: routeParams({ ...patch, algorithm: 'nrs-spectral-attenuation-2', channels: channelsWith(ch) }, ch) }
+      : { params: { channels: others } };
+    if (!await sendFilter({ ...body, audioRevision }) || epoch !== S.clipEpoch || ch !== waveCh) {
+      showAutoNote();
+      return false;
+    }
+    return true;
+  };
   // 소리 나누기(D-145): 엔진이 있으면 이 채널을 나눠 재고 시작 크기를 넣는다. 다른 억제(잡음 감쇠·게이트·튀는 소리·톤 억제·자동 잡소리 구간)는
   // 말소리를 깎을 수 있어 끈다 — 사람이 넣거나 고친 잡소리 구간·낮출 구간은 남긴다. 엔진이 없으면 아래 예전 방식으로
   if (S.capabilities?.separation?.available) {
@@ -1676,20 +1777,19 @@ async function autoChannel(note) {
       const s = await analyzeSounds(ch);
       const f = audioFilter(), cur = n > 1 ? chParams(ch) : f.params;
       const keepB = (cur.burst?.ranges || []).filter((q) => q.auto !== true);
-      const cp = { ...s.params, stems: null, strength: 0, strength_keyframes: [], wet: 100, gate: 0, declick: 0, tonal_suppress: 0, dereverb: 0, thump: 0, eq: [], separation: null, burst: keepB.length ? { ...(cur.burst || {}), ranges: keepB } : null, ...(cur.duck ? { duck: cur.duck } : {}) };
-      if (n > 1) {
-        const cps = [...(f.params.channel_params || [])];
-        while (cps.length < n) cps.push(null);
-        cps[ch] = cp;
-        await sendFilter({ enabled: true, params: { algorithm: 'nrs-spectral-attenuation-2', channel_params: cps, channels: [...others, ch].sort((a, b) => a - b) } });
-      } else await sendFilter({ enabled: true, params: { algorithm: 'nrs-spectral-attenuation-2', ...cp } });
+      const cp = {
+        ...s.params, stems: null, strength: 0, strength_keyframes: [], wet: 100, gate: 0,
+        declick: 0, tonal_suppress: 0, dereverb: 0, thump: 0, eq: [], separation: null,
+        burst: keepB.length ? { ...cur.burst, ranges: keepB } : null,
+      };
+      if (!await commit(cp)) return;
       renderAudioPanel();
       const found = s.measured.sounds.filter((q) => q.found && q.key !== 'voice'), sug = found.filter((q) => q.suggest);
       note.innerHTML = autoNotes[ch] = `<b>${tag}소리 나누기 적용</b> — 이 채널만 나눴습니다(다른 채널은 그대로).<br>찾은 소리: ${found.map((q) => `${q.name} <b>${q.share_pct}%</b>`).join(' · ') || '없음'}<br>${sug.length ? `지우기 제안을 넣었습니다: ${sug.map((q) => `${q.name} <b>${sgnTxt(q.value)}</b>`).join(' · ')}. 음성은 0(그대로).` : '지울 만큼 들리는 소리가 없어 모두 0(그대로)입니다.'} <b>위 슬라이더로 들어 보며 고르세요</b>(−100 지움 ~ +100 키움). 잡음 감쇠·게이트·자동 잡소리 구간은 말소리를 깎을 수 있어 껐습니다${keepB.length ? `(직접 넣은 잡소리 구간 ${keepB.length}곳은 남김)` : ''}.${s.warnings.length ? '<br>' + s.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}<details class="small"><summary>잰 내용 자세히</summary>${esc(s.explain)}</details>`;
       return;
     } catch (e) {
       if (['ALL_SILENT', 'NEAR_SILENT', 'NO_INPUT'].includes(e.code)) {
-        if (n > 1 && selectedChannels().includes(ch)) await sendFilter({ params: { channels: others } });
+        if (selectedChannels().includes(ch) && !await commit(null)) return;
         note.innerHTML = autoNotes[ch] = `<b>${tag}원본 그대로</b> — ${esc(e.message)}`;
         return;
       }
@@ -1703,25 +1803,18 @@ async function autoChannel(note) {
     ({ suggestion: s } = await api('/api/restore/auto', { tool: 'audio', frame: F.frame, channels: [ch] }));
   } catch (e) {
     if (!['ALL_SILENT', 'NEAR_SILENT', 'NO_INPUT'].includes(e.code)) throw e;
-    if (n > 1 && selectedChannels().includes(ch)) await sendFilter({ params: { channels: others } });
+    if (selectedChannels().includes(ch) && !await commit(null)) return;
     note.innerHTML = autoNotes[ch] = `<b>${tag}원본 그대로</b> — ${esc(e.message)}`;
     return;
   }
   note.textContent = `${tag}갑자기 솟은 잡소리를 찾는 중…`;
   let r = null, bErr = '';
-  try { ({ suggestion: r } = await api('/api/restore/auto', { tool: 'bursts', channel: ch, min_rise_db: Number($('burstRise').value) })); } catch (e) { bErr = e.message; }
+  try { ({ suggestion: r } = await api('/api/restore/auto', { tool: 'bursts', channel: ch, min_rise_db: Number($('burstRise').value) })); } catch (e) { if (e.code === 'STALE') throw e; bErr = e.message; }
   const f = audioFilter(), cur = n > 1 ? chParams(ch) : f.params;
   const { mine, add } = r ? burstMerge(cur, r) : { mine: cur.burst?.ranges || [], add: [] };
   const ranges = sortR([...mine, ...add]);
   const burst = ranges.length ? { depth_db: 40, from_hz: 2000, ...(cur.burst || {}), ranges } : null;
-  if (n > 1) {
-    const cps = [...(f.params.channel_params || [])];
-    while (cps.length < n) cps.push(null);
-    cps[ch] = { ...Object.fromEntries(Object.entries(s.params).filter(([k]) => CH_KEYS.includes(k))), strength_keyframes: [], burst, ...(cur.duck ? { duck: cur.duck } : {}) };
-    await sendFilter({ enabled: true, params: { algorithm: 'nrs-spectral-attenuation-2', channel_params: cps, channels: [...others, ch].sort((a, b) => a - b) } });
-  } else {
-    await sendFilter({ enabled: true, params: { ...s.params, strength_keyframes: [], burst } }); // 자동 값은 강도 하나 — 구간별 강도는 지운다
-  }
+  if (!await commit({ ...s.params, sounds: null, stems: null, separation: null, strength_keyframes: [], burst })) return;
   if (r) setHtml($('burstInfo'), burstMsg(r, add));
   const q = add.filter((x) => x.quiet).length;
   note.innerHTML = autoNotes[ch] = `<b>${tag}자동 복구 적용</b> — 이 채널만 재서 맞췄습니다(다른 채널은 그대로).<br><b>잡음 줄이기</b> 강도 ${s.params.strength} (신호 대 잡음 ${s.measured.snr_db}dB)<br><b>잡소리 구간</b> ${bErr ? `<span style="color:var(--err-text)">찾지 못함: ${esc(bErr)}</span>` : add.length ? `${add.length}곳 넣음${q ? ` (말 없음 ${q}곳)` : ''} — '목록 보기·듣기'에서 시각을 눌러 들어 보고 말소리면 ✕로 지우세요.` : '갑자기 솟은 곳이 없습니다.'}${s.warnings.length ? '<br>' + s.warnings.map((w) => '⚠ ' + esc(w.message)).join('<br>') : ''}<details class="small"><summary>잰 내용 자세히</summary>${esc(s.explain)}</details>`;
@@ -1748,7 +1841,9 @@ function renderChannels() {
 function selectCh(c) {
   if (!Number.isInteger(c) || c === waveCh) return;
   flushParams();
+  audioEdit++;
   waveCh = c;
+  renderListenMatch();
   renderAudioPanel();
   showAutoNote();
   specCache = {};
@@ -1874,31 +1969,52 @@ $('rtNext').onclick = () => { if (hasVideo()) loadFrame(F.frame + 1); };
 $('rtPlay').onclick = () => togglePlay();
 
 // 효과 값 전송(효과별로 모아서 0.3초 뒤)
-const fxPending = {};
-let fxTimer = null;
-function queueFx(id, p) { fxPending[id] = { ...fxPending[id], ...p }; clearTimeout(fxTimer); fxTimer = setTimeout(flushFx, 300); }
+let fxPending = {}, fxEpoch = null, fxTimer = null, videoEdit = 0, videoWrites = Promise.resolve(true);
+function queueFx(id, p) {
+  videoEdit++;
+  if (fxEpoch !== S.clipEpoch) { fxPending = {}; fxEpoch = S.clipEpoch; }
+  fxPending[id] = { ...fxPending[id], ...p };
+  clearTimeout(fxTimer);
+  fxTimer = setTimeout(flushFx, 300);
+}
 async function flushFx() {
   clearTimeout(fxTimer);
-  let sent = false;
-  for (const id of Object.keys(fxPending)) {
-    const p = fxPending[id];
-    delete fxPending[id];
-    await sendFx(id, { params: p }, false);
-    sent = true;
-  }
-  if (sent) loadFrame(F.frame);
+  if (fxEpoch !== S.clipEpoch) fxPending = {};
+  const ids = Object.keys(fxPending);
+  if (!ids.length) return videoWrites;
+  const results = await Promise.all(ids.map((id) => sendFx(id, {}, false)));
+  if (!results.every(Boolean)) return false;
+  loadFrame(F.frame);
+  return true;
 }
-async function sendFx(id, body, reload = true) {
+function sendFx(id, body, reload = true) {
+  const epoch = S.clipEpoch;
+  videoEdit++;
+  if (fxEpoch === epoch && fxPending[id]) {
+    body = { ...body, params: { ...fxPending[id], ...body.params } };
+    delete fxPending[id];
+  }
+  const task = videoWrites.then(() => writeFx(id, body, reload, epoch));
+  videoWrites = task;
+  task.then(() => { if (task === videoWrites) videoWrites = Promise.resolve(true); });
+  return task;
+}
+async function writeFx(id, body, reload, epoch) {
+  if (epoch !== S.clipEpoch) return false;
   try {
-    const v = await api('/api/restore/filter', { id, ...body });
+    const v = await api('/api/restore/filter', { id, clipEpoch: epoch, videoRevision: S.videoRevision, ...body });
+    if (epoch !== S.clipEpoch || v.videoRevision < S.videoRevision) return false;
     apply(v, { meta: false });
     status($('fxStatus'), '영상 효과 설정을 바꿨습니다(저장 전).');
     if (body.enabled && /\.(mov|mxf|wav)$/i.test($('outPath').value)) $('outPath').value = $('outPath').value.replace(/\.[^.\\]+$/, '.mkv');
     if (reload) loadFrame(F.frame);
     if (id === 'stabilize') updateStabPlan();
+    return true;
   } catch (e) {
+    if (epoch !== S.clipEpoch) return false;
     status($('fxStatus'), e.message, 'err');
-    apply(await api('/api/restore/state?light=1'), { meta: false });
+    try { apply(await api('/api/restore/state?light=1'), { meta: false }); } catch {}
+    return false;
   }
 }
 let stabPlanSeq = 0;
@@ -2190,8 +2306,10 @@ document.addEventListener('keydown', (e) => {
 
 // ---------------------------------------------------------------- 렌더
 $('renderBtn').onclick = () => guarded($('rStatus'), async () => {
-  await flushParams();
-  await flushFx();
+  if (!await flushChannel()) return;
+  if (mxfRunning()) return;
+  const epoch = S.clipEpoch;
+  if (!await flushFx() || epoch !== S.clipEpoch) return;
   // 작업 구간만(D-107): 미리보기와 같은 프레임 범위 [a, b)
   let range;
   if ($('outRange').checked) {
@@ -2202,7 +2320,7 @@ $('renderBtn').onclick = () => guarded($('rStatus'), async () => {
   remember();
   if (rMode() === 'mxf') return renderMxf(range);
   M.want = null;
-  const v = await api('/api/restore/render', { output: $('outPath').value, removed: $('outRemoved').checked, overwrite: $('outOverwrite').checked, range });
+  const v = await api('/api/restore/render', { ...renderTarget(), output: $('outPath').value, removed: $('outRemoved').checked, overwrite: $('outOverwrite').checked, range });
   apply(v, { meta: false });
   pollJob();
 });
@@ -2216,42 +2334,56 @@ async function shotForSource(src) {
   return r.names[0] || null;
 }
 async function renderMxf(range) {
-  const src = source(), t = window.binExportTarget?.();
+  const src = source(), t = window.binExportTarget?.(), request = renderTarget();
   if (!src?.metadata.has_video) throw new Error('영상이 없는 원본은 MXF 파일로 만들 수 없습니다. 출력을 \'복구 결과 파일만\'으로 바꾸세요.');
   if (!t?.outDir) throw new Error('저장 위치를 고르세요(폴더 선택…).');
   const shot = await shotForSource(src);
   if (!shot) throw new Error('이 원본이 파일 서랍(빈)에 없어 MXF 파일로 내보낼 수 없습니다. 파일 서랍에 원본을 불러오거나 출력을 \'복구 결과 파일만\'으로 바꾸세요.');
-  const target = mxfTarget();
-  const st = await api('/api/path-status', { path: target, file: true });
+  const target = t.outDir.replace(/[\\/]+$/, '') + '\\' + t.filename + '.mxf';
+  const st = await api('/api/path-status', { path: target, file: true, planMxf: true });
+  if (mxfRunning() || request.clipEpoch !== S.clipEpoch) return;
   if (st.error) throw new Error(st.error);
-  if (st.exists && !confirm(`같은 이름의 파일이 있습니다. 덮어쓸까요?\n${target}`)) return;
+  if (st.existing?.length && !confirm(`같은 이름의 파일이 있습니다. 덮어쓸까요?\n${st.existing.join('\n')}`)) return;
   window.binRememberPhrase?.();
-  M.want = { shot, src: src.path, filename: t.filename, outDir: t.outDir, presetId: t.presetId, overwrite: !!st.exists };
+  M.want = { id: crypto.randomUUID(), approval: st.approval, shot, snapshot: window.seqRestoreSnapshot(shot), src: src.path, filename: t.filename, outDir: t.outDir, presetId: t.presetId, overwrite: !!st.existing?.length };
   M.phase = 'render'; M.error = null; M.ex = null; M.jobAt = null;
   setHtml($('report'), '');
-  const v = await api('/api/restore/render', { intermediate: true, range });
-  M.jobAt = v.job?.started_at ?? null;
-  apply(v, { meta: false });
-  pollJob();
+  $('renderBtn').disabled = true;
+  try {
+    const v = await api('/api/restore/render', { ...request, intermediate: true, range, jobId: M.want.id });
+    M.jobAt = v.job?.started_at ?? null;
+    apply(v, { meta: false });
+    pollJob();
+  } catch (e) {
+    M.phase = 'failed'; M.want = null; M.error = e.message;
+    $('renderBtn').disabled = !S.project || !!(S.job && !S.job.finished);
+    throw e;
+  }
 }
 const MXF_PHASE = { link: '복구 결과 확인·연결', build: '출력 타임라인 구성', export: 'MXF 인코드', finalize: '마무리(오디오 트랙·타임코드)', verify: '출력 검증(ffprobe)', report: '보고서·SHA-256' };
 async function continueMxf(j) {
   const w = M.want;
+  const check = () => { if (w.cancelled || M.want !== w) throw new Error('내보내기를 취소했습니다.'); };
   try {
+    check();
     M.phase = 'link'; renderJob();
     const link = await api('/api/sequence/restored', { name: w.shot, file: j.report.output.path });
+    check();
     M.phase = 'build'; renderJob();
-    await window.seqBuildRestored(w.shot, link);
+    await window.seqBuildRestored(w.shot, link, w.snapshot, w.id);
+    check();
     M.phase = 'export'; renderJob();
-    await api('/api/export', { filename: w.filename, outDir: w.outDir, overwrite: w.overwrite, presetId: w.presetId, restore: true });
+    await api('/api/export', { requestId: w.id, approval: w.approval, filename: w.filename, outDir: w.outDir, overwrite: w.overwrite, presetId: w.presetId, restore: true });
+    if (w.cancelled) await api('/api/export/cancel', { requestId: w.id });
     for (;;) {
       const p = await api('/api/progress');
+      if (p.exportJob?.requestId !== w.id) throw new Error('출력 작업이 바뀌었습니다. 내보내기 결과를 확인하세요.');
       M.ex = p.exportJob;
       renderJob();
       if (!M.ex || M.ex.finished) break;
       await new Promise((r) => setTimeout(r, 600));
     }
-    if (!M.ex?.ok) throw new Error(M.ex?.log ? 'MXF 출력 실패 또는 중지됨. 로그는 서버 창을 확인하세요.' : 'MXF 출력 실패 또는 중지됨.');
+    if (!M.ex?.ok) throw new Error(M.ex?.log?.trim().split('\n').at(-1) || 'MXF 출력 실패 또는 중지됨.');
     M.phase = 'done';
     window.binExportDone?.();
   } catch (e) { M.phase = 'failed'; M.error = e.message; }
@@ -2268,7 +2400,11 @@ function renderMxfJob(j) {
   $('rProgress').style.display = running ? '' : 'none';
   $('rProgress').firstElementChild.style.width = Math.round(pct) + '%';
   if (running) { status($('rStatus'), `${step} … ${Math.round(pct)}%${tail}`); return; }
-  if (M.phase === 'failed') { status($('rStatus'), M.error, 'err'); return; }
+  if (M.phase === 'failed') {
+    status($('rStatus'), M.error, 'err');
+    if (ex?.verify) setHtml($('report'), window.binVerifyHtml?.(ex) || '');
+    return;
+  }
   $('rStatus').className = 'status ok';
   $('rStatus').innerHTML = `MXF 파일 완료 (${Math.round(ex.seconds)}초) · <span class="mono">${esc(ex.target)}</span> <a href="#" id="openMxf" style="color:var(--hot-text)">폴더 열기</a>`;
   $('openMxf').onclick = (e) => { e.preventDefault(); api('/api/reveal', { path: ex.target }); };
@@ -2319,7 +2455,12 @@ $('toSeqBtn').onclick = () => guarded($('toSeqStatus'), async () => {
   status($('toSeqStatus'), `타임라인 클립 ${n}개가 이제 복구 결과를 씁니다(구간 그대로).${part} 원본은 바뀌지 않았고, 편집 모드의 '원본으로'로 되돌릴 수 있습니다.`, 'ok');
 });
 $('cancelBtn').onclick = async () => {
-  if (M.want && ['link', 'build', 'export'].includes(M.phase)) { await api('/api/export/cancel', {}); return; }
+  if (mxfRunning()) {
+    M.want.cancelled = true;
+    if (M.phase === 'export') await api('/api/export/cancel', { requestId: M.want.id });
+    if (M.phase === 'render') await api('/api/restore/cancel', { jobId: M.want.id });
+    return;
+  }
   apply(await api('/api/restore/cancel', {}), { meta: false });
 };
 async function pollJob() {
@@ -2329,13 +2470,14 @@ async function pollJob() {
 }
 function renderJob() {
   const j = S.job;
+  $('renderBtn').disabled = !S.project || mxfRunning() || !!(j && !j.finished);
   const running = j && !j.finished;
   // 내보내기 화면의 작업 목록: 서버 작업 상태 그대로(단계·진행률·실패 이유)
   // 정제본 MXF 출력 중(D-148): 복구 렌더가 끝나면 이어서 연결·출력, 표시는 두 단계를 합쳐서
-  if (M.want && M.phase && (M.phase !== 'render' || (j && j.started_at === M.jobAt))) {
+  if (M.want && M.phase && (M.phase !== 'render' || (j && j.jobId === M.want.id))) {
     if (M.phase === 'render' && j.finished) {
       if (j.ok) { M.phase = 'link'; continueMxf(j); }
-      else { M.phase = 'failed'; M.error = `복구 렌더 실패: ${j.error.message} [${j.error.code}]`; }
+      else { M.phase = 'failed'; $('renderBtn').disabled = !S.project; M.error = `복구 렌더 실패: ${j.error.message} [${j.error.code}]`; }
     }
     renderToSeq();
     return renderMxfJob(j);
@@ -2392,6 +2534,7 @@ $('exitBtn').onclick = askExit;
 window.nrsAskExit = () => { if (exited || (!busy() && !workLeft().length)) return false; askExit(); return true; };
 $('exitCancel').onclick = () => $('exitDlg').close();
 const exitApp = (save) => guarded($('exitStatus'), async () => {
+  if (save && (!await flushParams() || !await flushFx())) throw new Error('복구 설정을 저장하지 못했습니다. 복구 화면에서 설정을 확인하세요.');
   stop();
   window.seqStop?.();
   window.seqKeepPos?.();

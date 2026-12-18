@@ -1,5 +1,98 @@
 # 테스트 보고서 (TEST_REPORT)
 
+## 세션 2026-12-18 (D-174) — Windows 설치 시험과 전체 회귀
+
+- `wireless-interference` 0.1.10. 확인용 서버·작업·분리 캐시는 아래 임시 폴더를 사용했다. 설치 시험은 자체 임시 설치 경로와 시험 전용 등록 키만 사용했다. 실제 사용자 설치와 Windows 보안 설정은 바꾸지 않았다. P2 직접 읽기 시험은 임시 카드 구조를 사용했고 E 드라이브에는 쓰지 않았다.
+- D-173 로그에서 두 실패 모두 첫 설치 후 같은 설치 파일로 재설치를 시작하는 시점에 `EPERM`이 발생했다. 자식 프로세스가 시작되지 않았다. 설치 시험과 미디어 시험 여섯 파일을 병렬로 돌린 진단 실행은 46개 모두 통과했다. 진단용 복사본으로 실행 시작·종료를 기록했으며 같은 파일로 재설치도 성공했다. 따라서 특정 프로그램이 실행을 막았다는 결론을 내릴 근거는 부족하다.
+- 별도로 Windows 응용 프로그램 로그에서 시험용 텍스트 도구의 실행 시도(이벤트 1109)를 확인했다. 최종 수정 후 같은 조건의 라이선스 오류 시험과 전체 설치 시험에서 해당 기록이 0건이었다. 이 기록은 잘못된 도구 호출을 보여 준다. 설치 파일의 실행 거부와 같은 원인인지는 확인하지 못했다.
+- 첫 전체 실행은 508개 중 507개 통과했다. 설치 5개는 통과했고 P2-6만 대기 한도 240초를 넘겼다. P2 미리보기의 저우선순위 작업을 다른 인코더와 분리한 뒤 해당 시험은 3.50초에 통과했다. 프레임 비교, 중단과 재개, 대기 한도는 유지했다.
+- 최종 실행 결과는 **508개 통과, 실패·취소·건너뜀 0개, 종료 코드 0**이다. 설치 5개, P2 직접 읽기 8개, 나머지 495개로 구성된다. 세 단계의 합산 시간은 약 19분 32초다. 설치 파일 시험은 재시도 없이 통과했다. 실제 도구 버전 조회도 별도로 확인했다(Node v24.22.0, FFmpeg n9.0.2-12-gc867e13549, melt 7.41.0).
+- 추가 로그 확인에서 이름 필터를 좁게 지정했을 때 `engine.test.mjs`가 초기화되지 않은 컨텍스트를 정리하려 했고, 시험 서버 4개가 남아 해당 자식 프로세스만 중단했다. 이때 합산 실패 5개와 종료 코드 1이 로그에 기록됐다. 해당 파일들의 시험도 포함하도록 조건을 넓혀 다시 실행하니 로그 요약은 104개 통과, 종료 코드 0이었다. 이 집계에는 필터로 개별 시험이 선택되지 않은 파일의 Node 실행 결과도 포함된다. 필터 없이 실행한 전체 결과는 위 508개다.
+- 생성 금지 검사 `ok: true, findings: []`. 커밋·배포·공개 릴리스 및 실제 사용자 설치·제거는 하지 않았다.
+
+실행한 주요 명령은 다음과 같다.
+
+```powershell
+$env:LOCALAPPDATA = (New-Item -ItemType Directory -Path (Join-Path $env:TEMP ('distill-setup-' + [guid]::NewGuid()))).FullName
+$env:NRS_SEPARATION_CACHE=Join-Path $env:LOCALAPPDATA 'sep'
+# 재현 당시의 임시 진단 복사본(probe.mjs)은 저장소에 포함하지 않는다.
+node --test --test-reporter=spec "$env:LOCALAPPDATA\probe.mjs" tests/p2_direct.test.mjs tests/partial_render.test.mjs tests/render_reuse.test.mjs tests/restore_api.test.mjs tests/review_fixes.test.mjs tests/preview_timebase.test.mjs 2>&1 | Out-File -FilePath "$env:LOCALAPPDATA\probe.log" -Encoding utf8
+node --test --test-reporter=spec tests/test_suite.test.mjs
+npm.cmd test 2>&1 | Out-File -FilePath "$env:LOCALAPPDATA\full.log" -Encoding utf8
+node --test --test-reporter=spec --test-name-pattern="PKG 라이선스" tests/package.test.mjs
+node --test --test-reporter=spec tests/test_suite.test.mjs
+npm.cmd test 2>&1 | Out-File -FilePath "$env:LOCALAPPDATA\final.log" -Encoding utf8
+npm.cmd run test:log -- "$env:LOCALAPPDATA\log-check.log" "--test-name-pattern=PKG |P2-6 |Windows 설치 시험|설치와 일반 시험 집계"
+npm.cmd run test:log -- "$env:LOCALAPPDATA\log-confirm.log" "--test-name-pattern=PKG |P2-6 |Windows 설치 시험|설치와 일반 시험 집계|M0-tools|DH 확인|M0-gui|RACE 출력|R1 엔진"
+node --input-type=module -e "import {auditRepository} from './engine/safety.mjs'; console.log(auditRepository(process.cwd()))"
+git diff --check -- package.json tools/package.mjs tools/test-log.mjs tests/package.test.mjs docs
+```
+
+## 세션 2026-12-18 (D-173) — 전체 리뷰 12건과 흔들림 보정 v4
+
+- `wireless-interference` 0.1.10. 실행한 모든 확인용 서버와 시험의 작업 위치는 임시 폴더로 분리했다. E 드라이브의 경로 거부 시험은 문자열 검사만 하고 쓰지 않는다. 사용자 작업 저장본이나 원본 파일을 시험 대상으로 바꾸지 않았다.
+- 최초 관련 시험 70개와 설치 시험 5개 통과. 손상된 새 설치의 거부와 기존 설치 유지, 사용자 추가 파일의 별도 보관을 확인했다. 설치 시험은 임시 프로그램 폴더와 시험용 레지스트리 키를 사용했다.
+- `tests/review_safety.test.mjs`의 16개는 출력 보호와 복원, 원본 식별, MXF 검사 결과·취소, 한글 요청, 설정, 저장 실패, 오늘 일정, 되돌리기를 확인한다. 인코더와 검증 오류는 제어한 조건에서 재현했고 화면 함수는 Node VM에서 실행했다. `tests/export_range.test.mjs`에서는 실제 FFmpeg·MLT 구간 출력과 보고서만 존재할 때의 경고, 승인 후 새 파일이 생긴 경우를 확인한다.
+- 실제 서버에 저장소의 `test-media/PHONE/IMG_0001.MOV`와 `test-media/GOPRO/DCIM/100GOPRO/GX010042.MP4`를 열었다. 첫 클립의 확대 한도만 8에서 21로 변경한 뒤 두 번째 클립은 8을 유지했고 이전 요청은 거부됐다. 두 파일의 SHA-256은 전후 동일했다.
+- 같은 MOV의 CH1에 기존 80 Hz 고역 통과 설정을 적용했다. WAV·제거 성분·보고서를 임시 폴더에 새로 저장한 뒤 덮어쓰기로 다시 렌더했다. 두 번 모두 원본 SHA-256이 같고 보고서의 출력 SHA-256이 실제 결과와 일치했다. 보고서의 `no_generation`은 참이었다.
+- 첫 구간 출력 시험은 덮어쓰기 확인에 MXF 한 경로만 기대해 실패했다. 확인 대상이 MXF와 보고서를 모두 포함하도록 검증했다. 첫 v4 시험은 자동 검출이 끊기는 경우까지 세로 떨림 감소를 요구해 실패했다. 동일한 100프레임의 보정 계획을 확인한 결과 가로 잔떨림은 0.07 → 0.04 px, 세로는 직접 지정 시 0.66 → 0.54 px, 30프레임 검출 유실 시 0.66 → 0.66 px였다. 두 조건 모두 머리끝 잘림은 0이다. 검출 유실 조건에서는 머리끝 보호 때문에 세로 보정이 제한되는 동작을 따로 검증한다.
+- 첫 전체 실행은 506개 중 503개 통과, 3개 실패(23분 25초)였다. 고유 임시 파일 이름을 따라가지 못한 취소 시험은 감시가 남아 해당 자식 프로세스만 종료했다. 시험 전용 폴더에서 실제 채널 파일이 생기는지 확인하고 감시를 항상 닫도록 수정했다. 흔들림 API 시험은 분석이 64% 진행 중일 때 고정 횟수에 걸렸다. 렌더 시험과 같은 60초 정지·전체 10분 상한을 적용했다. 설치 시험은 Windows가 프로세스를 시작하기 전 EPERM으로 거부한 경우에만 최대 두 번 다시 시도한다.
+- 별도 회귀 시험은 62개 모두 통과했다. 두 번째 전체 실행은 **506개 중 505개 통과, 1개 실패, 건너뜀 0개**(22분 53초)였다. v4, 흔들림 API, 채널 쓰기 중 취소, 구간 출력은 통과했다. 병렬 실행의 설치 시험에서 재설치 시점에 `spawnSync setup-test.exe EPERM`이 반복됐다. 자식 프로세스 번호는 0이었다. 직후 동일한 설치 묶음을 단독 재실행한 결과 **5개 모두 통과**(45.8초)했다. 모든 개별 시험에서 통과를 확인했지만 전체 명령의 종료 코드는 1이다. 병렬 실행 조건에서 발생한 Windows의 실행 거부 원인 확인이 남았다.
+- 생성 금지 검사 결과 `ok: true, findings: []`. `git diff --check` 통과. 음성 처리와 흔들림 보정 알고리즘 파일의 변경 없음.
+- 실제 방송사 인제스트, 배포용 설치·제거, 물리적인 카드 재장착, 전원 차단 및 브라우저 화면 수동 시험은 하지 않았다. 공개 배포하지 않았다.
+
+주요 명령은 다음과 같다. 실제 미디어 서버 확인은 Node 표준 입력으로 실행했다. 로그는 `$env:LOCALAPPDATA` 임시 폴더에서 확인했다.
+
+```powershell
+$env:LOCALAPPDATA = (New-Item -ItemType Directory -Path (Join-Path $env:TEMP ('distill-review-' + [guid]::NewGuid()))).FullName
+$env:NRS_SEPARATION_CACHE=Join-Path $env:LOCALAPPDATA 'sep'
+node --test --test-concurrency=2 --test-reporter=spec tests/audio_workflow.test.mjs tests/ensure_dir.test.mjs tests/export_range.test.mjs tests/export_popup.test.mjs tests/source_links.test.mjs tests/today_export.test.mjs tests/work_store.test.mjs tests/workspace.test.mjs tests/render_reuse.test.mjs tests/render_prep.test.mjs tests/restore_api.test.mjs tests/seq_ops.test.mjs tests/sequence.test.mjs
+node --test --test-reporter=spec tests/package.test.mjs
+node --test --test-reporter=spec tests/review_safety.test.mjs
+node --test --test-reporter=spec --test-name-pattern=D173 tests/integration_d081.test.mjs
+node --test --test-reporter=spec tests/export_range.test.mjs tests/review_safety.test.mjs
+node --input-type=module
+npm.cmd test 2>&1 | Out-File -FilePath "$env:LOCALAPPDATA\full.log" -Encoding utf8
+node --test --test-concurrency=2 --test-reporter=spec tests/review_safety.test.mjs tests/export_range.test.mjs tests/export_popup.test.mjs tests/work_store.test.mjs tests/audio_workflow.test.mjs tests/restore_api.test.mjs tests/review_fixes.test.mjs
+npm.cmd test 2>&1 | Out-File -FilePath "$env:LOCALAPPDATA\final.log" -Encoding utf8
+node --test --test-reporter=spec tests/package.test.mjs 2>&1 | Out-File -FilePath "$env:LOCALAPPDATA\pkgfinal.log" -Encoding utf8
+node --input-type=module -e "import {auditRepository} from './engine/safety.mjs'; console.log(auditRepository(process.cwd()))"
+git diff --check -- app engine docs tools tests 사용설명서.md
+```
+
+## 세션 2026-12-18 (D-172) — 음성 복구 설정, 비교 청취와 단독 MXF
+
+- 브랜치 `wireless-interference`, 0.1.10. 확인용 서비스는 로컬 임의 포트와 임시 작업 폴더에서 실행했다. E: 카드와 사용자 작업 저장소는 사용하지 않았다.
+- 새 시험 `tests/audio_workflow.test.mjs`는 화면의 이벤트 처리 코드를 Node VM에서 실행하고 실제 복구 서버에 설정을 보낸다. 클립 전환·복귀·삭제, 채널 전환, 수동 조정, 이전 상태 응답, 적용 실패, 연속 저장, 모노, 초기화, 강조 전환, 수동 구간 보존, 예전 채널 대체 해제, 단독 MXF 구간, 채널별 비교를 검사한다. 응답 순서와 제안값이 고정돼야 하는 시험은 소리 나누기 응답을 모의했다. 일반 자동 복구는 엔진을 직접 호출했다.
+- 별도 실측은 저장소의 `test-media/PHONE/IMG_0001.MOV`를 사용했다. 앞 5초를 CH2 +6dB로 미리듣기 처리했다. 전체 측정값 −3.9dB와 별개로 CH1은 0dB, CH2는 −6dB였다. `measure=false`, `true`, `'match'`의 채널당 240,000개 표본이 동일했다. 4채널 회귀 시험에서도 [0, −6, 0, 0]dB였다.
+- 같은 MOV의 CH1 앞 7초를 임시 모노 WAV로 추출했다. 실제 소리 나누기 엔진과 화면 함수, 로컬 API를 연결해 자동 복구 후 CH1 선택·설정 저장·미리듣기 활성, 음성만 강조 전환, 초기화 후 처리 비활성을 확인했다. MOV와 WAV의 전후 SHA-256이 각각 일치했다. MOV 해시는 `4d96f79053f0895c2475ccfec5c33b415645cdd01a8f3680a3dcb524ceed42dc`다.
+- 같은 녹음의 크기를 1, ½, ¼, ⅛로 구분한 임시 4채널 자료를 만들었다. 단독 출력 화면 함수 → `restoredShot` → `clipChannels` → MLT → MXF 인코딩·마무리 → `verifyExport` → FFmpeg 디코드 순으로 확인했다. 첫 30프레임의 두 트랙 차이는 −6.02dB(CH1·CH2), CH2를 제외한 뒤 30프레임은 −18.06dB(CH1·CH4)였다. 두 파일 모두 검증 통과, 입력 MOV 해시 일치. 기존 트랙 배치 규칙을 유지했다.
+- 원본 음성 처리·분리·자동 제안 알고리즘 변경 없음. 정적 검사 결과 `ok=true`, 지적 0건. 실제 화면에서 수동 청취, 실물 P2 카드와 송출 시스템, 설치본 검증은 하지 않았다. 별도 품질 시험은 수정 전 3/8 통과로 종전 분리 설정과 헤드룸 측정 관련 5개 미통과가 있었고 이번 수정에서는 다시 실행하지 않았다.
+
+### 시험 결과
+
+- 신규 11개를 포함한 관련 시험 31/31 통과. 기존 시험만 실행한 첫 전체 시험은 477/478 통과(21분 48초). P2-6에서 영상 구간 대기열이 240초 안에 비지 않았다. 같은 파일만 다시 실행해 8/8 통과했다. P2-6은 3.6초 걸렸다.
+- 최종 코드로 다시 실행한 전체 시험은 488/489 통과(16분 37초). P2-6은 통과했다. 유일한 실패는 `tests/package.test.mjs:156`의 임시 설치 파일 실행에서 발생한 Windows `EPERM`이다. 설치 관련 시험만 재실행해 5/5 통과했다. 두 번의 전체 시험 모두 건너뜀 0개다. 시간 제한과 판정 기준은 바꾸지 않았다.
+- 모든 항목이 적어도 한 번 통과했지만, 전체를 한 번에 통과한 실행은 없었다. 대기 시간 초과와 실행 권한 오류의 정확한 원인은 확인하지 못했다.
+
+주요 실행 명령은 다음과 같다.
+
+```powershell
+$d = (New-Item -ItemType Directory -Path (Join-Path $env:TEMP ('distill-seven-' + [guid]::NewGuid()))).FullName
+$env:LOCALAPPDATA = $d
+node --check app/public/restore.js
+node --check app/public/seq.js
+npm.cmd test 2>&1 | Out-File -LiteralPath "$d\npm-test.log" -Encoding utf8
+node --test --test-reporter=spec tests/p2_direct.test.mjs 2>&1 | Out-File -LiteralPath "$d\p2-direct.log" -Encoding utf8
+npm.cmd test 2>&1 | Out-File -LiteralPath "$d\npm-final.log" -Encoding utf8
+node --test --test-reporter=spec tests/package.test.mjs 2>&1 | Out-File -LiteralPath "$d\package.log" -Encoding utf8
+node --test --test-reporter=spec tests/audio_workflow.test.mjs
+node --test --test-concurrency=1 --test-reporter=spec tests/audio_workflow.test.mjs tests/channel_pick.test.mjs tests/channels.test.mjs tests/skip_ab.test.mjs tests/voice_review.test.mjs tests/export_popup.test.mjs 2>&1 | Out-File -LiteralPath "$d\regression.log" -Encoding utf8
+node --input-type=module -e "import { auditRepository } from './engine/safety.mjs';console.log(JSON.stringify(auditRepository(process.cwd())).slice(0,450))"
+git diff --exit-code -- engine/audio.mjs engine/separation.mjs engine/auto.mjs
+git diff --check -- app engine docs 사용설명서.md
+```
+
 ## 세션 2026-12-16 (D-171) — 오늘 일정 내보내기
 - 실제 카드(E:, 읽기만) 클립 XML 357개: `Shoot/StartDate`가 모두 UTC(+00:00). 이 PC(Asia/Seoul) 날짜로 바꾼 샷 수: 11-28 46 · 11-30 2 · 12-01 12 · 12-08 1 · 12-09 15 · 12-10 64 · 12-11 23 · 12-13 10 · 12-14 1. 오늘(12-16) 찍은 클립은 없음.
 - 새 시험 `tests/today_export.test.mjs`: TODAY-1 UTC → 이 PC 날짜(자정 앞뒤), TODAY-2 한국 시각(UTC 12-15 16:30 → 12-16), TODAY-3 그날 클립만 순서대로·없으면 마지막 촬영일, TODAY-4 단추와 흐름 순서(올리기 → 흔들림 → 모음 → In·Out 전체 → 창, 내보내기 자체는 부르지 않음). 함께 `seq_ops`·`export_popup` 19/19 통과.

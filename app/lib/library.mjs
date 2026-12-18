@@ -149,10 +149,40 @@ function walk(dir, out = [], depth = 0) {
 // 샷이 들어 있는 폴더: P2 = CONTENTS, 일반 파일 = 그 파일의 폴더
 export const shotHome = (shot) => { const d = path.dirname(shot.video[0]?.file || ''); return shot.source === 'p2' ? path.dirname(d) : d; };
 
+// 일반 파일의 처음·중간·끝을 확인한다. 타임라인에서 반복 확인할 때는 파일 상태가 같은 동안만 재사용한다.
+const identities = new Map();
+export function mediaIdentity(files) {
+  const hash = crypto.createHash('sha256');
+  for (const file of files) {
+    const s = fs.statSync(file, { bigint: true });
+    const key = [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(':');
+    let entry = identities.get(file);
+    if (entry?.key !== key) {
+      const size = Number(s.size), n = Math.min(size, 65536);
+      const data = Buffer.alloc(n), part = crypto.createHash('sha256').update(String(size));
+      const fd = fs.openSync(file, 'r');
+      try {
+        for (const pos of new Set([0, Math.floor((size - n) / 2), size - n])) {
+          if (fs.readSync(fd, data, 0, n, pos) !== n) throw new Error('원본을 끝까지 읽지 못했습니다.');
+          part.update(data);
+        }
+      } finally { fs.closeSync(fd); }
+      entry = { key, digest: part.digest('hex') };
+      identities.set(file, entry);
+    }
+    hash.update(entry.digest);
+  }
+  return hash.digest('hex');
+}
+
 // 그 자리에 지금 있는 것이 이 샷의 원본이 아닌가(다른 카드로 바뀜, 파일이 바뀜 — D-163). 아예 없는 것은 여기서 가리지 않는다.
-// 카드 클립은 CLIP/<이름>.XML 내용, 일반 파일은 크기로 본다
+// 카드 클립은 CLIP/<이름>.XML 내용, 일반 파일은 내용 지문(옛 자료는 크기)으로 본다
 export function sourceReplaced(shot) {
   if (shot.source === 'p2') return !!shot.marks && shot.parts.some((p, i) => { const want = shot.marks[i], now = want && clipMark(shotHome(shot), p.name, want); return !!now && now.sha !== want.sha; });
+  if (shot.identity) {
+    try { return mediaIdentity(shot.video.map((v) => v.file)) !== shot.identity; }
+    catch (e) { return e.code !== 'ENOENT'; }
+  }
   return shot.video.some((v, i) => { const size = shot.sizes?.[i]; try { return size != null && fs.statSync(v.file).size !== size; } catch { return false; } });
 }
 
@@ -346,6 +376,7 @@ export class Library {
       startTc: tags.timecode || v.tags?.timecode || [created.getHours(), created.getMinutes(), created.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':'),
       shootStart: created.toISOString(),
       parts: video.map((p) => ({ name: path.basename(p.file), frames: p.frames })),
+      identity: mediaIdentity(files),
       sizes: video.map((p) => fs.statSync(p.file).size),
       video,
       hasAudio: audio.length > 0,
@@ -375,6 +406,7 @@ export class Library {
         id: s.id,
         name: s.id,
         key: s.key,
+        identity: s.identity,
         dir: shotHome(s), // 타임라인 클립이 적어 두었다가, 다시 켜거나 다시 꽂았을 때 원본을 찾는 자리(D-163)
         label: s.label,
         source: s.source,

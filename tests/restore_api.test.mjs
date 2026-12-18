@@ -80,20 +80,39 @@ async function waitJob({ stallMs = 60000, maxMs = 600000 } = {}) {
   }
 }
 
+// 전체 시험 부하에서도 분석이 진행 중이면 기다린다. 렌더와 같은 정지 기준과 전체 상한을 둔다.
+async function waitStabilization() {
+  const start = Date.now();
+  let changed = start, last;
+  for (;;) {
+    const state = (await call('/api/restore/state')).body;
+    if (state.stabJob?.finished) return state;
+    const progress = state.stabJob?.progress;
+    if (last !== progress) { last = progress; changed = Date.now(); }
+    if (Date.now() - changed > 60000 || Date.now() - start > 600000)
+      throw new Error('흔들림 분석 대기 한도 초과 ' + JSON.stringify(state.stabJob));
+    await new Promise(r => setTimeout(r, 100));
+  }
+}
+
 test('흔들림 API: 비활성 기본값 → 비동기 분석 → 설정·경로·미리보기 → 저장/재열기', async () => {
   const src = ctx.files.video422, before = await sha256File(src);
   const opened = await call('/api/restore/new', { path: src });
   assert.equal(opened.status, 200);
   assert.equal((await call('/api/restore/filter', { id: 'stabilize', enabled: true })).body.code, 'STAB_ANALYSIS_REQUIRED');
+  const { clipEpoch, videoRevision } = opened.body;
+  for (const target of [{ clipEpoch: clipEpoch - 1 }, { clipEpoch, videoRevision: videoRevision + 1 }]) {
+    const stale = await call('/api/restore/filter', { ...target, id: 'stabilize', params: { max_crop: 15 } });
+    assert.equal(stale.body.code, 'STALE');
+  }
+  const current = (await call('/api/restore/state')).body;
+  assert.equal(current.videoRevision, videoRevision);
+  assert.equal(current.project.clips[0].filters.find(f => f.id === 'stabilize').params.max_crop, 8);
   const auto = await call('/api/restore/auto', { tool: 'stab' });
   assert.equal(auto.status, 200);
   assert.equal(auto.body.analysis_started, true);
   let state;
-  for (let i = 0; i < 300; i++) {
-    state = (await call('/api/restore/state')).body;
-    if (state.stabJob?.finished) break;
-    await new Promise((r) => setTimeout(r, 100));
-  }
+  state = await waitStabilization();
   assert.equal(state.stabJob?.ok, true, JSON.stringify(state.stabJob));
   const a = state.project.clips[0].filters.find((f) => f.id === 'stabilize').params.analysis;
   assert.equal(a.source_sha256, before);
@@ -129,11 +148,7 @@ test('흔들림 API: 비활성 기본값 → 비동기 분석 → 설정·경로
   assert.equal((await call('/api/restore/open', { file: pf })).status, 200);
   assert.equal((await call('/api/restore/filter', { id: 'stabilize', enabled: true })).body.code, 'STAB_ANALYSIS_REQUIRED');
   assert.equal((await call('/api/restore/auto', { tool: 'stab' })).body.analysis_started, true);
-  for (let i = 0; i < 300; i++) {
-    state = (await call('/api/restore/state')).body;
-    if (state.stabJob?.finished) break;
-    await new Promise((r) => setTimeout(r, 100));
-  }
+  state = await waitStabilization();
   assert.equal(state.stabJob?.ok, true, JSON.stringify(state.stabJob));
   assert.equal(state.project.clips[0].filters.find((f) => f.id === 'stabilize').params.analysis.version, 2);
   const out = path.join(ctx.dir, 'stab-tff.mkv');
@@ -160,11 +175,7 @@ test('VFR 원본도 화면 API에서 흔들림 분석을 시작한다', async ()
   const started = await call('/api/restore/stab/analyze', {});
   assert.equal(started.status, 200, JSON.stringify(started.body));
   let state;
-  for (let i = 0; i < 300; i++) {
-    state = (await call('/api/restore/state')).body;
-    if (state.stabJob?.finished) break;
-    await new Promise((r) => setTimeout(r, 100));
-  }
+  state = await waitStabilization();
   assert.equal(state.stabJob?.ok, true, JSON.stringify(state.stabJob));
   assert.equal(await sha256File(src), original);
 });

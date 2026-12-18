@@ -136,6 +136,21 @@ test('RANGE-4 실제 출력: 전체와 일부 구간을 한 번에 → 일부의
   // 같은 샷을 쓰는 두 구간의 트랙 상태가 다르다: 일부 구간은 CH1 음소거
   const items = [item('전체', 0, 119), item('일부 sk', A, B, { ...T, mute: [true, false, false, false] })];
   await assert.rejects(api('/api/export/batch', { outDir: out, items: [{ ...items[0], range: { in: 0, out: 70 } }] }), /구간 길이가 클립과 맞지 않습니다/);
+  // 보고서만 있어도 목록 전체를 확인한다. 확인 후 새 파일이 생겼다면 승인한 목록이 아니다.
+  const report = path.join(out, '일부 sk.export_report.json'), late = path.join(out, '전체.mxf');
+  fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(report, 'old report');
+  let approval;
+  await assert.rejects(api('/api/export/batch', { outDir: out, items }), e => {
+    approval = e.approval;
+    return e.code === 'EXISTS' && e.target === report && !!approval;
+  });
+  fs.writeFileSync(late, 'other');
+  await assert.rejects(api('/api/export/batch', { outDir: out, items, approval, overwrite: true }), { code: 'OUTPUT_CHANGED' });
+  assert.equal(fs.readFileSync(late, 'utf8'), 'other');
+  assert.equal(fs.readFileSync(report, 'utf8'), 'old report');
+  fs.unlinkSync(late);
+  fs.unlinkSync(report);
   await api('/api/export/batch', { outDir: out, items });
   await assert.rejects(api('/api/export/batch', { outDir: out, items }), (e) => e.code === 'BUSY');
   const etas = []; // 예상 남은 시간(D-160): [전체, 지금 것]
@@ -173,7 +188,7 @@ test('RANGE-4 실제 출력: 전체와 일부 구간을 한 번에 → 일부의
   assert.ok(await rms(files[1], 1) > -40);
 
   // 이미 있는 파일: 덮어쓰기 전에 묻게 거부, 덮어쓰기면 다시 만든다. 중지하면 남은 것은 만들지 않고 예전 파일은 그대로
-  await assert.rejects(api('/api/export/batch', { outDir: out, items: [items[1]] }), (e) => e.code === 'EXISTS' && e.target === files[1]);
+  await assert.rejects(api('/api/export/batch', { outDir: out, items: [items[1]] }), (e) => e.code === 'EXISTS' && e.target === [files[1], report].join('\n') && !!e.approval);
   const old = await Promise.all(files.map(sha256File));
   await api('/api/export/batch', { outDir: out, overwrite: true, items });
   await api('/api/export/cancel', {});

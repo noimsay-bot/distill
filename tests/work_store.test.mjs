@@ -87,6 +87,9 @@ test('WK-4 실제 서버: 보낸 작업이 첫 스크립트로 돌아오고, 저
   try {
     assert.match(s.script, /NRS_WORK0 = null/);
     assert.deepEqual(await post('/api/work', { at: 5, work }), { ok: true });
+    const refused = await post('/api/restore/exit', { save: true, work: { at: 4, work: { 'nrs.seq': [] } } });
+    assert.match(refused.error, /더 최근의 편집/);
+    assert.match(await (await fetch(base + '/api/work.js')).text(), /"name":"가"/);
     assert.equal((await post('/api/restore/exit', { save: true, work: { at: 6, work } })).saved, true);
     assert.equal(await s.ended, 0);
     s = await run();

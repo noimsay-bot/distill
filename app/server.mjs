@@ -39,7 +39,8 @@ import { ensureDir } from '../engine/ensure_dir.mjs';
 import { applyChannelState, basePlan, writeShotMlt, clipChannels, rangeTag } from './lib/shotxml.mjs';
 import { emptyCandidates } from './lib/channel_presence.mjs';
 import { createChannelSoundService } from './lib/channel_sound.mjs';
-import { createSourceLinks, sameShotKey } from './lib/source_links.mjs';
+import { checkOutputLocation, planOutputs, publishOutputs, stageName } from '../engine/output_guard.mjs';
+import { createSourceLinks, resolveShot } from './lib/source_links.mjs';
 import { createWaveService } from './lib/channel_wave.mjs';
 import * as voice from './lib/voice.mjs';
 
@@ -389,13 +390,13 @@ async function makeSequence(body, tag, shotTag = '') {
   // 카드를 불러올 때 뒤에서 미리 해 두므로(warmCard) 보통은 바로 끝난다
   await warmVideoFacts(FFPROBE, clips.flatMap((c) => {
     if (c.restored?.has_video) return [c.restored.file];
-    const shot = c.key ? lib.shots.find((s) => sameShotKey(s.key, c.key)) : lib.shot(String(c.name));
+    const shot = c.key ? resolveShot(lib.shots, c) : lib.shot(String(c.name));
     return shot ? shot.video.map((v) => v.file) : [];
   }));
   const items = [];
   for (const [i, c] of clips.entries()) {
     // key(D-163): 그 원본 샷이어야 한다 — 이름만 같은 다른 카드의 클립으로 바꿔 내보내지 않는다
-    const shot = c.key ? lib.shots.find((s) => sameShotKey(s.key, c.key)) : lib.shot(String(c.name));
+    const shot = c.key ? resolveShot(lib.shots, c) : lib.shot(String(c.name));
     if (!shot) throw new Error(`${i + 1}번째 클립(${c.name})을 빈에서 찾을 수 없습니다. 카드·드라이브 연결을 확인하세요(타임라인에서 붉은색).`);
     // 끊긴 원본으로는 만들지 않는다 — 렌더러가 그 자리를 다른 그림으로 채울 수 있다(D-163)
     const gone = !c.restored?.has_video && shot.video.find((v) => !fs.existsSync(v.file));
@@ -434,7 +435,7 @@ async function makeSequence(body, tag, shotTag = '') {
 }
 async function buildSequence(body) {
   // 복구 결과 정제본 출력(body.restoreExport): 편집 타임라인의 출력용 MLT(state.project)는 건드리지 않고 따로 둔다
-  if (body.restoreExport) return (state.restoreProject = { ...await makeSequence(body, 'restored'), origin: 'restore' });
+  if (body.restoreExport) return (state.restoreProject = { ...await makeSequence(body, 'restored'), origin: 'restore', requestId: body.requestId });
   return (state.project = await makeSequence(body, 'sequence'));
 }
 // 구간 내보내기(D-154): 구간마다 출력용 MLT. 화면의 타임라인 위치(range, 프레임·끝 포함)는 보고서에 남긴다
@@ -445,7 +446,21 @@ async function rangeProject(item, i) {
   return { ...project, origin: 'range', range: { in_frame: a, out_frame_inclusive: b } };
 }
 const exportTarget = (outDir, filename) => { const name = sanitizeName(String(filename || '')); return { name, path: path.join(outDir, `${name}.mxf`) }; };
-const exportBatch = createExportBatch({ targetOf: exportTarget, exists: (f) => fs.existsSync(f), prepare: rangeProject, run: beginExport, busy: () => !!state.exportJob && !state.exportJob.finished });
+const reportOf = (file) => file.replace(/\.mxf$/i, '') + '.export_report.json';
+function libraryFiles(source) {
+  return [...(state.lib?.shots || []).flatMap((s) => [...s.video.map((v) => v.file), ...s.channels.flatMap((c) => c.inputs), s.proxy]),
+    source?.path, ...Object.values(restoredFiles), ...(source?.fastItems || []).flatMap((it) => it.shot.video.map((v) => v.file))];
+}
+const protectedMedia = (source) => [...libraryFiles(source), ...restoreApi.openFiles()];
+const outputApproval = (plan) => crypto.createHash('sha256').update(JSON.stringify(plan)).digest('hex');
+function preflightExport(file, body, source) {
+  const paths = [file, reportOf(file)];
+  const plan = planOutputs(paths, protectedMedia(source), true);
+  const taken = plan.filter((p) => p.stamp);
+  if (!body.overwrite && taken.length) throw Object.assign(new Error('같은 이름의 파일이 있습니다.'), { code: 'EXISTS', target: taken.map((p) => p.file).join('\n') });
+  return plan;
+}
+const exportBatch = createExportBatch({ targetOf: exportTarget, preflight: preflightExport, approvalOf: outputApproval, exists: (f) => fs.existsSync(f), prepare: rangeProject, run: beginExport, busy: () => !!state.exportJob && !state.exportJob.finished });
 
 // 복구 결과 연결: 클립에 붙일 정보를 만든다(검사만, 시퀀스는 화면이 바꾼다)
 const RESTORED_LINKS = path.join(DATA_DIR, 'restored-links.json');
@@ -523,21 +538,26 @@ async function startExport(body) {
   // body.restore = 복구 결과 정제본 출력(buildSequence restoreExport로 만든 한 클립 MLT). 인코드·마무리·검증·보고서는 타임라인 출력과 같다
   const source = body.restore ? state.restoreProject : state.project;
   if (!source) throw new Error(body.restore ? '복구 결과로 만든 출력 타임라인이 없습니다. 다시 렌더하세요.' : '먼저 타임라인을 구성하세요.');
+  if (body.restore && body.requestId !== source.requestId) throw new Error('복구 출력 요청이 바뀌었습니다. 다시 시작하세요.');
   if (exportBatch.running()) throw new Error('구간 내보내기 중입니다. 끝난 뒤 다시 하세요.');
   const { job } = await beginExport(source, body);
   return { target: job.target, savedInShotcut: job.savedInShotcut };
 }
 // 출력 하나를 시작한다 → { job, done }. done은 검증·보고서까지 끝나면(실패해도) 풀린다. 결과는 job.ok
 // 보고서 쓰기: 임시 이름 → 이름 바꾸기(반쯤 쓴 보고서가 남지 않게)
-function writeReport(file, report) {
-  fs.writeFileSync(file + '.tmp', JSON.stringify(report, null, 2) + '\n');
-  fs.renameSync(file + '.tmp', file);
+function writeReport(file, report, plan) {
+  const tmp = stageName(file);
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
+    publishOutputs(plan, [[tmp, file]], protectedMedia());
+  } finally { fs.rmSync(tmp, { force: true }); }
 }
 // 출력 SHA-256은 출력이 끝난 뒤 뒤에서 하나씩(D-168): 다 읽어야 하는 일이라(16GB 40초) 끝남을 붙잡지 않는다.
 // 다 되면 보고서의 output.sha256을 채운다. 그 사이 파일이 바뀌면(크기·시각) 기록하지 않고 그렇다고 남긴다
 let hashChain = Promise.resolve();
 function hashLater(job, file, reportPath) {
   const before = fs.statSync(file);
+  const plan = planOutputs([reportPath], protectedMedia(), true);
   hashChain = hashChain.then(async () => {
     let sha = null, status;
     try {
@@ -550,7 +570,8 @@ function hashLater(job, file, reportPath) {
       const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
       if (report.output?.path === file) {
         Object.assign(report.output, { sha256: sha, sha256_status: status });
-        writeReport(reportPath, report);
+        report.timings_ms = job.timings_ms;
+        writeReport(reportPath, report, plan);
       }
     } catch (e) { status = `보고서에 기록 못 함: ${e.message}`; }
     job.sha256 = sha || status;
@@ -563,16 +584,13 @@ async function beginExport(source, body) {
   checkSupported(preset, await ffmpegCaps(FFMPEG));
   if (state.exportJob && !state.exportJob.finished) throw new Error('이미 출력 중입니다.');
   const outDir = body.outDir || settings.outDir;
+  checkOutputLocation(path.join(outDir, 'output.mxf'));
   ensureDir(outDir); // D:\ 같은 드라이브 맨 위도(D-167)
   const target = exportTarget(outDir, exportTarget(outDir, body.filename).name || '출력').path;
-  if (fs.existsSync(target) && !body.overwrite) {
-    const e = new Error('같은 이름의 파일이 있습니다.');
-    e.code = 'EXISTS';
-    e.target = target;
-    throw e;
-  }
+  const outputPlan = source.outputPlan || preflightExport(target, body, source);
   const saved = fs.statSync(source.path).mtimeMs > source.createdAt + 1000;
-  const job = { target, origin: source.origin || 'timeline', percent: 0, finished: false, ok: false, savedInShotcut: saved, startedAt: Date.now(), preset: { id: preset.id, name: preset.name, desc: describePreset(preset) } };
+  if (body.approval && body.approval !== outputApproval(outputPlan)) throw new Error('출력 위치나 기존 파일이 바뀌었습니다. 다시 확인하세요.');
+  const job = { target, requestId: body.requestId, origin: source.origin || 'timeline', percent: 0, finished: false, ok: false, savedInShotcut: saved, startedAt: Date.now(), preset: { id: preset.id, name: preset.name, desc: describePreset(preset) } };
   const project = source;
   // 예상 남은 시간(D-160): 인코드는 지금 잰 속도로, 마무리·검증·보고서는 지난 출력에서 잰 시간으로
   const speedKind = job.origin === 'restore' ? 'restore' : 'timeline';
@@ -582,7 +600,7 @@ async function beginExport(source, body) {
   // 임시 파일 위치(D-088): 마무리(ffmpeg) 결과는 출력 폴더에 숨김 이름으로 — 최종 이름으로는 같은 폴더 안 이름 바꾸기만(다른 드라이브로 전체 복사 없음).
   // melt 인코드 결과도 출력 폴더 경로가 영문(ASCII)이면 거기에, 아니면 예전처럼 작업 폴더에(melt의 한글 경로 문제를 피함 — 마무리 단계가 어차피 다시 쓴다)
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  const stamp = Date.now();
+  const stamp = crypto.randomUUID();
   const ascii = /^[\x20-\x7e]*$/.test(path.resolve(outDir));
   const encoded = path.join(ascii ? outDir : DATA_DIR, `.nrs_export_${stamp}_${process.pid}.melt.mxf`); // 1단계(melt 인코드)
   const temp = path.join(outDir, `.nrs_export_${stamp}_${process.pid}.mxf`); // 2단계(트랙 구성·타임코드 마무리)
@@ -600,6 +618,7 @@ async function beginExport(source, body) {
     const plan = planFast(items, preset, (file) => videoFacts(recallProbe(file)));
     if (!plan.segments) return { skipped: plan.reason };
     job.renderer = 'ffmpeg';
+    if (job.abort.signal.aborted) return { r: { ok: false, log: '취소됨' } };
     const f = renderFast({ ffmpeg: FFMPEG, melt: MELT, projectPath: project.path, plan, preset, out: temp, onProgress: (p, frame) => { job.percent = p; job.clock.eta.update(frame); } });
     const stop = () => f.cancel();
     job.abort.signal.addEventListener('abort', stop);
@@ -649,12 +668,12 @@ async function beginExport(source, body) {
         job.clock.eta = createEta({ total: project.total });
         mark('fast_failed');
       }
-      r = await runMelt();
+      r = job.abort.signal.aborted ? { ok: false, log: '취소됨' } : await runMelt();
     }
     job.clock.postStartedAt = Date.now();
     let ok = r.ok && !job.abort.signal.aborted;
     // 출력 검증(ffprobe 다시 읽기)은 최종 이름을 붙이기 전에 임시 파일로(D-088) — 최종 이름의 파일은 검증이 끝난 뒤에만 생긴다.
-    // 검증이 실패해도 파일은 지우지 않고(예전과 같이) 최종 이름으로 두고 화면·보고서에 실패로 남긴다
+    // 규격 불일치와 검사 오류는 완료가 아니다. 측정 불가 항목만 있으면 보고서에 경고를 남긴다.
     let verify = null, verifyError = null;
     if (ok) {
       job.phase = 'verify';
@@ -662,45 +681,65 @@ async function beginExport(source, body) {
       job.phase = undefined;
       mark('verify');
     }
-    if (ok) {
+    if (job.abort.signal.aborted) ok = false;
+    if (ok && (verifyError || !verify || verify.fails > 0 || (!verify.ok && !verify.unknown))) {
+      ok = false;
+      job.verify = verify || { ok: false, error: verifyError?.message || '검증 결과 없음' };
+      const rejected = path.join(outDir, '검증실패-' + stamp + '.mxf');
+      r.log = (r.log || '') + '\n' + (verifyError?.message || '출력 규격 불일치');
       try {
-        if (fs.existsSync(target)) fs.unlinkSync(target);
-        fs.renameSync(temp, target); // 같은 폴더 → 이름 바꾸기(복사 없음)
-      } catch (e) {
-        ok = false;
-        r.log += `\n파일 이동 실패: ${e.message}`;
-        fs.rmSync(temp, { force: true });
-      }
-      mark('move');
-    } else {
-      fs.rmSync(temp, { force: true });
+        const inputs = protectedMedia(project);
+        const failurePath = reportOf(rejected), draft = stageName(failurePath);
+        const plan = planOutputs([rejected, failurePath], inputs);
+        try {
+          const failure = {
+            tool: 'DISTILL', no_generation: true, finished_at: new Date().toISOString(),
+            status: verifyError || !verify ? 'verification_error' : 'preset_mismatch',
+            output: { path: rejected, size: fs.statSync(temp).size }, target, preset, verification: job.verify,
+          };
+          fs.writeFileSync(draft, JSON.stringify(failure, null, 2) + '\n', { flag: 'wx' });
+          publishOutputs(plan, [[draft, failurePath], [temp, rejected]], inputs, job.abort.signal);
+        } finally { fs.rmSync(draft, { force: true }); }
+        job.rejected = rejected;
+        job.reportPath = failurePath;
+        r.log += ' · 기존 파일 유지 · 확인용 파일 ' + rejected;
+      } catch (e) { r.log += ' · ' + e.message; }
     }
+    if (!ok) fs.rmSync(temp, { force: true });
     job.seconds = (Date.now() - job.startedAt) / 1000;
     if (ok) {
       // 보고서: 위 검증 결과. 출력 SHA-256(16GB면 40초 남짓)은 뒤에서 계산해 보고서에 채운다(D-168) — 끝났다고 보이면 바로 끝
       job.phase = 'report';
       try {
-        if (verifyError) throw verifyError;
-        job.reportPath = target.replace(/\.mxf$/i, '') + '.export_report.json';
+        job.reportPath = reportOf(target);
         const fastUsed = job.fast?.used;
         const report = {
           tool: `DISTILL — ${{ restore: '복구 결과 출력', range: '타임라인 구간 출력' }[project.origin] || '타임라인 출력'}`, finished_at: new Date().toISOString(), no_generation: true,
           note: '방송사 송출 규격 미확정 · 수신/인제스트 시스템 미검증. 아래 값은 이 파일을 ffprobe로 다시 읽어 프리셋과 대조한 결과입니다.',
-          output: { path: target, size: fs.statSync(target).size, sha256: null, sha256_status: '계산 중', seconds: job.seconds },
+          output: { path: target, size: fs.statSync(temp).size, sha256: null, sha256_status: '계산 중', seconds: job.seconds },
           preset: { ...preset, desc: describePreset(preset), melt_args: presetArgs(preset), ...(fastUsed ? { ffmpeg_video_args: ffmpegVideoArgs(preset) } : { finalize_args: finalizeArgs(preset, 'melt.mxf', 'out.mxf').slice(4, -1) }) },
           // 렌더러(D-168): ffmpeg = 원본을 ffmpeg가 직접 해독·인코드(음성은 melt) · melt = 예전 방식(melt 인코드 → ffmpeg 마무리)
           renderer: { ...job.fast, used: fastUsed ? 'ffmpeg' : 'melt', ...(job.fast_timings_ms && { fast_timings_ms: job.fast_timings_ms }) },
           not_reproduced: ['SMPTE 436M ANC 데이터 트랙(레퍼런스는 빈 트랙) — 만들지 않음'],
+          status: verify.unknown ? 'unmeasured' : 'verified',
           verification: verify,
           timeline: { mlt: project.path, frames: project.total, from_sequence: !!project.fromSequence, origin: project.origin || 'timeline', ...(project.range && { range: project.range }), clips: project.clipList || null },
           // 단계별 시간(D-088): 인코드 · 마무리(melt 길만) · 검증(최종 이름 붙이기 전 임시 파일) · 이름 바꾸기
           timings_ms: job.timings_ms, temp_files: job.temp,
         };
-        writeReport(job.reportPath, report);
+        const draft = stageName(job.reportPath);
+        try {
+          fs.writeFileSync(draft, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
+          publishOutputs(outputPlan, [[draft, job.reportPath], [temp, target]], protectedMedia(project), job.abort.signal);
+          mark('move');
+        } finally { fs.rmSync(draft, { force: true }); }
         job.verify = { ok: verify.ok, fails: verify.fails, unknown: verify.unknown, checks: verify.checks };
         job.sha256 = 'pending';
-        hashLater(job, target, job.reportPath);
+        try { hashLater(job, target, job.reportPath); } catch (e) { job.sha256 = e.message; }
       } catch (e) {
+        ok = false;
+        r.log = (r.log || '') + '\n저장 실패: ' + e.message;
+        fs.rmSync(temp, { force: true });
         job.verify = { ok: false, error: e.message };
       }
       job.phase = undefined;
@@ -735,14 +774,16 @@ function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 function readBody(req) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    req.on('error', reject);
     let s = '';
+    req.setEncoding('utf8');
     req.on('data', (d) => (s += d));
     req.on('end', () => {
       try {
         resolve(s ? JSON.parse(s) : {});
       } catch {
-        resolve({});
+        reject(new Error('요청 형식이 올바르지 않습니다.'));
       }
     });
   });
@@ -765,7 +806,10 @@ function sendFileRange(req, res, file, type) {
 // 화면의 '종료'(작업 저장/초기화 뒤): 응답을 보낸 다음 서버를 끈다
 // 편집 화면 작업의 저장본(D-165): 바뀔 때마다 화면이 보낸다 — 컴퓨터가 꺼져도 남고, '저장 안 하고 종료'면 비운다
 const workStore = createWorkStore(path.join(DATA_DIR, 'work-session.json'));
-const restoreApi = createRestoreService({ workDir: DATA_DIR, speeds, getShot: liveShot, onExit: () => setTimeout(() => shutdown('종료'), 100), onWork: (save, work) => { if (!save) workStore.clear(); else if (work) workStore.save({ ...work, at: Math.max(Number(work.at) || 0, workStore.get()?.at || 0) }); } });
+const restoreApi = createRestoreService({ workDir: DATA_DIR, protectedMedia: libraryFiles, speeds, getShot: liveShot, onExit: () => setTimeout(() => shutdown('종료'), 100), onWork: (save, work) => {
+  if (!save) workStore.clear();
+  else if (work && !workStore.save(work)) throw new Error('서버에 더 최근의 편집이 있어 저장하지 못했습니다. 현재 작업을 확인하세요.');
+} });
 
 // 편집 타임라인의 앞뒤 흔들림 찾기(D-142). 화면이 구간을 기다리는 동안은 쉰다
 const edgeShake = createEdgeShakeService({ getShot: liveShot, shotDir, quiet: () => screenQuiet(5000) });
@@ -900,7 +944,16 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/export' && req.method === 'POST') return send(res, 200, await startExport(await readBody(req)));
     if (p === '/api/export/batch' && req.method === 'POST') return send(res, 200, await exportBatch.start(await readBody(req)));
-    if (p === '/api/path-status' && req.method === 'POST') { const b = await readBody(req); return send(res, 200, pathStatus(b.path, !!b.file)); }
+    if (p === '/api/path-status' && req.method === 'POST') {
+      const b = await readBody(req);
+      const status = pathStatus(b.path, !!b.file);
+      if (b.planMxf && !status.error) {
+        const plan = preflightExport(b.path, { overwrite: true });
+        status.approval = outputApproval(plan);
+        status.existing = plan.filter((p) => p.stamp).map((p) => p.file);
+      }
+      return send(res, 200, status);
+    }
     if (p === '/api/presets' && req.method === 'GET') return send(res, 200, await presetsView());
     if (p === '/api/presets/save' && req.method === 'POST') return send(res, 200, await savePreset(await readBody(req)));
     if (p === '/api/presets/delete' && req.method === 'POST') {
@@ -919,7 +972,9 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, await presetsView());
     }
     if (p === '/api/export/cancel' && req.method === 'POST') {
-      exportBatch.cancel();
+      const { requestId } = await readBody(req);
+      if (requestId && state.exportJob?.requestId !== requestId) return send(res, 200, { ok: false });
+      if (!requestId) exportBatch.cancel();
       state.exportJob?.proc?.kill();
       state.exportJob?.abort?.abort();
       return send(res, 200, { ok: true });
@@ -987,7 +1042,7 @@ const server = http.createServer(async (req, res) => {
     send(res, 404, { error: 'not found' });
   } catch (e) {
     if (res.headersSent) return res.destroy(); // 보내던 중에 원본이 사라졌다(카드를 뺌, D-163)
-    send(res, e.code === 'EXISTS' ? 409 : 400, { error: e.message, code: e.code, target: e.target });
+    send(res, e.code === 'EXISTS' ? 409 : 400, { error: e.message, code: e.code, target: e.target, approval: e.approval });
   }
 });
 

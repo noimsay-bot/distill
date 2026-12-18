@@ -162,7 +162,12 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
 
   mark('write');
   const BUCKETS = 1200;
-  const [orig, processed] = measure ? measureLoudnessPair(pcm.channels, res.channels, pcm.sampleRate, { truePeak: measure !== 'match' }) : [];
+  const matchDb = (a, b) => Number.isFinite(a) && Number.isFinite(b) ? Math.round((a - b) * 10) / 10 : null;
+  const channelMatch = [];
+  const [orig, processed] = measure ? measureLoudnessPair(pcm.channels, res.channels, pcm.sampleRate, {
+    truePeak: measure !== 'match',
+    onChannel: (c, a, b) => { channelMatch[c] = matchDb(a, b); },
+  }) : [];
   const loudness = measure && measure !== 'match' ? { orig, processed } : null;
   const lo = orig?.integrated_lufs, lp = processed?.integrated_lufs;
   mark('measure');
@@ -177,7 +182,8 @@ export async function previewAudio(project, { start = 0, duration = 10, outDir, 
     audio_span: { start: aStart, end: aEnd },
     context: { start: ds, end: de, full_clip: !!full, buffer_start: clipStartSec },
     // 비교 청취용 음량 맞춤(화면 재생 이득만 — 렌더 설정이 아님): 처리 결과를 원음과 같은 라우드니스로 들으려면 이만큼(dB)
-    listen_match_db: Number.isFinite(lo) && Number.isFinite(lp) ? Math.round((lo - lp) * 10) / 10 : null,
+    listen_match_db: matchDb(lo, lp),
+    listen_match_by_channel_db: measure ? channelMatch : null,
     sample_rate: pcm.sampleRate,
     channels: pcm.channels.length,
     samples: pcm.channels[0].length,

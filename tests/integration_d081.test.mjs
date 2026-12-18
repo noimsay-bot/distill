@@ -24,6 +24,35 @@ const skip = findDeepFilter() ? false : 'DeepFilterNet3 실행 파일 없음(app
 let R = null;
 before(async () => { if (!skip) R = await evaluateSynth(path.join(dir, 'cfr'), { W: 320, H: 180, N: 100, pictures: false, log: () => {}, keep: true }); });
 
+test('D173 흔들림 v4 통합 — 머리끝·의도한 틸트 보존, 잔떨림 감소와 원본 유지', { skip }, async () => {
+  const { report: r, outs } = await evaluateSynth(path.join(dir, 'v4'), {
+    W: 320, H: 180, N: 100, stabV4: true, variants: 'headroom', pictures: false, log: () => {}, keep: true,
+  });
+  assert.equal(R.report.settings.stab.algorithm, 'nrs-stabilize-3');
+  assert.ok(r.source.unchanged);
+  assert.ok(r.analysis.fails <= 5);
+  for (const k of ['all', 'all-dn', 'all_autoheads']) {
+    const { plan } = outs[k], v = r.video[k];
+    assert.equal(plan.algorithm, 'nrs-stabilize-4');
+    assert.equal(r.renders[k].frames, 100);
+    assert.ok(r.renders[k].ideal_plan_same);
+    assert.equal(plan.headroom.rule, 'head_inside');
+    assert.equal(plan.headroom.cut_units, 0, k);
+    assert.ok(Number.isFinite(plan.headroom.min_top_px) && plan.headroom.min_top_px >= 0, k);
+    assert.ok(v.headroom.pixel_measured_frames >= 30);
+    assert.ok(Math.abs(v.intent.tilt_ratio_over_zoom - 1) <= 0.02, k);
+    const { x, y } = v.shake_residual_px;
+    assert.ok(x.output < x.source, k);
+    if (k === 'all_autoheads') {
+      // 검출이 끊긴 구간은 머리끝이 맨 위라고 가정하여 세로 보정을 제한한다.
+      assert.equal(plan.headroom.unknown, 30);
+      assert.ok(y.output <= y.source, k);
+    } else assert.ok(y.output < y.source, k);
+    log(k + ' v4 잔떨림(px)', { x, y });
+  }
+  assert.ok(r.video.denoise_detail_retention >= 0.85);
+});
+
 test('D081 통합(영상): 머리 위 경계·의도 동작(최종 렌더), 잔상·대비, 얼굴 디테일·잡음, 깜빡임, 피부색, 새 잘림 — 전체·단독·하나씩 끔', { skip }, () => {
   const { report: r } = R, v = r.video, all = v.all;
   log('렌더', Object.fromEntries(Object.entries(r.renders).map(([k, x]) => [k, { ms: x.ms, warnings: x.warnings, excluded: x.excluded?.auto, headroom: x.headroom && { limited: x.headroom.limited, violations: x.headroom.violations, worst: x.headroom.worst_margin_px } }])));

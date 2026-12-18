@@ -519,6 +519,7 @@
     if (!v) return '';
     if (v.error) return `<div class="status err">출력 검증을 하지 못했습니다: ${esc(v.error)}</div>`;
     const head = v.ok ? `<div class="status ok">검증 통과 · ${v.checks.length}개 항목이 프리셋(${esc(ex.preset?.name)})과 일치</div>`
+      : !v.fails && v.unknown ? `<div class="status warn">저장 완료 · 확인하지 못한 항목 ${v.unknown}개가 있습니다. 보고서를 확인하세요.</div>`
       : `<div class="status err">검증 결과 프리셋과 다른 항목 ${v.fails}개${v.unknown ? ` · 확인 못 한 항목 ${v.unknown}개` : ''} — 파일은 남겨 두었습니다. 아래를 확인하세요.</div>`;
     const rows = v.checks.map((c) => `<div class="${c.status}">${c.status === 'ok' ? '✓' : c.status === 'fail' ? '✕' : '?'} ${esc(c.label)}</div><div class="${c.status}">${esc(c.actual ?? '—')}</div><div class="faint">기대 ${esc(c.expected)}</div>`).join('');
     return `${head}<details${v.ok ? '' : ' open'}><summary class="small muted">검증 항목 · 보고서 ${esc(ex.reportPath || '')}</summary><div class="verify">${rows}</div></details>`;

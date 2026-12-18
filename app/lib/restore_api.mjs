@@ -38,11 +38,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isAudioActive, needsFullContext, validateAudioParams } from '../../engine/audio.mjs';
+import { CHANNEL_KEYS, isAudioActive, needsFullContext, validateAudioParams } from '../../engine/audio.mjs';
 import { validateExposureParams, validateMask } from '../../engine/exposure.mjs';
 import { inspect, inspectSource, videoTimestamps } from '../../engine/media_io.mjs';
 import { createAudioPreviewClient } from '../../engine/preview.mjs';
 import { addSource, createProject, loadProject, saveProject, validateProject } from '../../engine/project_store.mjs';
+import { planOutputs } from '../../engine/output_guard.mjs';
 import { renderProjectIsolated, reusableRender } from '../../engine/render.mjs';
 import { DFN_VERSION, verifyDeepFilter } from '../../engine/separation.mjs';
 import { EngineError, requireTool } from '../../engine/tools.mjs';
@@ -76,7 +77,8 @@ async function addFreshSource(proj, file, known) {
 }
 const IMPLEMENTED = new Set(['audio_restore', 'masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
 const VIDEO_FILTERS = new Set(['masked_exposure', 'white_balance', 'video_denoise', 'stabilize']);
-const AUDIO_KEYS = ['algorithm', 'strength', 'strength_keyframes', 'wet', 'highpass_hz', 'notch_hz', 'notch_harmonics', 'attack_ms', 'release_ms', 'speech_protect', 'tonal_suppress', 'gate', 'declick', 'dereverb', 'thump', 'match', 'eq', 'noise_profile', 'bypass_ranges', 'channels', 'channel_params', 'separation', 'level', 'level_target_db', 'compress', 'limit_db', 'out_gain_db', 'burst'];
+// 모노 설정도 채널별 설정과 같은 항목을 받는다. 예전 공통 substitute는 해제만 허용한다.
+const AUDIO_KEYS = ['algorithm', 'channels', 'channel_params', ...CHANNEL_KEYS];
 const EXPOSURE_KEYS = ['algorithm', 'ev', 'shadows', 'midtones', 'contrast', 'saturation', 'feather', 'expand', 'mix', 'relight', 'skin_mask', 'shading', 'highlight', 'target_pct', 'max_ev', 'assume_transfer', 'region_mode', 'region_frame', 'reference_frame', 'adaptation_sec'];
 const MASK_IDS = new Set(['face1', 'wb1', 'wb2', 'head1']); // head1: 흔들림 헤드룸 보호 영역(D-077)
 // 효과별로 화면에서 바꿀 수 있는 값과 검사
@@ -91,6 +93,8 @@ const PARAM_RULES = {
 function readJson(req) {
   return new Promise((resolve, reject) => {
     let s = '';
+    req.setEncoding('utf8');
+    req.on('error', reject);
     req.on('data', (d) => (s += d));
     req.on('end', () => {
       try {
@@ -166,10 +170,13 @@ async function displayProxy(shot, info) {
 const srcKey = (s) => s.key || s.sha256.slice(0, 16);
 
 // getShot(name): 빈의 샷(라이브러리 내부 구조) 또는 null
-export function createRestoreService({ workDir, getShot = () => null, onExit = () => {}, onWork = () => {}, speeds = { get: () => null, set: () => {} } }) {
+export function createRestoreService({ workDir, protectedMedia = () => [], getShot = () => null, onExit = () => {}, onWork = () => {}, speeds = { get: () => null, set: () => {} } }) {
   const st = { info: null, project: null, file: null, dirty: false, validation: null, preview: null, frame: null, job: null, abort: null, stabJob: null, stabAbort: null, faceJob: null, faceAbort: null };
   // 작업 목록: 항목마다 {project, info, file, dirty, validation}. ws.active 항목이 지금 화면에 열린 파일이다.
   const ws = { items: [], active: -1, dirty: false, saved_at: null };
+  const openFiles = () => ws.items.flatMap(({ project, file }) => [
+    file, ...project.sources.flatMap((s) => [s.path, s.audio?.path, ...(s.origin || []).map((o) => o.path)]),
+  ]).filter(Boolean);
   const sessionFile = path.join(workDir, 'restore-session.json');
   const previewDir = path.join(workDir, 'restore-preview');
   const frameDir = path.join(workDir, 'restore-frame');
@@ -197,7 +204,18 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     const mxf = speeds.get('restore'), n = j.clock?.frames;
     return { ...j, clock: undefined, remaining_ms: j.finished || !j.clock?.eta ? null : exportRemaining(j.clock), mxf_ms: mxf && n ? n * (mxf.encode + mxf.post) : null };
   };
-  const view = () => ({ capabilities: { separation: sepCap }, opening: st.opening || null, workspace: workspaceView(), hashing: hashView(st.project), info: st.info, project: st.project, file: st.file, dirty: st.dirty, validation: st.validation, job: jobView(st.job), pv: st.pv && { ...st.pv, file: undefined }, stabJob: st.stabJob, faceJob: st.faceJob, preview: st.preview && { ...st.preview, files: undefined }, frame: st.frame && { ...st.frame, files: undefined }, overview: st.overview && { ...st.overview, thumbs: st.overview.thumbs.map((t) => ({ index: t.index, time: t.time })) } });
+  // 목록에서 A → B → A로 돌아와도 예전 분석을 적용하지 않는다. 저장 파일에는 넣지 않는다.
+  let clipEpoch = 0, audioRevision = 0, videoRevision = 0;
+  const checkVideoTarget = (body) => {
+    if ((body.clipEpoch != null && body.clipEpoch !== clipEpoch) ||
+        (body.videoRevision != null && body.videoRevision !== videoRevision))
+      throw new EngineError('STALE', '클립이나 영상 설정이 바뀌어 요청을 적용하지 않았습니다.', 2);
+  };
+  const checkAudioTarget = ({ clipEpoch: epoch, audioRevision: rev }) => {
+    if ((epoch != null && epoch !== clipEpoch) || (rev != null && rev !== audioRevision))
+      throw new EngineError('STALE', '클립이나 음성 설정이 바뀌어 이전 요청을 적용하지 않았습니다.', 2);
+  };
+  const view = () => ({ clipEpoch, audioRevision, videoRevision, capabilities: { separation: sepCap }, opening: st.opening || null, workspace: workspaceView(), hashing: hashView(st.project), info: st.info, project: st.project, file: st.file, dirty: st.dirty, validation: st.validation, job: jobView(st.job), pv: st.pv && { ...st.pv, file: undefined }, stabJob: st.stabJob, faceJob: st.faceJob, preview: st.preview && { ...st.preview, files: undefined }, frame: st.frame && { ...st.frame, files: undefined }, overview: st.overview && { ...st.overview, thumbs: st.overview.thumbs.map((t) => ({ index: t.index, time: t.time })) } });
   const overviewDir = path.join(workDir, 'restore-overview');
   // 같은 원본의 개요는 한 번만 만들고 나눠 쓴다(D-131): 화면을 다시 열거나 파일을 오가면 요청이 겹쳐, 14GB 파일 전체를 읽는 일이 2~3벌 동시에 돌았다
   const overviews = new Map(); // srcKey → Promise(개요)
@@ -254,6 +272,8 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
   }
   const statKeyOf = (file) => { const x = fs.statSync(file); return crypto.createHash('sha256').update(`${path.resolve(file)}|${x.size}|${Math.round(x.mtimeMs)}`).digest('hex').slice(0, 16); };
   const resetPreview = () => {
+    clipEpoch++;
+    audioRevision = videoRevision = 0;
     st.overview = null; // 개요(파형·썸네일)는 파일 항목에 기억해 두므로 지우지 않는다
     st.preview = null;
     st.frame = null;
@@ -674,12 +694,15 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         if (!file) throw new EngineError('BAD_PARAM', '저장할 프로젝트 파일 경로를 입력하세요.', 2);
         if (!file.toLowerCase().endsWith('.json')) throw new EngineError('BAD_PARAM', '프로젝트 파일 확장자는 .json이어야 합니다.', 2);
         await ensureHashed(proj);
-        st.file = saveProject(proj, file);
+        if (st.project !== proj) throw new EngineError('STALE', '다른 클립이 열려 저장을 중지했습니다.', 2);
+        st.file = saveProject(proj, file, [...protectedMedia(), ...openFiles().filter(f => f !== st.file)]);
         st.dirty = false;
         return view();
       }
       case '/api/restore/filter': {
         const proj = requireProject();
+        if (body.id === 'audio_restore') checkAudioTarget(body);
+        else checkVideoTarget(body);
         const f = proj.clips[0].filters.find((x) => x.id === body.id);
         if (!f) throw new EngineError('BAD_PARAM', `알 수 없는 효과: ${body.id}`, 2);
         if (body.enabled && !IMPLEMENTED.has(f.id)) throw new EngineError('NOT_IMPLEMENTED', `효과 '${f.id}'는 아직 구현되지 않았습니다.`, 2);
@@ -688,6 +711,8 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         const params = { ...f.params };
         if (body.params) {
           const [keys, validate] = PARAM_RULES[f.id] || [[], () => {}];
+          if (f.id === 'audio_restore' && body.params.substitute != null)
+            throw new EngineError('BAD_PARAM', '예전 채널 대체 설정은 해제만 할 수 있습니다.', 2);
           for (const k of keys) if (k in body.params) params[k] = body.params[k];
           validate(params);
         }
@@ -695,6 +720,8 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         if (f.id === 'masked_exposure' && params.region_frame != null && params.region_frame >= proj.clips[0].out_frame_exclusive) throw new EngineError('BAD_PARAM', '영역 기준 프레임이 원본 범위를 벗어났습니다.', 2);
         f.params = params;
         if ('enabled' in body) f.enabled = !!body.enabled;
+        if (f.id === 'audio_restore') audioRevision++;
+        else videoRevision++;
         proj.history.push({ at: new Date().toISOString(), action: 'set_filter', filter: f.id, enabled: f.enabled });
         st.dirty = true;
         return view();
@@ -787,6 +814,9 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
       case '/api/restore/auto': {
         // 자동 복구 값 제안(측정만, 적용은 화면에서): tool = audio | expo | dn | wb
         const proj = requireProject();
+        const audioTarget = ['audio', 'stems', 'bursts', 'speakers'].includes(body.tool) ? { clipEpoch, audioRevision } : null;
+        if (audioTarget) checkAudioTarget(body);
+        else checkVideoTarget(body);
         if (!st.info) throw new EngineError('SOURCE_MISSING', '원본 미디어를 읽을 수 없습니다.', 4);
         const n = Math.max(0, Math.round(Number(body.frame) || 0));
         const fx = (id) => proj.clips[0].filters.find((x) => x.id === id);
@@ -812,6 +842,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
             warnings: sg.measured.crop_capped ? [{ code: 'STAB_CROP_CAPPED', message: `흔들림을 다 잡으려면 크롭 ${sg.measured.needed_crop_pct}%가 필요하지만 자동 제안은 10%까지만 합니다. 의도한 큰 움직임(틸트·패닝)이 있는 클립일 수 있습니다 — 필요하면 최대 크롭을 직접 올리세요.` }] : [] };
         }
         else throw new EngineError('BAD_PARAM', '알 수 없는 도구입니다.', 2);
+        if (audioTarget) checkAudioTarget(audioTarget);
         return { suggestion: r };
       }
       case '/api/restore/face/start': {
@@ -896,6 +927,8 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
       }
       case '/api/restore/render': {
         const proj = requireProject();
+        checkVideoTarget(body);
+        checkAudioTarget(body);
         if (st.job && !st.job.finished) throw new EngineError('BUSY', '이미 렌더 중입니다.', 2);
         // 정제본 출력용(D-148): 복구 결과는 앱 작업 폴더에 두고(사용자 폴더에는 정제본 MXF만), 편집 타임라인에 넣는 것과 같은 형식으로 만든다 —
         // 영상 효과 있음 → 무손실 .mkv(FFV1), 영상 효과 없이 구간만 → 음성 .wav(영상은 원본 그대로 씀), 그 밖 → .mov(영상 스트림 복사).
@@ -920,6 +953,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         const ac = new AbortController();
         // 렌더 중 화면에서 설정을 바꿔도 이 렌더에는 영향이 없도록 복사본으로 렌더한다
         const snapshot = structuredClone(proj);
+        const outputPlan = planOutputs([output, removedOutput, reportPath], openFiles(), true);
         // 원래 클립 범위: 구간 렌더의 음성 문맥(잡음 샘플·전체 문맥 처리)은 이 클립 전체 렌더와 같게(D-115)
         let contextClip = null;
         // 작업 구간만(D-107): 원본 프레임 [in, out). 엔진이 시간축(고정 간격·0초 시작)과 범위를 다시 확인한다
@@ -932,7 +966,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         }
         st.abort = ac;
         const pending = hashJobs.get(proj);
-        st.job = { output, reportPath, removedOutput, progress: 0, started_at: Date.now(), finished: false, phase: pending && !pending.done ? 'hashing' : null };
+        st.job = { jobId: body.jobId, output, reportPath, removedOutput, progress: 0, started_at: Date.now(), finished: false, phase: pending && !pending.done ? 'hashing' : null };
         const job = st.job;
         const span = snapshot.clips[0], frames = (span.out_frame_exclusive || 0) - (span.in_frame || 0);
         job.clock = { frames: frames > 0 ? frames : null };
@@ -956,7 +990,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
           const prior = await reusableRender(snapshot, output, reportPath, { removedOutput, signal: ac.signal });
           if (ac.signal.aborted) throw new EngineError('CANCELLED', '렌더를 취소했습니다.', 130);
           if (prior) { job.stage = 'reused'; return prior; }
-          return renderProjectIsolated(snapshot, output, { reportPath, removedOutput, overwrite: !!body.overwrite, contextClip, signal: ac.signal, onProgress, onStage });
+          return renderProjectIsolated(snapshot, output, { outputPlan, protectedFiles: [...protectedMedia(), ...openFiles()], reportPath, removedOutput, overwrite: !!body.overwrite, contextClip, signal: ac.signal, onProgress, onStage });
         })()
           .then((report) => {
             const c = job.clock;
@@ -968,7 +1002,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
         return view();
       }
       case '/api/restore/cancel':
-        st.abort?.abort();
+        if (!body.jobId || body.jobId === st.job?.jobId) st.abort?.abort();
         return view();
     }
     return undefined;
@@ -1078,6 +1112,7 @@ export function createRestoreService({ workDir, getShot = () => null, onExit = (
     }
     return true;
   };
+  handle.openFiles = openFiles;
   handle.close = () => Promise.all([framePv.close(), audioPv.close(), audioNext.close()]);
   return handle;
 }

@@ -8,7 +8,7 @@
 const MAX_ITEMS = 100;
 const fail = (message, extra) => { throw Object.assign(new Error(message), extra); };
 
-export function createExportBatch({ targetOf, exists, prepare, run, busy = () => false }) {
+export function createExportBatch({ targetOf, exists, prepare, run, preflight, approvalOf, busy = () => false }) {
   let cur = null;
   const running = () => !!cur && !cur.finished;
 
@@ -27,8 +27,12 @@ export function createExportBatch({ targetOf, exists, prepare, run, busy = () =>
       seen.set(k, i);
       return t;
     });
-    const taken = targets.filter((t) => exists(t.path));
-    if (taken.length && !body.overwrite) fail(`같은 이름의 파일이 있습니다(${taken.length}개).`, { code: 'EXISTS', target: taken.map((t) => t.path).join('\n') });
+    // 확인 창에 주 출력과 보고서를 함께 표시하고, 사용자가 확인한 파일만 교체한다.
+    const plans = targets.map((t) => preflight?.(t.path, { ...body, overwrite: true }));
+    const taken = preflight ? plans.flat().filter(p => p.stamp).map(p => p.file) : targets.filter(t => exists(t.path)).map(t => t.path);
+    const approval = approvalOf?.(plans);
+    if (body.approval && body.approval !== approval) fail('기존 파일이나 저장 위치가 바뀌었습니다. 다시 확인하세요.', { code: 'OUTPUT_CHANGED' });
+    if (taken.length && !body.overwrite) fail(`같은 이름의 파일이 있습니다(${taken.length}개).`, { code: 'EXISTS', target: taken.join('\n'), approval });
 
     const batch = { phase: 'prepare', index: 0, finished: false, cancelled: false, startedAt: Date.now(),
       items: items.map((it, i) => ({ id: it.id ?? null, filename: targets[i].name, target: targets[i].path, status: 'waiting' })) };
@@ -37,7 +41,11 @@ export function createExportBatch({ targetOf, exists, prepare, run, busy = () =>
     try {
       for (const [i, it] of items.entries()) {
         batch.index = i;
-        try { projects.push(await prepare(it, i)); } catch (e) { fail(`${i + 1}번째 구간(${targets[i].name}): ${e.message}`, { code: e.code }); }
+        try {
+          const project = await prepare(it, i);
+          if (plans[i]) project.outputPlan = plans[i];
+          projects.push(project);
+        } catch (e) { fail(`${i + 1}번째 구간(${targets[i].name}): ${e.message}`, { code: e.code }); }
         if (batch.cancelled) fail('내보내기를 멈췄습니다.', { code: 'CANCELLED' });
       }
     } catch (e) {
@@ -60,10 +68,13 @@ export function createExportBatch({ targetOf, exists, prepare, run, busy = () =>
         // 시작을 기다리는 사이에 중지를 눌렀으면 방금 시작한 것도 멈춘다
         if (batch.cancelled) { r.job.abort?.abort(); r.job.proc?.kill(); }
         await r.done;
-        it.status = r.job.ok ? 'done' : batch.cancelled ? 'cancelled' : 'failed';
+        const verified = r.job.ok && !r.job.verify?.fails && !r.job.verify?.error;
+        it.status = verified ? 'done' : batch.cancelled ? 'cancelled' : 'failed';
         it.seconds = r.job.seconds;
-        if (r.job.ok) { it.verify = r.job.verify; it.reportPath = r.job.reportPath; }
-        else if (!batch.cancelled) it.error = `출력에 실패했습니다: ${String(r.job.log || '').trim().split('\n').pop().slice(-200) || '이유를 알 수 없음'}`;
+        it.verify = r.job.verify;
+        it.reportPath = r.job.reportPath;
+        if (r.job.rejected) it.rejected = r.job.rejected;
+        if (!verified && !batch.cancelled) it.error = `출력에 실패했습니다: ${String(r.job.log || '').trim().split('\n').pop().slice(-200) || '이유를 알 수 없음'}`;
       } catch (e) {
         it.status = batch.cancelled ? 'cancelled' : 'failed';
         it.error = e.message;

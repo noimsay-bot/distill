@@ -97,10 +97,25 @@ export function measureLoudness(channels, sr) {
 
 // 원음과 결과를 함께: 처리하지 않은 채널(같은 표본 배열)은 한 번만 잰다(D-132). 값은 measureLoudness 두 번과 같다
 // truePeak = false: 통합 라우드니스만 필요할 때 시간이 가장 많이 드는 트루 피크를 재지 않는다(true_peak_dbtp = null, D-133)
-export function measureLoudnessPair(a, b, sr, { truePeak = true } = {}) {
+export function measureLoudnessPair(a, b, sr, { truePeak = true, onChannel } = {}) {
   const ma = loudnessMeter(a.length, sr, { truePeak }), mb = loudnessMeter(b.length, sr, { truePeak });
   const same = (x, y) => x && y && x.buffer === y.buffer && x.byteOffset === y.byteOffset && x.length === y.length;
-  a.forEach((x, c) => { const own = ma.add(c, x); if (b[c]) mb.add(c, b[c], same(x, b[c]) ? own : null); });
+  // 단독 청취는 모노 기준이다. 전체 측정에서 제외된 채널만 표본을 다시 읽는다.
+  const weights = onChannel && channelWeights(a.length);
+  const solo = (x, own, c) => {
+    const m = loudnessMeter(1, sr, { truePeak: false });
+    m.add(0, x, weights[c] ? own : null);
+    return m.result().integrated_lufs;
+  };
+  a.forEach((x, c) => {
+    const own = ma.add(c, x);
+    if (!b[c]) return;
+    const other = mb.add(c, b[c], same(x, b[c]) ? own : null);
+    if (onChannel) {
+      const before = solo(x, own, c);
+      onChannel(c, before, own === other ? before : solo(b[c], other, c));
+    }
+  });
   return [ma.result(), mb.result()];
 }
 

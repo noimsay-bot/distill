@@ -12,6 +12,7 @@ import { sha256File } from './hash.mjs';
 import { inspect, videoTimestamps } from './media_io.mjs';
 import { WB_ALGORITHM_V3 } from './whitebalance.mjs';
 import { EngineError } from './tools.mjs';
+import { planOutputs, publishOutputs, stageName } from './output_guard.mjs';
 import { ensureDir } from './ensure_dir.mjs';
 
 export const SCHEMA_VERSION = 1;
@@ -108,18 +109,22 @@ function checkSchema(p) {
   for (const c of p.clips) if (!ids.has(c.source_id)) throw new EngineError('PROJECT_INVALID', `클립 ${c.id}의 원본(${c.source_id})이 없습니다.`, 2);
 }
 
-export function saveProject(project, file) {
+export function saveProject(project, file, protectedFiles = []) {
   checkSchema(project);
   const out = path.resolve(file);
   for (const s of project.sources) if (sameFile(s.path, out)) throw new EngineError('OUTPUT_IS_SOURCE', '프로젝트 파일 경로가 원본 미디어와 같습니다.', 2);
+  const inputs = [...protectedFiles, ...project.sources.flatMap(s => [s.path, s.audio?.path, ...(s.origin || []).map(o => o.path)])];
+  const plan = planOutputs([out], inputs, true);
   project.updated_at = nowIso();
   // 상대 경로도 함께 기록(프로젝트 폴더를 옮겼을 때 찾기 위해)
   for (const s of project.sources) s.rel_path = path.relative(path.dirname(out), s.path).split(path.sep).join('/');
   project.history.push({ at: project.updated_at, action: 'save' });
   ensureDir(path.dirname(out)); // D:\ 같은 드라이브 맨 위도(D-167)
-  const tmp = `${out}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(project, null, 2) + '\n');
-  fs.renameSync(tmp, out);
+  const tmp = stageName(out);
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(project, null, 2) + '\n', { flag: 'wx' });
+    publishOutputs(plan, [[tmp, out]], inputs);
+  } finally { fs.rmSync(tmp, { force: true }); }
   return out;
 }
 
