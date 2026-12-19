@@ -1,5 +1,25 @@
 # 테스트 보고서 (TEST_REPORT)
 
+## 세션 2026-12-19 (D-176) — 최신 설치파일
+
+- 버전 0.1.11, 소스 커밋 `80ecf6847b32`, manifest `git_dirty: false`. 제품 코드·효과 기본값·생성 금지 정책 변경 없음.
+- 기존 로컬 `C:\Users\noims\Downloads\DISTILL-Setup.exe`는 0.1.10이었다. .NET ReflectionOnlyLoadFrom으로 내장 ZIP을 읽고 전개한 4,766개 파일의 크기·SHA-256을 manifest와 비교해 불일치 0개를 확인했다. 음성 분리 실행파일은 저장소의 고정 SHA-256과 별도 비교했다. Node 24.22.0·Shotcut 26.9.27 및 기존 설명서 PDF를 재사용했다.
+- 빌드 결과: `dist/DISTILL-0.1.11-80ecf6847b32`(4,767개 파일, 약 649MB). manifest 전체 파일 해시 일치, 포함된 Node로 서버 응답과 포함된 Shotcut 사용, 음성 분리 도구 감지 확인. 실제 미디어를 생성·처리하는 배포본 CLI self-test **29개 통과·0개 실패**, 24.394초. 원본 무결성·효과 OFF·취소·비생성형 감사 포함.
+- 설치파일: `dist/DISTILL Setup 0.1.11-80ecf68.exe`, 동일 바이트의 `dist/DISTILL-Setup.exe`. 크기 267,973,632바이트. SHA-256 `c297be5d0e99f1f62a366f2b4a9b79b6387e5b2723524531f43547cb885c5b8e`. 내장 manifest의 버전/커밋/clean 상태와 변경된 앱 소스 6개의 실제 ZIP 내용 해시를 확인했다.
+- ZIP 내부 경로가 역슬래시인 것을 고려하지 못한 첫 추가 검사는 항목 조회 오류가 있었다. 경로를 정규화하고 오류 즉시 중단 조건을 둔 검사로 다시 확인했다. 이는 검증 스크립트 오류이며 설치파일을 수정하거나 판정 기준을 낮추지 않았다.
+- GitHub CLI는 연결 오류로 조회하지 못했다. 새 다운로드·업로드 없음. 설치파일 실행을 통한 실제 사용자 설치/재설치, 사용자 데이터 변경, 공개 배포는 하지 않았다. 설명서 PDF 내용은 기존 0.1.10 판을 유지했다. D-175의 전체 시험 실패/건너뜀 및 수신 시스템 미검증은 해결됐다고 표시하지 않는다.
+- 로그: `test-media/test-logs/package-latest.log`, `package-self-test.json`. 빌드 전 생성 금지 감사 통과. 사내 미디어·시험 파일·문서 원본은 배포본에 넣지 않았다.
+
+주요 실행 명령:
+
+```powershell
+node tools/package.mjs --verify --installer --node D:\news-editor\distill\test-media\installer-input\previous\runtime\node.exe --shotcut D:\news-editor\distill\test-media\installer-input\previous\runtime\shotcut
+# 아래는 배포본 폴더에서, SHOTCUT_DIR/NRS_FFMPEG/NRS_FFPROBE와 임시 LOCALAPPDATA를 지정해 실행
+.\runtime\node.exe cli/restoration-cli.mjs self-test
+Get-FileHash -Algorithm SHA256 -LiteralPath 'D:\news-editor\distill\dist\DISTILL-Setup.exe'
+git diff --check
+```
+
 ## 세션 2026-12-18 (D-175) — 체감 반응 속도
 
 - 작업 저장소 `D:\news-editor\distill`, 기준 e467fe8/0.1.11. Node v24.14.0, 설치된 Shotcut FFmpeg/ffprobe 사용. 시험 서버와 작업 폴더는 임시 LOCALAPPDATA로 분리했다. GPU 조회는 CIM 접근 제한으로 확인하지 못했고 GPU 경로는 변경하지 않았다. 실물 E: 카드·EDIUS·설치본 화면 시험은 하지 않았다.
