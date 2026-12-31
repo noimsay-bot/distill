@@ -131,6 +131,8 @@ test('PKG 설치 파일: 풀기·바로 가기·등록, 다시 설치하면 프�
   const query = (v) => execFileSync('reg.exe', ['query', reg, '/v', v], { encoding: 'utf8', windowsHide: true, stdio: 'pipe' });
   // 한글이 깨지지 않게 PowerShell로 읽는다
   const uninstallCommand = () => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[Text.Encoding]::UTF8; (Get-ItemProperty 'HKCU:\\Software\\NewsEditorSetupTest\\Uninstall\\NewsEditor').UninstallString`], { encoding: 'utf8', windowsHide: true }).trim();
+  // 중간에 끊긴 시험이 남긴 시험용 등록이 있으면 설치 프로그램이 그때의 임시 폴더에 설치한다
+  try { execFileSync('reg.exe', ['delete', 'HKCU\\Software\\NewsEditorSetupTest', '/f'], { windowsHide: true, stdio: 'ignore' }); } catch { /* 없음 */ }
   try {
     runSetup(setup, '첫 설치');
     const inst = path.join(root, 'Programs', 'NewsEditor');

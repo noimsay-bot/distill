@@ -420,6 +420,7 @@ export class Library {
         shootStart: s.shootStart,
         parts: s.parts,
         channels: s.channels.map((c) => c.role),
+        chPick: canPickMonitor(s),
         hasAudio: s.source === 'p2' ? true : s.hasAudio,
         audioDesc: s.audioDesc,
         analysis: analysis[s.id] || null,
@@ -427,6 +428,10 @@ export class Library {
     };
   }
 }
+
+// 편집 모니터가 CH3부터의 채널을 골라 들려줄 수 있는가(D-179): P2는 영상 파일이 하나인 클립(채널마다 음성 파일이 있다),
+// 일반 파일은 원본을 그대로 재생하고 채널이 여럿인 것. 나뉜 클립·따로 있는 저해상도 파일로 재생하는 것은 CH1·CH2만
+export const canPickMonitor = (s) => (s.source === 'p2' ? s.video.length === 1 : !!s.monitorStreams);
 
 // 일반 파일 채널 역할(D-127): 하나면 'mixed', 여럿이면 홀수 = voice, 짝수 = ambient(P2 배치 규칙과 같음)
 export function fileChannelRoles(n) {

@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sha256File } from '../../engine/hash.mjs';
+import { inspect } from '../../engine/media_io.mjs';
 
 function run(bin, args, onOut) {
   return new Promise((resolve) => {
@@ -250,11 +251,100 @@ async function fileStreamsDirect(shot, workDir, { ffmpeg, ffprobe }, finish, ori
   return done({ path: out, sha256 }, note);
 }
 
+// ---- 자른 구간만 열기(D-178) ----
+// 긴 파일(76분, 37GB)에서 일부만 잘라 복구로 열어도 파일 전체의 음성을 뽑고 전체 SHA-256을 읽어 수십 분을 기다렸다.
+// 모든 프레임이 키프레임인 원본(AVC-Intra·ProRes·DNxHD…)은 어느 프레임에서 잘라도 정확하므로, 그 구간의 영상 패킷을 그대로 옮기고(재인코딩 없음)
+// 음성 스트림을 채널 순서대로 합친(PCM 표본 그대로, 섞지 않음) 작업용 MOV를 만든다. 원본은 그 구간만 읽는다.
+// 원본 확인: 복구가 읽는 것은 이 작업 파일이고 그 SHA-256을 확인한다. 원본 파일은 크기·수정 시각을 만들기 전후로 대조해 기록하며,
+// 전체 SHA-256은 전체를 읽어야 하므로 계산하지 않는다(null과 까닭을 기록 — 확인한 것처럼 적지 않는다).
+const INTRA = ['prores', 'dnxhd', 'mjpeg', 'dvvideo'];
+export const cutFile = (dir, id, r) => path.join(dir, `${id}.cut_${r.in}_${r.out}.mov`);
+// range = 샷 프레임 [in, out). 구간으로 열 수 있으면 { in, out }, 아니면 null(전체를 여는 예전 길)
+export async function cutRange(shot, range) {
+  if (!range || !Number.isInteger(range.in) || !Number.isInteger(range.out) || range.in < 0 || range.out <= range.in || range.out > shot.frames || range.out - range.in >= shot.frames) return null;
+  if (shot.source !== 'file' || shot.video.length !== 1 || !(shot.audioStreams?.length > 1)) return null; // 그 밖은 여는 데 전체를 읽지 않는다
+  if (!fs.existsSync(shot.video[0].file)) return null; // 원본이 없다는 알림은 여는 쪽에서
+  const v = (await inspect(shot.video[0].file)).video[0];
+  if (!v || v.vfr || v.fps_num * 1001 !== v.fps_den * 30000 || !(/intra/i.test(v.profile || '') || INTRA.includes(v.codec))) return null;
+  return { in: range.in, out: range.out };
+}
+// 시작 타임코드를 n프레임 뒤로(29.97, ';' = 드롭 프레임). 읽을 수 없으면 null
+export function shiftTimecode(tc, n) {
+  const m = /^(\d\d):(\d\d):(\d\d)([:;.])(\d\d)$/.exec(tc || '');
+  if (!m) return null;
+  const [h, mi, s, f] = [m[1], m[2], m[3], m[5]].map(Number), df = m[4] !== ':', min = h * 60 + mi;
+  let k = (min * 60 + s) * 30 + f - (df ? 2 * (min - Math.floor(min / 10)) : 0) + n;
+  k %= df ? 2589408 : 2592000;
+  if (df) { const d = Math.floor(k / 17982), r = k % 17982; k += 18 * d + (r >= 2 ? 2 * Math.floor((r - 2) / 1798) : 0); }
+  const p = (x) => String(x).padStart(2, '0');
+  return `${p(Math.floor(k / 108000))}:${p(Math.floor(k / 1800) % 60)}:${p(Math.floor(k / 30) % 60)}${m[4]}${p(k % 30)}`;
+}
+// 구간 파일의 SHA-256도 원본처럼 뒤에서 읽는다(D-054 — deferHash면 기다리지 않고 sha256 = null, hashing이 끝나면 값). 옆 기록의 sha256도 끝난 뒤에 적는다
+async function cutSource(shot, cut, workDir, { ffmpeg, ffprobe }, onProgress, { deferHash, onHash }) {
+  const src = shot.video[0].file, stamp = statKey(src), st0 = fs.statSync(src);
+  const origin = [{ path: src, sha256: null, size: st0.size, mtime_ms: Math.round(st0.mtimeMs), range_frames: { in: cut.in, out_exclusive: cut.out }, note: '자른 구간만 읽음 — 전체 SHA-256은 계산하지 않고 크기·수정 시각을 대조' }];
+  const done = async (rec, note) => {
+    const hashing = (async () => {
+      if (!rec.sha256) {
+        const sha256 = await sha256WithProgress(out, (x) => { onHash(x); if (!deferHash) onProgress('구간 파일 확인 중', x); });
+        fs.writeFileSync(side, JSON.stringify({ ...rec, sha256 }));
+        rec = { ...rec, sha256 };
+      }
+      if (statKey(src) !== stamp) throw Object.assign(new Error(`구간을 옮긴 뒤 원본이 바뀌었습니다: ${src}`), { code: 'SOURCE_CHANGED' });
+      return { origin, sha256: rec.sha256 };
+    })();
+    hashing.catch(() => {});
+    if (!deferHash) await hashing;
+    return { file: out, sha256: rec.sha256, wrapped: true, cut, origin, note, hashing };
+  };
+  fs.mkdirSync(workDir, { recursive: true });
+  const out = cutFile(workDir, shot.id, cut), side = `${out}.json`;
+  try {
+    const prev = JSON.parse(fs.readFileSync(side, 'utf8')), st = fs.statSync(out);
+    if (prev.kind === 'cut' && prev.stamp === stamp && prev.out_size === st.size && Math.round(st.mtimeMs) === prev.out_mtime) return await done(prev, `${prev.note} (이전에 만든 구간 파일 다시 씀)`);
+  } catch {}
+  fs.rmSync(side, { force: true });
+  fs.rmSync(out, { force: true });
+  const info = await inspect(src), codec = await audioCodec(ffprobe, src), sr = info.audio[0].sample_rate, n = cut.out - cut.in;
+  const total = shot.audioStreams.reduce((a, b) => a + b, 0), fd = 1001 / 30000, s0 = info.video[0].start_time || 0;
+  const a0 = Math.round((s0 + cut.in * fd) * sr), a1 = Math.round((s0 + cut.out * fd) * sr);
+  const tmp = path.join(workDir, `.${shot.id}.cut_${cut.in}_${cut.out}.part${process.pid}.${Date.now()}.mov`);
+  const fail = (code, msg) => { fs.rmSync(tmp, { force: true }); throw Object.assign(new Error(msg), { code }); };
+  // 영상: 그 프레임에서 바로(모두 키프레임 — 1/4프레임 뒤를 찾으면 시각 반올림에도 그 프레임, D-137) 프레임 수만큼 복사.
+  // 음성: 같은 자리에서 읽고 표본 번호로 자른다. 스트림마다 자른 뒤 합쳐 채널끼리 어긋나지 않게
+  const k = shot.audioStreams.length;
+  const fc = shot.audioStreams.map((_, i) => `[0:a:${i}]atrim=start_pts=${a0}:end_pts=${a1},asetpts=PTS-STARTPTS[s${i}]`);
+  fc.push(`${shot.audioStreams.map((_, i) => `[s${i}]`).join('')}amerge=inputs=${k}[a]`);
+  const tc = shiftTimecode(info.timecode, cut.in);
+  const args = ['-v', 'error', '-nostdin', '-y', '-progress', 'pipe:1', '-copyts', '-noaccurate_seek', '-ss', (s0 + (cut.in + 0.25) * fd).toFixed(6), '-i', src,
+    '-filter_complex', fc.join(';'), '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-frames:v', String(n), '-bsf:v', 'setts=pts=PTS-STARTPTS:dts=DTS-STARTDTS', '-c:a', codec, '-map_metadata', '0', ...(tc ? ['-timecode', tc] : []), tmp];
+  onProgress('자른 구간 읽는 중', 0);
+  const r = await run(ffmpeg, args, (s) => { const m = [...s.matchAll(/frame=\s*(\d+)/g)].at(-1); if (m) onProgress('자른 구간 읽는 중', Math.min(1, Number(m[1]) / n)); });
+  if (r.code !== 0) fail('WRAP_FAILED', `자른 구간을 읽지 못했습니다: ${r.err.trim().slice(-400)}`);
+  const got = await headerFrames(ffprobe, tmp), a = await audioHeader(ffprobe, tmp), want = a1 - a0;
+  if (got !== n) fail('WRAP_MISMATCH', `구간 파일 영상 프레임 수(${got})가 자른 구간(${n})과 다릅니다.`);
+  if (a?.channels !== total) fail('WRAP_MISMATCH', `구간 파일 음성 채널 수(${a?.channels})가 원본 채널 수(${total})와 다릅니다.`);
+  // 원본 음성이 영상보다 1프레임 안에서 짧게 끝날 수 있다. 그보다 모자라면 쓰지 않는다
+  if (a.samples == null || Math.abs(a.samples - want) > Math.ceil(sr * fd)) fail('WRAP_MISMATCH', `구간 파일 음성 길이(${a.samples}표본)가 자른 구간(${want}표본)과 1프레임 넘게 다릅니다.`);
+  if (statKey(src) !== stamp) fail('SOURCE_CHANGED', `구간을 읽는 동안 원본이 바뀌었습니다: ${src}`);
+  fs.renameSync(tmp, out);
+  const st = fs.statSync(out);
+  const note = `자른 구간 ${n}프레임만 원본에서 그대로 복사(재인코딩 없음) + 음성 ${total}채널 ${codec}`;
+  const rec = { kind: 'cut', stamp, origin: src, cut, out_size: st.size, out_mtime: Math.round(st.mtimeMs), sha256: null, note };
+  fs.writeFileSync(side, JSON.stringify(rec));
+  return done(rec, note);
+}
+
 // 반환: { file, sha256(file의), audio?: { path, sha256 }(음성이 다른 파일일 때), origin: [{ path, sha256 }], wrapped, note }
 // onProgress(단계, 0~1): 화면에 "묶는 중 43%" 등을 보이게(큰 클립은 수십 초 걸린다)
 // opts.deferHash(D-054): 원본 SHA-256을 기다리지 않고 돌려준다 — origin[].sha256과 (작업 파일이 원본 그대로일 때) sha256이 null이고,
 //   hashing(Promise<{ origin, sha256 }>)이 끝나면 그 값을 쓴다. 진행률은 opts.onHash(0~1). 열기·첫 화면이 카드 전체 읽기를 기다리지 않게
-export async function shotWorkingSource(shot, workDir, { ffmpeg, ffprobe }, onProgress = () => {}, { deferHash = false, onHash = () => {} } = {}) {
+export async function shotWorkingSource(shot, workDir, { ffmpeg, ffprobe }, onProgress = () => {}, { deferHash = false, onHash = () => {}, cut = null } = {}) {
+  // cut(D-178) = cutRange가 확인한 구간 — 전체 해시를 시작하기 전에 갈라진다
+  if (cut) {
+    if (!fs.existsSync(shot.video[0].file)) throw Object.assign(new Error(`원본 파일이 없습니다: ${shot.video[0].file}`), { code: 'SOURCE_MISSING' });
+    return cutSource(shot, cut, workDir, { ffmpeg, ffprobe }, onProgress, { deferHash, onHash });
+  }
   const originFiles = [...shot.video.map((v) => v.file), ...(shot.source === 'p2' ? shot.channels.flatMap((c) => c.inputs) : [])];
   for (const f of originFiles) if (!fs.existsSync(f)) throw Object.assign(new Error(`원본 파일이 없습니다: ${f}`), { code: 'SOURCE_MISSING' });
   // 원본 해시는 묶음 파일 만들기와 동시에 읽는다(같은 파일을 두 번 따로 읽지 않게 — 운영체제 캐시를 같이 씀)

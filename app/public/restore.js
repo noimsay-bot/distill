@@ -126,7 +126,7 @@ document.addEventListener('keydown', (e) => {
 $('modeSeg').onclick = (e) => {
   const m = e.target.closest('button')?.dataset.m;
   if (!m) return;
-  if (m === 'restore' && !S.project && window.seqSelectedShot?.()) return window.openShotForRestore(window.seqSelectedShot());
+  if (m === 'restore' && !S.project && window.seqSelectedShot?.()) return window.openShotForRestore(window.seqSelectedShot(), window.seqSelectedRange());
   window.setMode(m);
 };
 $('exportOpen').onclick = () => window.openExportDialog?.();
@@ -171,7 +171,7 @@ function renderXRestore() {
   const val = S.validation;
   const rows = [
     ['원본', `<span class="mono">${esc(src.path)}</span>`],
-    ['원본 확인', val?.ok ? '<span class="badge ok">SHA-256 확인됨</span>' : val?.pending ? '<span class="badge off">확인 중 — 렌더는 끝난 뒤 시작</span>' : '<span class="badge bad">불일치 — 렌더 거부</span>'],
+    ['원본 확인', val?.ok ? (S.project?.sources[0]?.cut ? '<span class="badge ok">구간 파일 SHA-256 확인됨</span> 원본 전체는 크기·수정 시각만 대조' : '<span class="badge ok">SHA-256 확인됨</span>') : val?.pending ? '<span class="badge off">확인 중 — 렌더는 끝난 뒤 시작</span>' : '<span class="badge bad">불일치 — 렌더 거부</span>'],
     v && ['영상', `${v.width}×${v.height} · ${v.fps_num}/${v.fps_den} (${v.fps}) ${v.vfr ? 'VFR' : 'CFR'} · ${esc(v.pix_fmt)} ${v.bit_depth}bit`],
     v && ['필드', field],
     v && ['색 정보', `${esc(color)}${/미기재/.test(color) ? ' <span class="warn">(자동으로 BT.709로 가정하지 않음)</span>' : ''}`],
@@ -213,7 +213,8 @@ function showOpening(text) {
   $('viewerEmpty').textContent = text;
   status($('anStatus'), text);
 }
-window.openShotForRestore = (name) => guarded($('anStatus'), async () => {
+// range = 타임라인에서 자른 샷 프레임 [in, out). 긴 파일은 서버가 그 구간만 읽어 연다(D-178)
+window.openShotForRestore = (name, range) => guarded($('anStatus'), async () => {
   if (!await flushParams() || !await flushFx()) return;
   audioEdit++; videoEdit++;
   const label = window.binShots?.().find((s) => s.name === name)?.label || name;
@@ -242,7 +243,7 @@ window.openShotForRestore = (name) => guarded($('anStatus'), async () => {
     }
   })();
   let v;
-  try { v = await api('/api/restore/new-shot', { name }); }
+  try { v = await api('/api/restore/new-shot', { name, range }); }
   catch (e) { T.opening = null; $('viewerEmpty').textContent = `열지 못했습니다: ${e.message}`; apply(await api('/api/restore/state').catch(() => ({}))); throw e; }
   finally { polling = false; }
   $('viewerEmpty').textContent = '복구할 클립을 여세요.';
@@ -307,7 +308,7 @@ function apply(v, { meta = true } = {}) {
   setHtml($('dirty'), S.workspace?.items.length ? (S.workspace.dirty ? '<span class="badge off">작업 저장 안 됨</span>' : '<span class="badge ok">작업 저장됨</span>') : '');
   renderOpened();
   const val = S.validation;
-  setHtml($('integrity'), !has ? '' : val?.ok ? '<span class="badge ok">원본 확인됨</span>' : val?.pending ? `<span class="badge off" title="원본 SHA-256을 뒤에서 읽는 중입니다. 렌더·저장은 끝난 뒤에 합니다.">원본 확인 중 ${Math.round((S.hashing?.progress || 0) * 100)}%</span>` : '<span class="badge bad">원본 불일치</span>');
+  setHtml($('integrity'), !has ? '' : val?.ok ? (S.project.sources[0].cut ? '<span class="badge ok" title="자른 구간만 원본에서 그대로 옮긴 파일의 SHA-256을 확인했습니다. 원본 파일 전체의 SHA-256은 계산하지 않고 크기·수정 시각만 대조했습니다.">구간 파일 확인됨</span>' : '<span class="badge ok">원본 확인됨</span>') : val?.pending ? `<span class="badge off" title="원본 SHA-256을 뒤에서 읽는 중입니다. 렌더·저장은 끝난 뒤에 합니다.">원본 확인 중 ${Math.round((S.hashing?.progress || 0) * 100)}%</span>` : '<span class="badge bad">원본 불일치</span>');
   if (has && meta) setHtml($('meta'), (S.info ? metaHtml(S.info, source()) : '<div class="warnlist"><div>원본 미디어를 읽을 수 없습니다.</div></div>') + (val && !val.ok ? `<div class="warnlist">${val.issues.map((i) => `<div>${esc(i.message)}</div>`).join('')}</div>` : ''));
   $('tlName').textContent = has ? `타임라인: ${S.project.project_name}` : '타임라인';
   renderAudioPanel();
@@ -2422,7 +2423,8 @@ function toSeqTarget() {
   const j = S.job, src = S.project?.sources[0];
   if (!j?.finished || !j.ok || !src || j.report?.sources[0]?.path !== src.path) return null;
   // 구간 렌더 결과(D-109)는 그 구간 안에 다 들어가는 클립에만 넣는다(서버가 29.97·프레임 수를 다시 확인)
-  const rf = j.report.range_frames, range = rf && !rf.full ? { in: rf.in, out: rf.out_exclusive } : undefined;
+  const rf = j.report.range_frames, cut = src.cut; // 구간만 연 작업(D-178)의 프레임 0 = 샷 프레임 cut.in
+  const range = rf && !rf.full ? { in: (cut?.in ?? 0) + rf.in, out: (cut?.in ?? 0) + rf.out_exclusive } : cut && { in: cut.in, out: cut.out };
   const names = src.shot ? [src.shot] : fileShots.path === src.path ? fileShots.names : [];
   for (const shot of names) {
     const n = window.seqClipCount?.(shot, range) || 0;

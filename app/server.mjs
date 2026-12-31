@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyzeShot, RULES } from './lib/analyzer.mjs';
 import { writeZoneCube, zoneParams } from './lib/hdr.mjs';
-import { attachCachedFileAudio, findP2Contents, Library, prefetchFiles, prefetchProbes, prepareFileAudio, sourceReplaced } from './lib/library.mjs';
+import { canPickMonitor, attachCachedFileAudio, findP2Contents, Library, prefetchFiles, prefetchProbes, prepareFileAudio, sourceReplaced } from './lib/library.mjs';
 import { defaultContentsDir } from './lib/p2.mjs';
 import { avcIntraFullFile, browserPlayable, pipeFile, serveProxy, warmProxy } from './lib/browser_proxy.mjs';
 import { screenQuiet, setSegFill } from './lib/proxy_segments.mjs';
@@ -36,7 +36,7 @@ import { planFast, renderFast, videoFacts, warmVideoFacts } from './lib/fast_exp
 import { recallProbe } from './lib/probe_memo.mjs';
 
 import { ensureDir } from '../engine/ensure_dir.mjs';
-import { applyChannelState, basePlan, writeShotMlt, clipChannels, rangeTag } from './lib/shotxml.mjs';
+import { applyChannelState, basePlan, writeShotMlt, channelMap, clipChannels, mapChannels, rangeTag } from './lib/shotxml.mjs';
 import { emptyCandidates } from './lib/channel_presence.mjs';
 import { createChannelSoundService } from './lib/channel_sound.mjs';
 import { checkOutputLocation, planOutputs, publishOutputs, stageName } from '../engine/output_guard.mjs';
@@ -204,11 +204,21 @@ function warmShots(shots) {
 // 편집 모니터가 보일 것(D-137). orig = 원본 화질: P2 카드 클립(영상 파일 하나)은 카메라 프록시(640×360, 2초마다 키프레임) 대신
 // 원본 AVC-Intra를 옮겨 담아(다시 압축 없음) 보이고 CH1·CH2 음성 파일을 왼쪽·오른쪽으로. 모든 프레임이 키프레임이라 어느 프레임이든 바로 보인다.
 // 카드에 프록시가 없으면 언제나 원본(예전에는 재생되지 않았다). 여러 파일로 나뉜 클립·일반 파일은 그대로
-function monitorShot(shot, orig) {
+// pair(D-179) = 옮긴 채널을 들려줄 원본 채널 [왼쪽, 오른쪽] — 프록시에는 CH1·CH2만 있어 CH3부터는 원본 음성 파일에서 읽는다
+function monitorShot(shot, orig, pair) {
+  if (shot && pair) {
+    if (!canPickMonitor(shot)) return null;
+    if (shot.source !== 'p2') return { ...shot, monitorPick: pair };
+    const files = pair.map((c) => shot.channels[c]?.inputs[0]).map((f) => (f && fs.existsSync(f) ? f : null)), have = files.filter(Boolean);
+    const video = !orig && shot.proxy && fs.existsSync(shot.proxy) ? shot.proxy : shot.video[0].file;
+    // 한쪽 채널 파일이 카드에 없으면 그쪽은 소리 없음(다른 채널로 메우지 않는다)
+    return { id: `${shot.id}_${orig ? 'orig' : 'pick'}`, proxy: video, ...(have.length && { audioInputs: have }), ...(have.length === 1 && { audioFilter: files[0] ? 'pan=stereo|c0=c0|c1=0*c0' : 'pan=stereo|c0=0*c0|c1=c1' }) };
+  }
   if (!shot || shot.source !== 'p2' || shot.video.length !== 1 || (!orig && shot.proxy && fs.existsSync(shot.proxy))) return shot;
   const audioInputs = shot.channels.slice(0, 2).map((c) => c.inputs[0]).filter((f) => f && fs.existsSync(f));
   return { id: `${shot.id}_orig`, proxy: shot.video[0].file, ...(audioInputs.length && { audioInputs }) };
 }
+const monitorPair = (url) => { const m = url.searchParams.get('ch')?.match(/^(\d{1,2})-(\d{1,2})$/); return m ? [Number(m[1]), Number(m[2])] : null; };
 // only: 소스 브라우저에서 고른 클립(샷 key)만 넣는다 — 그 폴더 바로 안(P2는 카드)에서 찾는다
 // 불러온 샷의 원본 형식(ffprobe)을 뒤에서 미리 읽어 둔다(D-168) — 출력할 때 '준비 중'이 바로 끝나게. 낮은 우선순위로 2개씩
 function warmCard(lib) {
@@ -323,7 +333,8 @@ async function shotForTimeline(shot, kind, opts, front = true) {
   // 일반 카메라 파일의 음성 WAV는 분석 때 만들어진다 — 분석 없이 타임라인에 넣어도 소리가 빠지지 않게 여기서 준비
   // (복구 결과 사본은 restoredShot()이 채널 WAV를 이미 만들었다)
   if (shot.source !== 'p2' && shot.hasAudio !== false && !shot.restored) await prepareFileAudio(shot, shotDir(shot), FFMPEG);
-  const analysis = state.analysis[shot.id];
+  shot = mapChannels(shot, opts.map); // 타임라인에서 옮긴 채널(D-179)
+  const analysis = opts.map ? null : state.analysis[shot.id]; // 예전 분석의 채널 번호는 옮기기 전 자리다
   const plan = basePlan(shot, analysis);
   // 채널 배치는 클립 종류(싱크/스케치)와 상관없이 편집 타임라인의 채널 상태(음소거·끄기)로 정한다(D-127 — 자동 분석을 지워 종류가 늘 스케치였고,
   // 그러면 음성 채널이 출력에서 빠졌다). 음성을 빼려면 그 채널을 끈다
@@ -381,7 +392,7 @@ async function arrange(body) {
 // restored = /api/sequence/restored가 돌려준 연결 정보: 그 클립은 원본 대신 복구 결과 파일을 쓴다(같은 in/out)
 // tag = 파일 이름 앞말, shotTag = 샷 MLT 이름 꼬리표. state는 건드리지 않는다(부르는 쪽이 정한다)
 async function makeSequence(body, tag, shotTag = '') {
-  const channelsOf = (c) => { const o = clipChannels(body.tracks, c.chOff); return { ...o, tag: (o.tag || '') + shotTag }; };
+  const channelsOf = (c) => { const o = clipChannels(body.tracks, c.chOff, c.chMap); return { ...o, tag: (o.tag || '') + shotTag }; };
   const lib = state.lib;
   if (!lib) throw new Error('먼저 빈에 소스를 불러오세요.');
   const clips = Array.isArray(body.clips) ? body.clips : [];
@@ -430,7 +441,7 @@ async function makeSequence(body, tag, shotTag = '') {
   const project = { path: file, createdAt: Date.now(), total: result.total, clips: items.length, fromSequence: true,
     // 빠른 출력(D-168)이 해독할 원본 조각: 클립마다 영상 파일 조각과 샷 기준 구간(shot MLT와 같은 계산)
     fastItems: items.map((it) => ({ shot: { label: it.label, video: it.shot.video.map((v) => ({ file: v.file, frames: v.frames })) }, label: it.label, range: it.range })),
-    clipList: clips.map((c, i) => ({ index: i + 1, shot: String(c.name), label: items[i].label, in: Math.round(Number(c.in)), out: Math.round(Number(c.out)), restored: c.restored ? { file: c.restored.file, sha256: c.restored.sha256, effects: c.restored.effects, report: c.restored.report } : null })) };
+    clipList: clips.map((c, i) => ({ index: i + 1, shot: String(c.name), label: items[i].label, in: Math.round(Number(c.in)), out: Math.round(Number(c.out)), ...(channelMap(c.chMap) && { channel_map: channelMap(c.chMap) }), restored: c.restored ? { file: c.restored.file, sha256: c.restored.sha256, effects: c.restored.effects, report: c.restored.report } : null })) };
   return project;
 }
 async function buildSequence(body) {
@@ -1029,13 +1040,14 @@ const server = http.createServer(async (req, res) => {
       const shot = audioOnly ? liveShot(audioOnly) : null;
       const delay = Number(url.searchParams.get('delay') || 0); // 음성만 구간 결과의 늦출 표본 수(D-119)
       if (!(Number.isInteger(delay) && delay >= 0 && delay < 48000 * 86400 * 4)) return send(res, 400, { error: 'delay가 올바르지 않습니다.' });
-      const disp = f && fs.existsSync(f) && (audioOnly ? shot && restoredPreview(shot, f, false, rproxy[1], delay) : restoredPreview(null, f, true, rproxy[1]));
+      const pair = monitorPair(url), of = pair && !audioOnly ? liveShot(url.searchParams.get('of')) : null;
+      const disp = f && fs.existsSync(f) && (!pair || shot || of) && (audioOnly ? shot && restoredPreview(shot, f, false, rproxy[1], delay, pair) : restoredPreview(of, f, true, rproxy[1], 0, pair));
       return await serveProxy(req, res, disp || null, path.join(DATA_DIR, 'preview'), { ffmpeg: FFMPEG, ffprobe: FFPROBE });
     }
     const proxy = p.match(/^\/api\/proxy\/([A-Za-z0-9]+)$/);
     // 브라우저가 못 여는 형식(ProRes·10bit 4:2:2 등)이면 미리보기용 H.264를 만들어 보낸다(표시 전용)
     if (proxy && state.lib) {
-      const shot = monitorShot(liveShot(proxy[1]), url.searchParams.get('src') === 'orig');
+      const shot = monitorShot(liveShot(proxy[1]), url.searchParams.get('src') === 'orig', monitorPair(url));
       res.once('close', hashGate.hold()); // 재생할 것을 만드는 동안 원본 확인·미리 준비는 쉰다(D-132)
       return await serveProxy(req, res, shot, path.join(DATA_DIR, 'preview'), { ffmpeg: FFMPEG, ffprobe: FFPROBE });
     }

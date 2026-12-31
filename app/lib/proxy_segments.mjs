@@ -147,7 +147,7 @@ export function segArgs(shot, info, i, vOut, aOut, from = 0, pace = false) {
     const n = a.input === 0 && !shot.audio && shot.monitorStreams > 0 ? shot.monitorStreams : 0;
     // 채널별 음성 파일 여럿(D-137, P2): 입력 ai, ai+1 … 을 이어 첫째 → 왼쪽, 둘째 → 오른쪽(하나면 양쪽 같게)
     const m = a.input === 1 ? a.files || 1 : 0;
-    const src = n ? `${Array.from({ length: n }, (_, k) => `[${ai}:a:${k}]`).join('')}${n > 1 ? `amerge=inputs=${n},` : ''}pan=stereo|c0=c0|c1=c1,`
+    const src = n ? `${Array.from({ length: n }, (_, k) => `[${ai}:a:${k}]`).join('')}${n > 1 ? `amerge=inputs=${n},` : ''}pan=stereo|c0=c${shot.monitorPick?.[0] ?? 0}|c1=c${shot.monitorPick?.[1] ?? 1},`
       : m > 1 ? `${Array.from({ length: m }, (_, k) => `[${ai + k}:a:0]`).join('')}amerge=inputs=${m},pan=stereo|c0=c0|c1=c1,`
       : shot.audioInputs?.length === 1 ? `[${ai}:a:0]pan=stereo|c0=c0|c1=c0,` : `[${ai}:a:0]`;
     return `${src}atrim=start=${(a.base + as).toFixed(6)}:end=${(a.base + ae).toFixed(6)},asetpts=PTS-STARTPTS,aresample=48000${shot.audioFilter ? `,${shot.audioFilter}` : ''}[a]`;
@@ -240,6 +240,8 @@ function yieldWhenAhead(p, j) {
 }
 const active = []; // 도는 작업
 // 화면이 지금 무언가를 기다리는가(보는 구간, 옮긴 자리의 첫 보정음) — 오래 걸리는 뒤쪽 작업(흔들림 분석, D-133)이 그동안 쉰다
+// 화면에 보일 구간을 원본에서 읽는 중인가(D-178 — 뒤에서 통째로 읽는 일이 쉰다). 다시 압축하는 이어 채우기는 CPU 일이라 넣지 않는다
+export const segsReading = () => active.some((j) => j.prio === 0 || (j.info.direct && j.prio < PRIO_WARM));
 export const screenBusy = () => firsts > 0 || active.some((j) => j.prio === 0);
 // 타임라인 썸네일·파형처럼 급하지 않은 조각을 시작하기 전에 기다린다(낮은 우선순위라도 같은 코어를 나눠 써 보정음이 늦었다, D-133)
 export async function screenQuiet(maxMs = 20000) {

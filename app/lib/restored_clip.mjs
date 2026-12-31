@@ -16,6 +16,7 @@ import { sha256File } from '../../engine/hash.mjs';
 import { inspect } from '../../engine/media_io.mjs';
 import { EngineError, run } from '../../engine/tools.mjs';
 import { FPS } from './p2.mjs';
+import { cutFile } from './restore_source.mjs';
 
 const sameFile = (a, b) => (process.platform === 'win32' ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b));
 export const reportPathFor = (file) => file.slice(0, file.length - path.extname(file).length) + '.restoration_report.json';
@@ -44,6 +45,14 @@ export function shotsForSource(shots, file) {
   return shots.filter((s) => s.video?.length === 1 && sameFile(s.video[0].file, file));
 }
 
+// 자른 구간만 연 작업(D-178, restore_source.mjs cutSource)의 작업 파일이면 { in, out }(샷 프레임), 아니면 null
+function cutOf(shot, restoreSrcDir, file) {
+  try {
+    const c = JSON.parse(fs.readFileSync(`${file}.json`, 'utf8'));
+    return c.kind === 'cut' && sameFile(cutFile(restoreSrcDir, shot.id, c.cut), file) && shot.video.length === 1 && sameFile(c.origin, shot.video[0].file) && c.cut.out <= shot.frames ? c.cut : null;
+  } catch { return null; }
+}
+
 // 반환: 클립에 붙일 연결 정보 { file, sha256, size, mtime_ms, report, has_video, frames, effects, linked_at }
 export async function linkRestored(shot, file, { ffprobe, restoreSrcDir }) {
   const fail = (code, msg) => { throw new EngineError(code, msg, 4); };
@@ -59,7 +68,8 @@ export async function linkRestored(shot, file, { ffprobe, restoreSrcDir }) {
   if (!report.sources?.length || !report.sources.every((s) => s.unchanged)) fail('RESTORED_BAD_REPORT', '보고서에 원본이 바뀌었다고 기록되어 있습니다.');
   // 보고서의 원본이 이 샷이어야 한다: 작업용 묶음 파일(restore-src/<샷>.mov) 또는 한 조각 원본 파일 그대로
   const expected = [path.join(restoreSrcDir, `${shot.id}.mov`), ...(shot.video.length === 1 ? [shot.video[0].file] : [])];
-  if (!expected.some((f) => sameFile(f, report.sources[0].path))) fail('RESTORED_OTHER_SHOT', '이 복구 결과는 이 샷에서 만든 것이 아닙니다.');
+  const cut = cutOf(shot, restoreSrcDir, report.sources[0].path);
+  if (!cut && !expected.some((f) => sameFile(f, report.sources[0].path))) fail('RESTORED_OTHER_SHOT', '이 복구 결과는 이 샷에서 만든 것이 아닙니다.');
   const sha256 = await sha256File(file);
   if (report.output?.sha256 !== sha256) fail('RESTORED_CHANGED', '복구 결과 파일이 보고서와 다릅니다(렌더 뒤에 바뀜).');
 
@@ -68,12 +78,14 @@ export async function linkRestored(shot, file, { ffprobe, restoreSrcDir }) {
   if (!fs.existsSync(srcPath)) fail('RESTORED_SOURCE_MISSING', `복구한 원본(작업용 파일)이 없어 대조할 수 없습니다: ${srcPath}`);
   const info = await inspect(file);
   const hasVideo = info.video.length > 0;
-  const rf = report.range_frames;
+  // 구간 작업의 프레임 0 = 샷 프레임 cut.in — 전체를 렌더했어도 샷에서는 구간 결과다. 아래 rf·range는 작업 파일 기준, 연결 정보에서 cut.in을 더한다
+  const base = cut?.in ?? 0, length = cut ? cut.out - cut.in : shot.frames;
+  const rf = cut && report.range_frames?.full !== false ? { in: 0, out_exclusive: length, full: false } : report.range_frames;
   let range = null;
   if (rf && rf.full === false) {
     const sv = (await inspect(srcPath)).video[0];
     if (!sv || Math.abs(sv.fps_num / sv.fps_den - FPS) > 1e-6) fail('RESTORED_RANGE_FPS', `복구 원본이 29.97 고정 간격이 아니라(${sv ? `${sv.fps_num}/${sv.fps_den}` : '영상 없음'}) 구간 결과를 샷 프레임에 맞출 수 없습니다. 샷 전체를 렌더하세요.`);
-    if (!(Number.isInteger(rf.in) && Number.isInteger(rf.out_exclusive) && rf.in >= 0 && rf.out_exclusive > rf.in && rf.out_exclusive <= shot.frames)) fail('RESTORED_BAD_REPORT', `보고서의 구간(${rf.in}~${rf.out_exclusive})이 샷(${shot.frames}프레임)과 맞지 않습니다.`);
+    if (!(Number.isInteger(rf.in) && Number.isInteger(rf.out_exclusive) && rf.in >= 0 && rf.out_exclusive > rf.in && rf.out_exclusive <= length)) fail('RESTORED_BAD_REPORT', `보고서의 구간(${rf.in}~${rf.out_exclusive})이 샷(${length}프레임)과 맞지 않습니다.`);
     range = { in: rf.in, out: rf.out_exclusive };
     if (hasVideo) {
       const n = await countVideoPackets(ffprobe, file);
@@ -82,7 +94,7 @@ export async function linkRestored(shot, file, { ffprobe, restoreSrcDir }) {
       // 음성만: 처리 음성 첫 표본의 미디어 시각이 구간 시작 근처여야 한다(음성이 구간보다 늦게 시작하면 그 자리) — 그 자리까지 늦춘다
       const at = Number(report.audio_time?.media_start_seconds), sr = info.audio[0]?.sample_rate;
       if (!(Number.isFinite(at) && sr > 0 && at >= range.in / FPS - 1 / sr && at < range.out / FPS)) fail('RESTORED_BAD_REPORT', '보고서에 음성 구간 시작 시각이 없거나 구간과 맞지 않습니다.');
-      range.audio_delay_samples = Math.max(0, Math.round(at * sr));
+      range.audio_delay_samples = Math.max(0, Math.round((base / FPS + at) * sr));
     }
   } else if (hasVideo) {
     const [n, m] = [await countVideoPackets(ffprobe, file), await countVideoPackets(ffprobe, srcPath)];
@@ -94,12 +106,13 @@ export async function linkRestored(shot, file, { ffprobe, restoreSrcDir }) {
     if (!a) fail('RESTORED_NO_AUDIO', '복구 결과에 음성이 없습니다.');
     if ((shot.source !== 'file' || shot.channels.length > 1) && a.channels !== want) fail('RESTORED_CHANNELS', `복구 결과 음성 채널 수(${a.channels})가 샷(${want})과 다릅니다.`);
     // 원본 음성이 영상보다 짧을 수 있다(타임라인에서는 모자란 부분을 무음으로 채움)
-    const full = (await audioSeconds(ffprobe, srcPath)) ?? shot.frames / FPS;
+    const full = (await audioSeconds(ffprobe, srcPath)) ?? length / FPS;
     // 구간이면 구간 길이(원본 음성이 구간 끝 전에 끝나면 거기까지)
     const ref = range ? Math.max(0, Math.min((range.out - range.in) / FPS, full - range.in / FPS)) : full;
     const dur = (await audioSeconds(ffprobe, file)) ?? 0;
     if (Math.abs(dur - ref) > 1 / FPS + 1e-3) fail('RESTORED_DURATION', `복구 결과 음성 길이(${dur.toFixed(3)}초)가 복구한 원본(${ref.toFixed(3)}초)과 1프레임 넘게 다릅니다.`);
   } else if (!hasVideo) fail('RESTORED_NO_VIDEO', '복구 결과에 영상도 음성도 없습니다.');
+  if (range) { range.in += base; range.out += base; }
   const st = fs.statSync(file);
   return {
     file, sha256, size: st.size, mtime_ms: Math.round(st.mtimeMs), report: reportPath, has_video: hasVideo, frames: shot.frames, ...(range && { range: { in: range.in, out: range.out }, shift: hasVideo ? range.in : 0 }), ...(range?.audio_delay_samples != null && { audio_delay_samples: range.audio_delay_samples }),
@@ -118,13 +131,18 @@ export async function verifyLink(link) {
 // 편집 모드 재생(표시 전용, browser_proxy.mjs serveProxy에 넘기는 모양). 원본 프록시와 같은 2채널 배치로 듣게 한다:
 // 미리보기 채널 c = 샷 채널 c(P2 카드 프록시는 CH1·CH2). 영상이 있는 결과는 그 파일 그대로, 음성만(.wav)이면 영상 = 샷 프록시, 음성 = 복구 파일
 // delay = 음성만 구간 결과의 늦출 표본 수(D-119) — 샷 프록시 영상과 같은 자리에서 들리게
-export function restoredPreview(shot, file, hasVideo, key, delay = 0) {
+// pair(D-179) = 옮긴 채널을 들려줄 샷 채널 [왼쪽, 오른쪽]. 결과 파일에는 usedChannels 순서로 들어 있다
+export function restoredPreview(shot, file, hasVideo, key, delay = 0, pair = null) {
+  if (hasVideo && pair) {
+    const at = pair.map((c) => usedChannels(shot).indexOf(c));
+    return at.includes(-1) ? null : { id: `restored_${key}`, proxy: file, monitorStreams: 1, monitorPick: at };
+  }
   if (hasVideo) return { id: `restored_${key}`, proxy: file };
   if (!shot.proxy) return null;
   let audioFilter;
   if (shot.source !== 'file' || shot.channels.length > 1) {
     const used = usedChannels(shot);
-    audioFilter = 'pan=stereo|' + [0, 1].map((c) => (used.includes(c) ? `c${c}=c${used.indexOf(c)}` : `c${c}=0*c0`)).join('|');
+    audioFilter = 'pan=stereo|' + (pair || [0, 1]).map((c, side) => (used.includes(c) ? `c${side}=c${used.indexOf(c)}` : `c${side}=0*c0`)).join('|');
   }
   if (delay > 0) audioFilter = [audioFilter, `adelay=delays=${delay}S:all=1`].filter(Boolean).join(',');
   return { id: `restored_${key}`, proxy: shot.proxy, audio: file, audioFilter };

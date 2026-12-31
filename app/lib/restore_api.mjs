@@ -4,7 +4,8 @@
 //   GET  /api/restore/state                       현재 프로젝트·저장 경로·작업 상태
 //   POST /api/restore/inspect  {path}             미디어 정보(ffprobe)
 //   POST /api/restore/new      {path, name}       새 프로젝트(원본 SHA-256 계산)
-//   POST /api/restore/new-shot {name}             빈(P2·카메라 폴더)의 샷으로 새 프로젝트(작업용 묶음 파일 + 원본 출처 SHA-256)
+//   POST /api/restore/new-shot {name, range?: {in, out}}  range = 타임라인에서 자른 샷 프레임 [in, out) — 열 수 있으면 그 구간만(D-178)
+//                              {name}             빈(P2·카메라 폴더)의 샷으로 새 프로젝트(작업용 묶음 파일 + 원본 출처 SHA-256)
 //   POST /api/restore/open     {file}             프로젝트 열기 + 원본 확인(SHA-256)
 //   POST /api/restore/validate                    원본 확인(SHA-256)
 //   POST /api/restore/save     {file?}            저장(임시 파일 → 원자적 이동)
@@ -49,7 +50,8 @@ import { DFN_VERSION, verifyDeepFilter } from '../../engine/separation.mjs';
 import { EngineError, requireTool } from '../../engine/tools.mjs';
 import { createEta, exportRemaining } from './eta.mjs';
 import { holdSegs, screenBusy, screenQuiet } from './proxy_segments.mjs';
-import { hashGate, originSha, sha256WithProgress, shotWorkingSource, warmP2Audio } from './restore_source.mjs';
+import { holdDisk } from './disk_turn.mjs';
+import { cutRange, hashGate, originSha, sha256WithProgress, shotWorkingSource, warmP2Audio } from './restore_source.mjs';
 import { autoAudio, autoDenoise, autoExposure, autoStems, autoWb } from '../../engine/auto.mjs';
 import { autoDefects } from '../../engine/substitute.mjs';
 import { autoSpeakers } from '../../engine/speakers.mjs';
@@ -630,7 +632,11 @@ export function createRestoreService({ workDir, protectedMedia = () => [], getSh
         const shot = getShot(String(body.name || ''));
         if (!shot) throw new EngineError('NO_SHOT', '빈에 그 샷이 없습니다. 카드나 폴더를 먼저 불러오세요.', 2);
         // 이미 복구 목록에 있는 샷이면 새로 만들지 않고 그 항목을 연다(설정 유지)
-        const open = ws.items.findIndex((it) => { const s = it.project.sources[0]; return shot.key ? s.shot_key === shot.key : s.shot === shot.id; });
+        // 구간으로 연 항목은 지금 자른 구간을 다 담을 때만 같은 작업이다. 구간이 똑같은 것 → 담는 것 → 전체를 연 것 순서
+        const cut = await cutRange(shot, body.range), want = cut || { in: 0, out: shot.frames };
+        const same = (s) => (shot.key ? s.shot_key === shot.key : s.shot === shot.id);
+        const pick = (fn) => ws.items.findIndex((it) => { const s = it.project.sources[0]; return same(s) && fn(s.cut); });
+        const open = [(c) => c && c.in === want.in && c.out === want.out, (c) => c && c.in <= want.in && want.out <= c.out, (c) => !c].map(pick).find((i) => i >= 0) ?? -1;
         if (open >= 0) { await activate(open); return { ...view(), reopened: true, working_copy: st.project.sources[0].working_copy }; }
         stash();
         // 여는 동안 진행 상황(화면이 /api/restore/state?light=1로 읽어 원본 화면에 보인다 — 큰 P2 클립은 수십 초)
@@ -640,21 +646,25 @@ export function createRestoreService({ workDir, protectedMedia = () => [], getSh
         st.opening = opening;
         let wc, info;
         let relayHash = () => {}, lastHash = 0;
+        const releaseDisk = holdDisk(); // 파형 등 뒤에서 통째로 읽는 일도 쉰다(D-178)
         const release = hashGate.hold(); // 여는 동안(음성 채널 합치기)에는 원본 확인이 같은 카드를 읽지 않게 — 리더기에서 여는 데 3초면 될 일이 15~27초 걸렸다(D-132)
         // P2 한 조각 클립은 카드 원본을 그대로 쓴다 — 음성을 합치는 동안 영상 정보를 미리 읽어 둔다(결과는 아래에서 캐시로)
         if (shot.source === 'p2' && shot.video.length === 1) for (const f of [inspect(shot.video[0].file), frameInterlace(shot.video[0].file), displayProxy(shot, { duration: 0 })]) f.catch(() => {});
         try {
           wc = await shotWorkingSource(shot, path.join(workDir, 'restore-src'), { ffmpeg: requireTool('ffmpeg'), ffprobe: requireTool('ffprobe') }, (phase, progress) => Object.assign(opening, { phase, progress }),
-            { deferHash: true, onHash: (f) => { lastHash = f; relayHash(f); } });
+            { deferHash: true, onHash: (f) => { lastHash = f; relayHash(f); }, cut });
           Object.assign(opening, { phase: '미디어 정보 읽는 중', progress: 1 });
           info = await inspectSource({ path: wc.file, audio: wc.audio }); // P2: 영상 = 카드 원본 MXF, 음성 = 채널 합친 작업용 WAV
-        } finally { release(); if (st.opening === opening) st.opening = null; }
-        const proj = createProject(shot.label || shot.id);
+        } finally { release(); releaseDisk(); if (st.opening === opening) st.opening = null; }
+        // 같은 파일의 여러 구간이 목록·출력 이름에서 구별되게 시작 시각(시분초)을 붙인다
+        const at = cut && Math.floor((cut.in * 1001) / 30000), hms = cut && [at / 3600, (at / 60) % 60, at % 60].map((x) => String(Math.floor(x)).padStart(2, '0')).join('');
+        const proj = createProject(cut ? `${(shot.label || shot.id).replace(/\.[^.\\]+$/, '')}_구간${hms}` : shot.label || shot.id);
         const src = await addFreshSource(proj, wc.file, { info, sha256: wc.sha256, audio: wc.audio, hashPending: !wc.sha256 });
         src.origin = wc.origin;
         src.key = statKeyOf(wc.file);
         src.working_copy = wc.wrapped || wc.audio ? { note: wc.note, shot: shot.id } : null;
         src.shot = shot.id; // 복구 결과를 편집 타임라인의 이 샷 클립에 다시 넣을 때 쓴다
+        if (cut) src.cut = cut; // 이 작업의 프레임 0 = 샷 프레임 cut.in(D-178)
         if (shot.key) src.shot_key = shot.key; // 같은 샷을 다시 열 때 찾는다
         // 화면 표시용: 카메라가 만든 저해상도 프록시(P2 PROXY·고프로 LRV 등, 소리 포함)가 있으면 그것을 바로 튼다 — 원본을 다시 변환하지 않는다.
         // 길이가 원본과 0.5초 넘게 다르면 쓰지 않는다(위치가 어긋남). 처리·렌더에는 쓰지 않는다(표시 전용)

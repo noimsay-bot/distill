@@ -4,6 +4,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { oneReader, yieldDisk } from './disk_turn.mjs';
 import { fileChannelSource } from './library.mjs';
 
 export const BASE_ROWS = 4; // CH1~CH4 줄은 소리가 없어도 늘 보인다
@@ -37,6 +38,7 @@ export function findSound(ffmpeg, file, wanted) {
       }
       rest = end < b.length ? b.subarray(end) : null;
     });
+    yieldDisk(p); // 화면이 기다리는 동안 쉰다(D-178)
     p.stderr.on('data', (d) => { err += d; });
     p.on('error', reject);
     p.on('close', (code) => {
@@ -68,7 +70,7 @@ export function createChannelSoundService({ getShot, shotDir, ffmpeg, find = fin
     await Promise.all(Array.from({ length: 4 }, async () => {
       for (let j; (j = left.shift());) {
         if (j.chans.every((c) => sound.has(c))) continue;
-        (await find(ffmpeg, j.file, j.wanted)).forEach((yes, i) => { if (yes) sound.add(j.chans[i]); });
+        (await oneReader(j.file, () => find(ffmpeg, j.file, j.wanted))).forEach((yes, i) => { if (yes) sound.add(j.chans[i]); });
       }
     }));
     const list = [...sound].sort((a, b) => a - b);

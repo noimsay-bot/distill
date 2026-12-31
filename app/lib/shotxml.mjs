@@ -126,12 +126,31 @@ export function writeShotMlt(shot, plan, dir, suffix = '') {
 
 // 클립 하나의 채널 상태(D-143): 트랙 상태(A1~ 음소거·삭제) + 그 클립에서만 뺀 채널(chOff — 트랙 삭제와 같게 배치에서 뺀다).
 // 뺀 채널이 있으면 샷 MLT 파일 이름을 달리한다(같은 샷의 다른 클립과 겹쳐 쓰지 않게)
-export function clipChannels(tracks, chOff) {
+// 옮긴 채널(chMap, D-179)도 이름에 넣는다
+export function clipChannels(tracks, chOff, chMap) {
+  const map = channelMap(chMap);
+  if (map) { const o = clipChannels(tracks, chOff); return { ...o, channels: o.channels || { mute: [], off: [] }, map, tag: `${o.tag || ''}_m${Object.entries(map).map(([to, src]) => `${to}f${src}`).join('-')}` }; }
   const cut = Array.isArray(chOff) ? [...new Set(chOff.map(Number).filter((x) => Number.isInteger(x) && x >= 0 && x < 64))].sort((x, y) => x - y) : [];
   if (!cut.length) return { channels: tracks || null };
   const n = Math.max(cut[cut.length - 1] + 1, tracks?.off?.length || 0, tracks?.mute?.length || 0);
   const off = Array.from({ length: n }, (_, c) => !!tracks?.off?.[c] || cut.includes(c));
   return { channels: { mute: tracks?.mute || [], off }, tag: `_x${cut.join('-')}` };
+}
+
+// 채널 옮기기 표(D-179) { 자리: 원본 채널 } 확인 — 제자리는 뺀다. 옮긴 것이 없으면 null, 형식이 틀리면 거부(조용히 다른 소리를 내보내지 않는다)
+export function channelMap(chMap) {
+  if (chMap == null) return null;
+  const ok = (x) => Number.isInteger(x) && x >= 0 && x < 64;
+  const list = typeof chMap === 'object' && !Array.isArray(chMap) ? Object.entries(chMap).map(([k, v]) => [Number(k), v]) : [[NaN, NaN]];
+  if (list.some(([to, src]) => !ok(to) || !ok(src))) throw new Error('음성 채널을 옮긴 정보가 올바르지 않습니다. 타임라인에서 그 채널을 다시 옮기세요.');
+  const moved = list.filter(([to, src]) => to !== src).sort((a, b) => a[0] - b[0]);
+  return moved.length ? Object.fromEntries(moved) : null;
+}
+// 옮긴 채널을 반영한 샷 사본: 그 자리의 입력 파일만 바꾸고 역할(음성·현장음)은 자리를 따른다. 표본은 건드리지 않는다
+export function mapChannels(shot, map) {
+  if (!map) return shot;
+  for (const [to, src] of Object.entries(map)) if (!shot.channels[to] || !shot.channels[src]) throw new Error(`${shot.label}에 없는 음성 채널(CH${Math.max(Number(to), src) + 1})로 옮겨져 있습니다. 타임라인에서 되돌리세요.`);
+  return { ...shot, channels: shot.channels.map((c, i) => (map[i] === undefined ? c : { ...c, inputs: shot.channels[map[i]].inputs })) };
 }
 
 // 구간 내보내기(D-154)의 샷 MLT 꼬리표: 트랙 상태마다 다른 파일 — 트랙 상태가 다른 구간끼리, 출력 중에 화면이 새로 만드는 것과 겹쳐 쓰지 않게.

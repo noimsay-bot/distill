@@ -95,7 +95,7 @@ window.SeqOps = (() => {
   }
   // 편집점 t의 앞뒤가 이어지는 같은 미디어면 하나로 합친다(Ctrl+Delete: 자른 자리 없애기)
   function joinAt(clips, t, sameMedia = (a, b) => a.name === b.name && JSON.stringify(a.restored || null) === JSON.stringify(b.restored || null)
-    && JSON.stringify(a.chOff || []) === JSON.stringify(b.chOff || [])) { // 뺀 채널(D-143)이 다르면 합치지 않는다
+    && JSON.stringify(a.chOff || []) === JSON.stringify(b.chOff || []) && JSON.stringify(a.chMap || {}) === JSON.stringify(b.chMap || {})) { // 뺀 채널(D-143)이 다르면 합치지 않는다
     const p = editPoints(clips), k = p.indexOf(t);
     if (k <= 0 || k >= clips.length) return null;
     const a = clips[k - 1], b = clips[k];
@@ -171,6 +171,27 @@ window.SeqOps = (() => {
     }
     return n ? out : null;
   }
+  // 음성 채널 옮기기(D-179): clip.chMap = { 자리: 원본 채널 } — 그 자리(A1 = 0…)에서 그 채널의 소리를 쓴다. 표에 없는 자리는 제 채널 그대로.
+  const srcOf = (c, slot) => c.chMap?.[slot] ?? slot;
+  // from = { 클립 id: 옮길 자리 }, to = 놓은 자리. 옮긴 소리가 놓은 자리의 소리를 대신하고, 떠난 자리는 뺀 채널(chOff)이 된다 —
+  // 섞거나 복사하지 않는다. 그 클립에 없는 자리, 이미 뺀 자리에서는 옮기지 않는다. 반환: 새 배열, 바뀐 것이 없으면 null
+  function moveChannel(clips, from, to, countOf) {
+    let n = 0;
+    const out = clips.map((c) => {
+      const f = from[c.id];
+      if (f === undefined || f === to || f >= countOf(c) || to >= countOf(c) || c.chOff?.includes(f)) return { ...c };
+      n++;
+      const src = srcOf(c, f), map = { ...c.chMap };
+      delete map[f];
+      if (src === to) delete map[to]; else map[to] = src;
+      const r = { ...c, chOff: [...new Set([...(c.chOff || []).filter((x) => x !== to), f])].sort((x, y) => x - y), chMap: map };
+      if (!Object.keys(map).length) delete r.chMap;
+      return r;
+    });
+    return n ? out : null;
+  }
+  // 편집 모니터(왼쪽 = A1, 오른쪽 = A2)가 들려줄 원본 채널 둘. 옮긴 채널이 없으면 null(늘 하던 대로)
+  const monitorPair = (c) => (c?.chMap && Object.keys(c.chMap).some((k) => k < 2) ? [srcOf(c, 0), srcOf(c, 1)] : null);
   // 구간 [a, b](끝 포함) 안에 통째로 들어온 클립 번호의 범위 { from, to(빼고), part(경계에 걸친 클립 수) } (D-163). 구간이 없으면 전체
   function wholeClips(clips, range) {
     if (!range) return { from: 0, to: clips.length, part: 0 };
@@ -237,5 +258,5 @@ window.SeqOps = (() => {
     }
     return { clips: pick, latest };
   }
-  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims, clipsInSpan, deleteSelection, ioSpan, sliceRange, wholeClips, gatherKinds, audioRows, rowHeights, peakIn, localDay, clipsOfDay };
+  return { len, total, startOf, at, editPoints, prevEdit, nextEdit, nearestEdit, splitAt, indexAt, removeRange, insertAt, overwriteAt, trimInTo, trimOutTo, trimEdit, joinAt, clipSpan, edgeTrimFor, applyEdgeTrims, clipsInSpan, deleteSelection, srcOf, moveChannel, monitorPair, ioSpan, sliceRange, wholeClips, gatherKinds, audioRows, rowHeights, peakIn, localDay, clipsOfDay };
 })();

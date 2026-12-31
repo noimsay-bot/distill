@@ -1,6 +1,7 @@
 // 인터레이스 원본을 첫 필드로 보이기(D-138). 옮겨 담은 원본(D-137 — P2 AVC-Intra 1080i)은 브라우저가 두 필드(약 1/60초 다른 순간)를
 // 겹친 그대로 보여 움직이는 곳에 빗살 줄무늬가 생긴다. 복구 화면(D-097)처럼 먼저 기록된 필드의 줄만 쓰고, 그 사이 줄은 위아래 같은 필드 줄을
 // 섞어 채운다(공간 크기 맞춤 — 다른 순간·다른 프레임을 섞지 않음). 영상 위에 같은 자리·같은 맞춤(contain)의 캔버스를 겹쳐 프레임마다 그린다.
+// 가로로 눌러 담은 원본(1440×1080, 화소비 4:3)은 브라우저가 텍스처를 담긴 폭(1440)으로 올리므로 캔버스 폭(1920)까지 가로로 늘려 그린다(D-177).
 // 표시 전용이다. 출력·렌더는 두 필드의 원래 화소 그대로다. WebGL2가 없으면 아무것도 하지 않는다(예전처럼 겹친 그대로)
 (function () {
   const VS = `#version 300 es
@@ -13,12 +14,17 @@ out vec4 o;
 void main() {
   ivec2 sz = textureSize(t, 0);
   float y = (outSize.y - gl_FragCoord.y) * float(sz.y) / outSize.y;
-  int x = min(sz.x - 1, int(gl_FragCoord.x * float(sz.x) / outSize.x));
+  float fx = gl_FragCoord.x * float(sz.x) / outSize.x - 0.5;
+  float xl = floor(fx);
+  int x0 = clamp(int(xl), 0, sz.x - 1), x1 = clamp(int(xl) + 1, 0, sz.x - 1);
   float f = (y - 0.5 - float(par)) * 0.5;
   float fl = floor(f);
   int last = ((sz.y - 1 - par) / 2) * 2 + par;
   int r0 = clamp(int(fl) * 2 + par, par, last), r1 = clamp(r0 + 2, par, last);
-  o = mix(texelFetch(t, ivec2(x, r0), 0), texelFetch(t, ivec2(x, r1), 0), clamp(f - fl, 0.0, 1.0));
+  float wx = fx - xl;
+  vec4 a = mix(texelFetch(t, ivec2(x0, r0), 0), texelFetch(t, ivec2(x1, r0), 0), wx);
+  vec4 b = mix(texelFetch(t, ivec2(x0, r1), 0), texelFetch(t, ivec2(x1, r1), 0), wx);
+  o = mix(a, b, clamp(f - fl, 0.0, 1.0));
 }`;
   const views = new Map(); // video → { canvas, gl, ... }
 
@@ -65,16 +71,17 @@ void main() {
     if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
-      // 크기마다 한 번 자리를 잡고 프레임마다 내용만 바꾼다. 색 관리 변환 없이 올린다 — 이 PC에서 프레임당 8.0 → 4.3ms, 화소는 같음(실측)
-      v.tex && gl.deleteTexture(v.tex);
+    }
+    if (!v.tex) {
+      // 색 관리 변환 없이 올린다 — 이 PC에서 프레임당 8.0 → 4.3ms, 화소는 같음(실측)
       v.tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, v.tex);
       for (const [k, x] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, canvas.width, canvas.height);
       gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
     }
     try {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, video);
+      // 텍스처 크기는 올리는 그림에 맡긴다: videoWidth(1920)로 미리 잡으면 1440 폭 그림이 왼쪽 75%에만 들어가 4:3으로 눌려 보였다(D-177)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
     } catch { return; }
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.uniform1i(v.uPar, v.par);
@@ -100,10 +107,8 @@ void main() {
   function resume(v) {
     v.misses = [];
     v.lastPf = 0;
-    if (!v.yield) return;
-    v.yield = false;
-    sync(v);
-    draw(v);
+    if (v.yield) { v.yield = false; sync(v); }
+    draw(v); // 멈춘 채 옮긴 프레임도 바로(D-178)
   }
 
   // fields = 'tff' | 'bff' (먼저 보이는 필드) | null(끔 — 영상을 그대로 보인다)

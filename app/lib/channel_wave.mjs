@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { lowerPriority } from '../../engine/tools.mjs';
+import { oneReader, yieldDisk } from './disk_turn.mjs';
 import { fileChannelSource } from './library.mjs';
 
 const VERSION = 1, SR = 48000, PER_FRAME = (SR * 1001) / 30000, FLOOR_DB = -90;
@@ -31,6 +32,7 @@ export function readPeaks(ffmpeg, file, wanted, frames, { delay = 0 } = {}) {
       }
       rest = end < b.length ? b.subarray(end) : null;
     });
+    yieldDisk(p); // 화면이 기다리는 동안 쉰다(D-178)
     p.stderr.on('data', (d) => { err = (err + d).slice(-400); });
     p.on('error', reject);
     p.on('close', (code) => {
@@ -68,7 +70,7 @@ export function createWaveService({ getShot, shotDir, ffmpeg, read = readPeaks }
         const peaks = chans.map(() => new Uint8Array(total));
         for (const j of jobs) {
           if (!j.file) continue; // 그 조각에는 이 채널 파일이 없다
-          (await read(ffmpeg, j.file, j.wanted, Math.min(j.frames, total - j.from), { delay: j.delay })).forEach((p, i) => peaks[i].set(p, j.from));
+          (await oneReader(j.file, () => read(ffmpeg, j.file, j.wanted, Math.min(j.frames, total - j.from), { delay: j.delay }))).forEach((p, i) => peaks[i].set(p, j.from));
         }
         const text = peaks.map((p) => Buffer.from(p).toString('base64'));
         fs.mkdirSync(shotDir(shot), { recursive: true });

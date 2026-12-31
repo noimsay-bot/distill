@@ -5,6 +5,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { yieldDisk } from './disk_turn.mjs';
 
 export const SYNC_MIN_SECONDS = 20;
 // CH1에 음성이 있는가: 100ms 크기의 95% 분위가 −60dBFS 이상이고, 크기가 1.5dB 이상 변한다(말은 커졌다 작아진다).
@@ -31,6 +32,7 @@ export function measureLevels(ffmpeg, file) {
       }
       rest = end < b.length ? b.subarray(end) : null;
     });
+    yieldDisk(p); // 화면이 기다리는 동안 쉰다(D-178)
     p.stderr.on('data', (d) => { err += d; });
     p.on('error', reject);
     p.on('close', (code) => {
