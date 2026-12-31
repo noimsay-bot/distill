@@ -11,6 +11,42 @@ export const CACHE_CAP_BYTES = Math.max(0.5, Number(process.env.NRS_CACHE_GB) ||
 const RECENT_MS = 60000;
 const THROTTLE_MS = 30000;
 const lastRun = new Map();
+const cleaning = new Map();
+
+// 디스크 순회와 삭제를 기다리는 동안 서버가 재생·탐색 요청을 계속 받는다.
+export async function capCacheAsync(root, maxBytes = CACHE_CAP_BYTES, keep = [], { now = Date.now(), recentMs = RECENT_MS } = {}) {
+  const kept = () => new Set((typeof keep === 'function' ? keep() : keep).filter(Boolean).map((k) => path.resolve(k).toLowerCase()));
+  async function scan(p) {
+    const st = await fs.promises.lstat(p);
+    if (st.isSymbolicLink()) return { bytes: 0, newest: now, link: true };
+    let bytes = st.isFile() ? st.size : 0, newest = st.mtimeMs;
+    if (st.isDirectory()) for (const n of await fs.promises.readdir(p)) {
+      const r = await scan(path.join(p, n)); bytes += r.bytes; newest = Math.max(newest, r.newest);
+    }
+    return { bytes, newest };
+  }
+  let names;
+  try { names = await fs.promises.readdir(root); } catch { return { before: 0, after: 0, removed: [] }; }
+  const items = [];
+  for (const n of names) {
+    const p = path.join(root, n);
+    try { items.push({ n, p, ...await scan(p) }); } catch { /* 만드는 중·빠진 항목은 다음 정리에서 */ }
+  }
+  const before = items.reduce((s, x) => s + x.bytes, 0), removed = [];
+  let total = before;
+  for (const it of items.sort((a, b) => a.newest - b.newest)) {
+    if (total <= maxBytes) break;
+    if (kept().has(path.resolve(it.p).toLowerCase()) || it.link || now - it.newest < recentMs) continue;
+    try {
+      // 순회 도중 다시 쓰기 시작한 항목도 보존한다.
+      const fresh = await scan(it.p);
+      if (kept().has(path.resolve(it.p).toLowerCase()) || fresh.link || fresh.newest !== it.newest || fresh.bytes !== it.bytes) continue;
+      await fs.promises.rm(it.p, { recursive: true, force: true });
+      total -= it.bytes; removed.push(it.n);
+    } catch { /* Windows에서 사용 중인 파일은 다음 정리에서 */ }
+  }
+  return { before, after: total, removed };
+}
 
 function usage(p) {
   let bytes = 0, newest = 0;
@@ -44,8 +80,13 @@ export function capCache(root, maxBytes = CACHE_CAP_BYTES, keep = [], { now = Da
 
 // 요청 처리 중에 부른다: 같은 폴더는 30초에 한 번, 응답을 막지 않게 다음 차례에
 export function capCacheSoon(root, keep = [], maxBytes = CACHE_CAP_BYTES) {
+  const active = cleaning.get(root);
+  if (active) { keep.forEach((k) => active.keep.add(k)); return active.promise; }
   const t = Date.now();
   if (t - (lastRun.get(root) || 0) < THROTTLE_MS) return;
   lastRun.set(root, t);
-  setImmediate(() => { try { capCache(root, maxBytes, keep); } catch {} });
+  const job = { keep: new Set(keep) };
+  job.promise = capCacheAsync(root, maxBytes, () => [...job.keep]).catch(() => null).finally(() => cleaning.delete(root));
+  cleaning.set(root, job);
+  return job.promise;
 }

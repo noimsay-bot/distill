@@ -58,6 +58,7 @@ async function wav(name, freq, seconds, channels = 2) {
   const f = path.join(ctx.dir, name);
   const r = await run(requireTool('ffmpeg'), ['-v', 'error', '-nostdin', '-y', '-f', 'lavfi', '-i', `sine=frequency=${freq}:sample_rate=48000:duration=${seconds}`, '-ac', String(channels), '-c:a', 'pcm_s16le', f]);
   assert.equal(r.code, 0, r.stderr);
+  settleFiles([f]); // 재사용 시험 자료는 최근 쓰기 보호(2.5초) 밖으로 둔다.
   return f;
 }
 // 영점 교차로 잰 주파수(Hz)

@@ -1,5 +1,64 @@
 # 테스트 보고서 (TEST_REPORT)
 
+## 세션 2026-12-19 (D-176) — 최신 설치파일
+
+- 버전 0.1.11, 소스 커밋 `80ecf6847b32`, manifest `git_dirty: false`. 제품 코드·효과 기본값·생성 금지 정책 변경 없음.
+- 기존 로컬 `C:\Users\noims\Downloads\DISTILL-Setup.exe`는 0.1.10이었다. .NET ReflectionOnlyLoadFrom으로 내장 ZIP을 읽고 전개한 4,766개 파일의 크기·SHA-256을 manifest와 비교해 불일치 0개를 확인했다. 음성 분리 실행파일은 저장소의 고정 SHA-256과 별도 비교했다. Node 24.22.0·Shotcut 26.9.27 및 기존 설명서 PDF를 재사용했다.
+- 빌드 결과: `dist/DISTILL-0.1.11-80ecf6847b32`(4,767개 파일, 약 649MB). manifest 전체 파일 해시 일치, 포함된 Node로 서버 응답과 포함된 Shotcut 사용, 음성 분리 도구 감지 확인. 실제 미디어를 생성·처리하는 배포본 CLI self-test **29개 통과·0개 실패**, 24.394초. 원본 무결성·효과 OFF·취소·비생성형 감사 포함.
+- 설치파일: `dist/DISTILL Setup 0.1.11-80ecf68.exe`, 동일 바이트의 `dist/DISTILL-Setup.exe`. 크기 267,973,632바이트. SHA-256 `c297be5d0e99f1f62a366f2b4a9b79b6387e5b2723524531f43547cb885c5b8e`. 내장 manifest의 버전/커밋/clean 상태와 변경된 앱 소스 6개의 실제 ZIP 내용 해시를 확인했다.
+- ZIP 내부 경로가 역슬래시인 것을 고려하지 못한 첫 추가 검사는 항목 조회 오류가 있었다. 경로를 정규화하고 오류 즉시 중단 조건을 둔 검사로 다시 확인했다. 이는 검증 스크립트 오류이며 설치파일을 수정하거나 판정 기준을 낮추지 않았다.
+- GitHub CLI는 연결 오류로 조회하지 못했다. 새 다운로드·업로드 없음. 설치파일 실행을 통한 실제 사용자 설치/재설치, 사용자 데이터 변경, 공개 배포는 하지 않았다. 설명서 PDF 내용은 기존 0.1.10 판을 유지했다. D-175의 전체 시험 실패/건너뜀 및 수신 시스템 미검증은 해결됐다고 표시하지 않는다.
+- 로그: `test-media/test-logs/package-latest.log`, `package-self-test.json`. 빌드 전 생성 금지 감사 통과. 사내 미디어·시험 파일·문서 원본은 배포본에 넣지 않았다.
+
+주요 실행 명령:
+
+```powershell
+node tools/package.mjs --verify --installer --node D:\news-editor\distill\test-media\installer-input\previous\runtime\node.exe --shotcut D:\news-editor\distill\test-media\installer-input\previous\runtime\shotcut
+# 아래는 배포본 폴더에서, SHOTCUT_DIR/NRS_FFMPEG/NRS_FFPROBE와 임시 LOCALAPPDATA를 지정해 실행
+.\runtime\node.exe cli/restoration-cli.mjs self-test
+Get-FileHash -Algorithm SHA256 -LiteralPath 'D:\news-editor\distill\dist\DISTILL-Setup.exe'
+git diff --check
+```
+
+## 세션 2026-12-18 (D-175) — 체감 반응 속도
+
+- 작업 저장소 `D:\news-editor\distill`, 기준 e467fe8/0.1.11. Node v24.14.0, 설치된 Shotcut FFmpeg/ffprobe 사용. 시험 서버와 작업 폴더는 임시 LOCALAPPDATA로 분리했다. GPU 조회는 CIM 접근 제한으로 확인하지 못했고 GPU 경로는 변경하지 않았다. 실물 E: 카드·EDIUS·설치본 화면 시험은 하지 않았다.
+- 신규 `tests/responsiveness.test.mjs`: 실제 미디어 메타데이터 재사용·같은 크기/복원한 mtime의 내용 교체 시 캐시 무효화·원본 SHA-256, 1만 클립의 경계/끝/트림/순서 변경, 비동기 캐시 정리 중 이벤트 처리와 현재 항목 보존, 네이티브 CH1 측정과 종전 PCM RMS의 일치·무음·불완전 창, 연결 클립 확정 뒤 읽기 생략을 확인한다.
+- 첫 관련 실행 42개 중 41개 통과. 실패는 `review_safety`의 하드링크 생성 준비 단계 EPERM이며 제품 코드 실행 전이다. 종전 반복 실패했던 R2 재사용 시험은 제품의 최근 쓰기 보호를 유지하고 시험 자료를 기록 완료 상태로 바꾼 뒤 통과했다. 추가 연결/싱크/MLT 시험 13/13 통과.
+- 최종 관련 회귀는 신규 성능 시험 5개를 포함해 **41개 통과, 실패·취소·건너뜀 0개**(58.36초)다. `speed-focused.log`에 기록했다. 원본/출력 재사용, 싱크 판정, 연결 복구, 편집 계산과 오늘 일정 경로를 포함한다.
+- 부분 경로 측정: 10초 로컬 미디어 메타데이터 초기 검사 102.24ms, 같은 미디어 재열기 1.58ms(메타데이터 취득과 Library 등록 경로). 1만 클립에서 5천 번 위치 탐색은 종전 순회 28.67ms, 누적 위치/이진 탐색 1.10ms. UI 전체 로딩/첫 화면 시간이나 EDIUS 대비 수치로 해석하지 않는다.
+- CH1 10초 MOV는 종전 105.6ms, 네이티브 121.8ms, 3.25초 가변 레벨 WAV는 119.8ms → 114.0ms였다. 짧은 자료의 전체 처리 시간 개선은 확인되지 않았다. 서버로 전달하던 PCM은 MOV에서 960,000바이트였으며 새 경로는 100ms별 RMS/표본 수 텍스트만 전달한다. 두 방식의 최종 RMS 통계·판정과 원본 SHA-256은 시험 자료에서 일치했다.
+- 실제 서버를 시험 프로세스의 자식으로 띄워 `/` → `/api/browse` 두 번 → `/api/files` → 종료를 확인했다. 두 영상과 미지원 시험 파일이 있는 폴더의 HTTP 응답은 421.5ms → 238.4ms, 미디어 1개 등록 성공, 원본 SHA-256 동일이다. 전체 시험과 동시에 실행한 소규모 자료의 초기/재조회 비교이며 대량 카드나 EDIUS 비교 결과가 아니다.
+- 브라우저는 별도 시험 서버의 localhost 연결이 시간 초과되어 화면 조작 검증을 완료하지 못했다. 서버와 HTTP 검증은 같은 시험 프로세스 안에서 별도로 통과했다. 시험용 서버는 종료했다.
+- 전체 시험은 두 번 모두 **513개 중 486개 통과, 9개 실패, 18개 건너뜀, 취소 0개, 시험 실행기 종료 코드 1**이었다. 최종 로그는 `test-media/test-logs/speed-final.log`(시작 19:39:37, 끝 19:44:24 한국 시각)에 보존했다. 별도 `test:quality`는 이번 성능 변경에서 실행하지 않았으며 이전 품질 미통과를 해결했다고 표시하지 않는다.
+- 기준 커밋 HEAD를 `git archive`로 시험용 폴더에 풀고 변경 전 `range_field.test.mjs`를 실행했다. 4개 중 3개 통과, RNG-3의 같은 `exportXdcam.ok` 실패가 재현됐다. 따라서 해당 실패는 이번 변경 전에도 이 환경에 있다. 실패 판정을 약화하거나 출력 코드를 바꾸지 않았다.
+- 변경 전 코드의 추가 24개 시험은 19개 통과·5개 실패였다. PRESET-export/PRESET-mkv/RANGE-4/FAST-2/FAST-3의 동일한 실패가 재현됐다. FAST 로그는 melt 음성 렌더 시작 실패(종료 코드 3221225480)를 표시한다. 현재 코드와 변경 전 코드의 프록시 시험은 각각 별도 실행에서 10/10 통과했으며 SEG-8은 1.68초/1.84초에 통과했다. 전체 병렬 실행에서는 같은 시험이 첫 구간 준비 60초를 넘겨 실패했다. 시간 제한은 유지했다.
+- 실패 9개 구성: 기존 코드에서도 재현한 MLT 출력 계열 6개, 설치 시험용 레지스트리 쓰기 거부 1개, 하드링크 생성 EPERM 1개, 전체 병렬 실행의 SEG-8 시간 초과 1개다. 건너뜀 18개는 DeepFilterNet3 실행 파일 또는 실제 기기 시험 자료 부재다. 새 의존성 설치나 보안 설정 변경으로 우회하지 않았다. 전체 통과·방송 출력 검증 완료로 표시하지 않는다.
+- 생성 금지 정적 감사 `ok: true, findings: []`, 구문 검사·`git diff --check` 통과. 시험 미디어의 실제 원본 SHA-256은 변경 없음. 사용자 원본·실제 작업 저장·기존 설치·공개 릴리스는 바꾸지 않았다.
+
+변경 파일: `app/lib/{library,probe_memo,clip_kind,cache_cap}.mjs`, `app/public/{seq,seq_ops}.js`, `tests/review_fixes.test.mjs`, `tests/responsiveness.test.mjs`, `docs/{PROGRESS,DECISIONS,TEST_REPORT}.md`, `인수인계서.md`(12개). F-01/F-06/M5 성능 개선이며 렌더 알고리즘·프리셋·설치본·버전 변경 없음.
+
+실행 명령(각 시험 셸의 LOCALAPPDATA는 TEMP 아래 고유 경로):
+
+```powershell
+node --test tests/responsiveness.test.mjs tests/seq_ops.test.mjs tests/cache_cap.test.mjs tests/review_fixes.test.mjs tests/today_export.test.mjs tests/review_safety.test.mjs
+node --test tests/clip_kind.test.mjs tests/sequence.test.mjs tests/source_links.test.mjs
+node --test tests/responsiveness.test.mjs
+node --test tests/responsiveness.test.mjs tests/review_fixes.test.mjs tests/seq_ops.test.mjs tests/clip_kind.test.mjs tests/cache_cap.test.mjs tests/source_links.test.mjs tests/sequence.test.mjs tests/today_export.test.mjs
+npm.cmd test
+node tools/test-log.mjs D:\news-editor\distill\test-media\test-logs\speed-final.log
+git archive --format=zip --output=test-media/speed-baseline.zip HEAD app engine tests cli tools package.json
+Expand-Archive -LiteralPath 'test-media\speed-baseline.zip' -DestinationPath 'test-media\speed-baseline' -Force
+node --test --test-reporter=spec test-media/speed-baseline/tests/range_field.test.mjs
+node --test test-media/speed-baseline/tests/export_preset.test.mjs test-media/speed-baseline/tests/export_range.test.mjs test-media/speed-baseline/tests/fast_export.test.mjs test-media/speed-baseline/tests/proxy_segments.test.mjs
+node --test tests/proxy_segments.test.mjs
+node --check app/public/seq.js
+node --check app/public/seq_ops.js
+node --check app/lib/clip_kind.mjs
+node --input-type=module -e "import {auditRepository} from './engine/safety.mjs'; console.log(JSON.stringify(auditRepository(process.cwd())))"
+git diff --check
+```
+
 ## 세션 2026-12-18 (D-174) — Windows 설치 시험과 전체 회귀
 
 - `wireless-interference` 0.1.10. 확인용 서버·작업·분리 캐시는 아래 임시 폴더를 사용했다. 설치 시험은 자체 임시 설치 경로와 시험 전용 등록 키만 사용했다. 실제 사용자 설치와 Windows 보안 설정은 바꾸지 않았다. P2 직접 읽기 시험은 임시 카드 구조를 사용했고 E 드라이브에는 쓰지 않았다.
