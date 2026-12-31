@@ -10,8 +10,9 @@ export function testGroups(root, platform = process.platform) {
     .sort();
   if (!files.length) throw new Error('실행할 시험 파일이 없습니다.');
   if (platform !== 'win32') return [files];
-  // 설치·재설치·제거를 먼저 끝낸다. P2의 낮은 우선순위 변환도 다른 인코더와 겹치지 않게 한다.
-  const serial = ['tests/package.test.mjs', 'tests/p2_direct.test.mjs'];
+  // 설치·재설치·제거를 먼저 끝낸다. P2와 재생 구간의 낮은 우선순위 변환도 다른 인코더와 겹치지 않게 한다
+  // (SEG-8은 혼자 2.5초인데 함께 돌면 60초 안에 시작하지 못할 때가 있었다).
+  const serial = ['tests/package.test.mjs', 'tests/p2_direct.test.mjs', 'tests/proxy_segments.test.mjs'];
   for (const file of serial) if (!files.includes(file)) throw new Error('필수 시험 파일이 없습니다. ' + file);
   const parallel = files.filter(f => !serial.includes(f));
   return [...serial.map(file => [file]), parallel].filter(group => group.length);

@@ -6,10 +6,11 @@ import { summarize, testGroups, totals } from '../tools/test-suite.mjs';
 test('Windows 설치 시험은 별도 실행하고 전체 파일을 빠짐없이 한 번씩 실행', () => {
   const root = process.cwd();
   const groups = testGroups(root, 'win32');
-  assert.equal(groups.length, 3);
+  assert.equal(groups.length, 4);
   assert.deepEqual(groups[0], ['tests/package.test.mjs']);
   assert.deepEqual(groups[1], ['tests/p2_direct.test.mjs']);
-  assert.ok(groups[2].includes('tests/test_suite.test.mjs'));
+  assert.deepEqual(groups[2], ['tests/proxy_segments.test.mjs']);
+  assert.ok(groups[3].includes('tests/test_suite.test.mjs'));
   const all = groups.flat();
   assert.equal(new Set(all).size, all.length);
   assert.deepEqual(all.sort(), testGroups(root, 'linux').flat());
